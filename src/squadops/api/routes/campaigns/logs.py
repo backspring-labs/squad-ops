@@ -1,8 +1,8 @@
 """``GET /api/v1/campaigns/{campaign}/logs``: what a Campaign's containers logged, for its reviewer
 (#3536; SIP-0109 §24fi).
 
-- **the Campaign's cycles,** each with its archived window: which containers' logs there are, and
-  what was left out of each;
+- **the Campaign's cycles,** each with its archived window: which containers' logs there are, how far
+  each goes and what was left out of it, and which couldn't be read;
 - **one container's log** for one cycle, as text.
 
 **Only a reviewer reads them, or the owner** (``scenarios:review``, SIP-0113 §10ah). A token that
@@ -131,12 +131,15 @@ def _window(window: LogWindow) -> LogWindowResponse:
         since=window.since,
         until=window.until,
         ended=window.ended,
+        complete=window.complete,
         archived_at=window.archived_at,
+        not_collected=list(window.not_collected),
         logs=[
             ArchivedLogResponse(
                 service=log.service,
                 bytes=log.bytes,
                 sha256=log.sha256,
+                read_to=log.read_to,
                 lost=log.lost,
                 left_out=log.left_out,
                 credentials_removed=log.credentials_removed,

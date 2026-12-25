@@ -83,6 +83,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - `campaign_log_archive.py` now writes `var/campaign_logs/<campaign>/<cycle>/`, which the runtime API mounts read-only.
     It leaves out every entry that names other work or a held-out evaluation, and every one that names nothing if
     another cycle ran just then. It takes every credential out.
+  - A window stays open until its last margin is over and every container's log was read. A log that couldn't be read is
+    named, never written as an empty one, and what was read of it before stays.
+  - The archive and the scan of a release's records refuse to go on when one container's credentials can't be read. They
+    class each value by itself, so a published value no longer hides a private one that has the same name.
   - The scan of a release's records also looks for GitHub tokens.
   - `--open --follow` keeps every Campaign's logs, and `squadops-campaign-logs` is its host unit
     (`install_host_unit.sh`).

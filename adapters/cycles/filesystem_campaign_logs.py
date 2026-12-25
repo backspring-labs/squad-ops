@@ -30,7 +30,7 @@ from squadops.ports.cycles.campaign_logs import (
 
 #: The manifest's shape this reads: the archive's own ``FORMAT``. An older archive's files hold
 #: whatever the containers wrote, so they are never served.
-FORMAT = 2
+FORMAT = 3
 _ID = re.compile(r"[A-Za-z0-9_]{1,64}")
 _MANIFEST = "manifest.json"
 #: The archive moves a window's files into place, and then its manifest. A reader between the two
@@ -71,12 +71,15 @@ class FilesystemCampaignLogs(CampaignLogPort):
                 since=datetime.fromisoformat(manifest["since"]),
                 until=None if until is None else datetime.fromisoformat(until),
                 ended=manifest["ended"],
+                complete=manifest["complete"],
                 archived_at=datetime.fromisoformat(manifest["archived_at"]),
+                not_collected=tuple(manifest["not_collected"]),
                 logs=tuple(
                     ArchivedLog(
                         service=service,
                         bytes=log["bytes"],
                         sha256=log["sha256"],
+                        read_to=datetime.fromisoformat(log["read_to"]),
                         lost=log["lost"],
                         left_out=log["left_out"],
                         credentials_removed=log["credentials_removed"],

@@ -5,6 +5,8 @@ Every id, name and credential here is invented."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import fcntl
 import importlib.util
 import json
@@ -17,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from adapters.cycles.filesystem_campaign_logs import FilesystemCampaignLogs
+
 _SPEC = importlib.util.spec_from_file_location(
     "campaign_log_archive",
     Path(__file__).resolve().parents[3] / "scripts" / "dev" / "campaign_log_archive.py",
@@ -25,7 +29,7 @@ archive = importlib.util.module_from_spec(_SPEC)
 sys.modules["campaign_log_archive"] = archive  # dataclasses resolve annotations via it
 _SPEC.loader.exec_module(archive)
 
-Secret = archive.Secret
+Secret, secrets_of = archive.Secret, sys.modules["deploy_secrets"]
 
 T0 = datetime(2026, 10, 3, 15, 0, tzinfo=UTC)
 M = archive.MARGIN
@@ -41,13 +45,14 @@ def _docker(text, at=T0 + timedelta(minutes=1)):
     return "".join(stamp + line for line in text.splitlines(keepends=True))
 
 
-def _born(_container):
-    return T0 - timedelta(days=1)
+BORN = T0 - timedelta(days=1)
+#: Long after every window here: a pass that reads up to then reads each of them whole.
+LATE = T0 + timedelta(days=1)
 
 
-def _archived(root, window, text="quiet\n", *, secrets=(), created=_born):
-    logs = _docker(text).encode()
-    return archive.archive_cycle(root, window, OWN, (), secrets, lambda *_: logs, created)
+def _archived(root, window, text="quiet\n", *, secrets=(), created=BORN):
+    collected = archive.Collected((_docker(text).encode(), b""), created)
+    return archive.archive_cycle(root, window, OWN, (), secrets, LATE, lambda *_: collected)
 
 
 @pytest.mark.parametrize(
@@ -91,27 +96,35 @@ def test_an_ended_cycle_is_archived_once_and_a_running_one_again(tmp_path):
     cycle frozen at its first pass, its later lines never kept."""
     reads: list[str] = []
 
-    def read_logs(container, since, until):
+    def collect(container, since, until):
         reads.append(container)
-        return _docker(f"{container} {since.isoformat()} {until}").encode()
+        return archive.Collected((_docker(f"{container} {since} {until}").encode(), b""), BORN)
 
     ended = archive.cycle_window("cyc_1", [("completed", T0, T0 + timedelta(minutes=5))])
     running = archive.cycle_window("cyc_2", [("running", T0, None)])
 
-    manifest = archive.archive_cycle(tmp_path, ended, OWN, (), (), read_logs, _born)
-    stored = json.loads((tmp_path / "cyc_1" / "manifest.json").read_text())
-    live = archive.archive_cycle(tmp_path, running, OWN, (), (), read_logs, _born)
+    manifest = archive.archive_cycle(tmp_path, ended, OWN, (), (), LATE, collect)
+    stored = archive._manifest(tmp_path / "cyc_1")
+    live = archive.archive_cycle(tmp_path, running, OWN, (), (), LATE, collect)
 
     assert stored == manifest and set(stored["files"]) == set(archive.CONTAINERS)
     assert (tmp_path / "cyc_1" / "squadops-neo.log").read_bytes().startswith(b"squadops-neo ")
     assert archive.already_archived(stored, ended) is True
     assert archive.already_archived(live, running) is False
-    # An archive written before the lines and credentials were taken out is written again.
-    assert (
-        archive.already_archived({k: v for k, v in stored.items() if k != "format"}, ended) is False
-    )
     assert len(reads) == 2 * len(archive.CONTAINERS)
     assert not list(tmp_path.rglob("*.part"))
+
+
+@pytest.mark.parametrize(
+    "written", ['{"format": 1, "complete": true}', '{"complete": true}', '{"format": 3, "fi', "[]"],
+    ids=["an-older-format", "from-before-anything-was-taken-out", "cut-short", "not-a-manifest"],
+)  # fmt: skip
+def test_a_manifest_this_script_wouldnt_write_is_written_again(tmp_path, written):
+    """Bugs caught: a window from before the credentials were taken out left as it is, and a file
+    that a power cut left short ending each pass, for every campaign after it."""
+    (tmp_path / "manifest.json").write_text(written)
+
+    assert archive._manifest(tmp_path) is None
 
 
 def test_a_window_a_rebuild_destroyed_is_marked_lost_never_read_as_quiet(tmp_path):
@@ -119,7 +132,7 @@ def test_a_window_a_rebuild_destroyed_is_marked_lost_never_read_as_quiet(tmp_pat
     Bug caught: empty files kept as if the cycle had logged nothing."""
     window = archive.cycle_window("cyc_1", [("completed", T0, T0 + timedelta(minutes=5))])
 
-    manifest = _archived(tmp_path, window, "", created=lambda c: T0 + timedelta(hours=3))
+    manifest = _archived(tmp_path, window, "", created=T0 + timedelta(hours=3))
 
     assert manifest["lost"] == sorted(archive.CONTAINERS)
     assert all(f["bytes"] == 0 and f["lost"] for f in manifest["files"].values())
@@ -131,7 +144,7 @@ def test_a_container_recreated_inside_the_margin_before_the_first_run_lost_nothi
     like noise."""
     window = archive.cycle_window("cyc_1", [("completed", T0, T0 + timedelta(minutes=5))])
 
-    manifest = _archived(tmp_path, window, "x", created=lambda c: T0 - timedelta(seconds=30))
+    manifest = _archived(tmp_path, window, "x", created=T0 - timedelta(seconds=30))
 
     assert manifest["lost"] == []
 
@@ -222,7 +235,7 @@ def test_an_entry_that_names_nothing_is_kept_only_when_nothing_else_ran(at, othe
     entry = f"{STAMP}LLM chat_stream done\n"
     text = _docker(entry, at) if at else entry
 
-    read = archive.own_entries(text, OWN, lambda when: archive.alone_at(when, [RAN], others))
+    read = archive.own_entries(text, OWN, lambda when: archive.alone_at(when, [RAN], others, LATE))
 
     assert read == ((entry, 0) if kept else ("", 1))
 
@@ -317,10 +330,10 @@ def test_a_credential_across_dockers_own_break_in_a_long_line_is_found(tmp_path)
     window = archive.cycle_window("cyc_1", [("completed", T0, T0 + timedelta(minutes=5))])
     line = f"{STAMP}{'a' * 16000}{KNOWN}{'b' * 9}\n"
     at = line.index(KNOWN) + 5
-    logs = (_docker(line[:at]) + _docker(line[at:])).encode()
+    logs = archive.Collected(((_docker(line[:at]) + _docker(line[at:])).encode(), b""), BORN)
 
     archive.archive_cycle(
-        tmp_path, window, OWN, (), [Secret(".env WAX", KNOWN)], lambda *_: logs, _born
+        tmp_path, window, OWN, (), [Secret(".env WAX", KNOWN)], LATE, lambda *_: logs
     )
 
     assert (tmp_path / "cyc_1" / "squadops-neo.log").read_text() == line.replace(
@@ -349,33 +362,16 @@ def test_a_value_that_holds_another_is_replaced_whole():
     assert found == {"a": 1, "b": 1}
 
 
-def test_a_deploy_whose_credentials_cant_be_read_writes_no_log(tmp_path, monkeypatch):
-    """Entered at the pass the service runs. Bug caught: a log served unmasked because the list to
-    mask it with was empty."""
-    monkeypatch.setattr(archive, "REPO", tmp_path)
-    monkeypatch.setattr(archive, "_campaign", lambda c: ("running", "orchard", ["cyc_1"]))
-    monkeypatch.setattr(archive, "_runs", lambda c: [("completed", T0, T0 + timedelta(minutes=5))])
-    monkeypatch.setattr(archive, "_own", lambda *_: OWN)
-    monkeypatch.setattr(archive, "_other_runs", lambda *_: [])
-    monkeypatch.setattr(archive, "_docker_logs", lambda *_: _docker(f"{STAMP}{KNOWN}\n").encode())
-
-    with pytest.raises(SystemExit, match="no .env"):
-        archive.one_pass(CAMPAIGN)
-
-    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
-
-
 def test_a_value_the_repository_publishes_is_not_taken_out_of_a_log(tmp_path, monkeypatch):
     """A database password that is also a service's name would blank that name everywhere. The
     release's scan has the same rule. Bug caught: logs nobody can read."""
     (tmp_path / ".env").write_text("A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\nC_TOKEN=abc\n")
-    monkeypatch.setattr(archive, "deploy_env_pairs", lambda: [])
-    monkeypatch.setattr(sys.modules["deploy_secrets"], "TENSORFOLD_KEY", tmp_path / "none")
+    monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
     monkeypatch.setattr(
         archive, "tracked_files_with", lambda _m, v: ["compose"] if v == "orchardist" else []
     )
 
-    held = archive.deploy_credentials(tmp_path)
+    held = archive.deploy_credentials(tmp_path, [])
 
     assert [(s.source, s.value) for s in held] == [(".env B_PASSWORD", "wax-lantern-9")]
 
@@ -393,11 +389,10 @@ def test_no_program_is_given_a_credential_as_an_argument(tmp_path, monkeypatch):
     (tmp_path / "compose.yml").write_text("the service is called orchardist\n")
     subprocess.run(["git", "-C", str(tmp_path), "add", "compose.yml"], check=True)
     (tmp_path / ".env").write_text("A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\n")
-    monkeypatch.setattr(archive, "deploy_env_pairs", lambda: [])
-    monkeypatch.setattr(sys.modules["deploy_secrets"], "TENSORFOLD_KEY", tmp_path / "none")
-    monkeypatch.setattr(sys.modules["deploy_secrets"].subprocess, "run", recorded)
+    monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
+    monkeypatch.setattr(secrets_of.subprocess, "run", recorded)
 
-    held = archive.deploy_credentials(tmp_path)
+    held = archive.deploy_credentials(tmp_path, [])
 
     assert [s.value for s in held] == ["wax-lantern-9"]
     assert len(commands) == 2
@@ -407,52 +402,459 @@ def test_no_program_is_given_a_credential_as_an_argument(tmp_path, monkeypatch):
 # --- the pass
 
 
-def test_a_pass_writes_the_campaigns_own_lines_where_the_runtime_reads_them(tmp_path, monkeypatch):
+PRIVATE = "wax-lantern-9"
+ENDS = T0 + timedelta(minutes=5)
+#: When the whole window can be decided, its last margin too: a pass reads up to a little before now.
+WHOLE = ENDS + 2 * M + archive.SETTLED
+
+
+class _Box:
+    """The box as the script meets it: Docker's containers and logs, the registry behind ``psql``,
+    and the clock. It answers the commands the script gives and fails the test on any other, so no
+    test reaches the Docker of the machine it runs on."""
+
+    def __init__(self, tmp_path, monkeypatch) -> None:
+        self.root, self.now, self.real = tmp_path, WHOLE, subprocess.run
+        self.containers = {
+            name: {
+                "Name": f"/{name}", "Id": f"{name}-first", "Created": self.stamp(BORN),
+                "Config": {"Env": [f"DB_PASSWORD={PRIVATE}", "MODE=duty"]}, "running": True,
+            }
+            for name in archive.CONTAINERS
+        }  # fmt: skip
+        self.logs: dict[str, tuple[list, list]] = {}  # by container id: output, error output
+        self.runs = [("completed", T0, ENDS)]
+        self.others: list[tuple[datetime, datetime | None]] = []
+        self.commands: list[list[str]] = []
+        self.on_command = lambda command: None  # what happens on the box just before a command
+        self.answers: dict[str, subprocess.CompletedProcess] = {}  # by docker's word, as it fails
+        (tmp_path / ".env").write_text("ANOTHER_PASSWORD=orchard-gate-4\n")
+        box = self
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return box.now
+
+        monkeypatch.setattr(archive, "REPO", tmp_path)
+        monkeypatch.setattr(archive, "datetime", Clock)
+        monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
+        monkeypatch.setattr(subprocess, "run", self.run)
+
+    @staticmethod
+    def stamp(at: datetime) -> str:
+        return at.strftime("%Y-%m-%dT%H:%M:%S.%f000Z")
+
+    def write(self, container: str, said: str, at: datetime, *, error=False) -> None:
+        streams = self.logs.setdefault(self.containers[container]["Id"], ([], []))
+        streams[error].append((at, said))
+
+    def recreate(self, container: str, at: datetime) -> None:
+        """A rebuild: the container's log goes with it."""
+        self.logs.pop(self.containers[container]["Id"], None)
+        self.containers[container] |= {"Id": f"{container}-{at}", "Created": self.stamp(at)}
+
+    def run(self, command, **options):
+        self.on_command(command)
+        self.commands.append(command)
+        if command[0] == "git":
+            return self.real(command, **options)
+        assert command[0] == "docker", command
+        done = self.answers.get(command[1]) or getattr(self, f"_{command[1]}")(command)
+        if options.get("check"):
+            done.check_returncode()
+        return done
+
+    def _ps(self, command):
+        shown = [n for n, c in self.containers.items() if c["running"] or "-a" in command]
+        return subprocess.CompletedProcess(command, 0, "\n".join([*shown, "somebody-elses"]), "")
+
+    def _inspect(self, command):
+        there = [self.containers[n] for n in command if n in self.containers]
+        gone = [n for n in command if n.startswith("squadops-") and n not in self.containers]
+        return subprocess.CompletedProcess(command, int(bool(gone)), json.dumps(there), "")
+
+    def _logs(self, command):
+        since, until = (datetime.fromisoformat(command[command.index(f) + 1]) for f in ("--since", "--until"))  # fmt: skip
+        if command[-1] not in {c["Id"] for c in self.containers.values()}:
+            return subprocess.CompletedProcess(command, 1, b"", b"No such container")
+        out, err = (
+            "".join(f"{self.stamp(at)} {said}\n" for at, said in stream if since <= at <= until)
+            for stream in self.logs.get(command[-1], ([], []))
+        )
+        return subprocess.CompletedProcess(command, 0, out.encode(), err.encode())
+
+    def _exec(self, command):
+        sql, rows = command[-1], [[CYCLE]]
+        if "select state, project_id" in sql:
+            rows = [["completed", "orchard"]]
+        elif "from campaigns where state <>" in sql:
+            rows = [[CAMPAIGN]]
+        elif "union" in sql:
+            rows = [[CYCLE], [RUN], [PLAY]]
+        elif "not in" in sql:
+            rows = [[str(s), str(f or "")] for s, f in self.others]
+        elif "from cycle_runs" in sql:
+            rows = [[status, str(s or ""), str(f or "")] for status, s, f in self.runs]
+        return subprocess.CompletedProcess(command, 0, "\n".join("\t".join(r) for r in rows), "")
+
+    def fail(self, word: str, stdout="", returncode=1) -> None:
+        self.answers[word] = subprocess.CompletedProcess([], returncode, stdout, "")
+
+    # what the runtime then serves
+
+    @property
+    def window(self):
+        served = FilesystemCampaignLogs(self.root / "var" / "campaign_logs")
+        return asyncio.run(served.window(CAMPAIGN, CYCLE))
+
+    def log(self, container="squadops-neo") -> str | None:
+        served = FilesystemCampaignLogs(self.root / "var" / "campaign_logs")
+        return asyncio.run(served.read(CAMPAIGN, CYCLE, container))
+
+    def files(self) -> dict:
+        kept = self.root / "var" / "campaign_logs"
+        return {p.name: p.read_bytes() for p in kept.rglob("*") if p.is_file()}
+
+
+@pytest.fixture
+def box(tmp_path, monkeypatch) -> _Box:
+    return _Box(tmp_path, monkeypatch)
+
+
+def test_a_pass_writes_the_campaigns_own_lines_where_the_runtime_reads_them(box):
     """The wiring: from the pass, through the archive, to the runtime's own reader. Bugs caught: an
     archive written where the mount isn't, in a shape the reader refuses, with a stranger's line
     (one that says so, or one written while a stranger's cycle ran), or readable by another account
     on the box."""
-    import asyncio
+    box.others = [BEFORE]
+    box.write("squadops-neo", f"{STAMP}a neighbour's call", T0 - timedelta(seconds=30))
+    for said in (f"run {RUN} with {PRIVATE}", "run run_ffffffffffff", "a call"):
+        box.write("squadops-neo", f"{STAMP}{said}", T0 + timedelta(minutes=1))
 
-    from adapters.cycles.filesystem_campaign_logs import FilesystemCampaignLogs
+    passed = archive.one_pass(CAMPAIGN)
+    log = next(x for x in box.window.logs if x.service == "squadops-neo")
 
-    asked: list[str] = []
+    assert box.log() == f"{STAMP}run {RUN} with {archive.REMOVED}\n{STAMP}a call\n"
+    assert (log.left_out, log.credentials_removed, log.read_to) == (2, 1, ENDS + M)
+    assert box.window.complete and passed == archive.Passed(True, complete=True, missed=False)
+    assert oct((box.root / "var" / "campaign_logs").stat().st_mode)[-3:] == "700"
+    first = len(box.commands)
+    archive.one_pass(CAMPAIGN)  # nothing new: no log is read, and no credentials either
+    assert {c[1] for c in box.commands[first:]} == {"exec"}
 
-    def psql(sql):
-        asked.append(sql)
-        if "select state, project_id" in sql:
-            return [["running", "orchard"]]
-        if "union" in sql:
-            return [[CYCLE], [RUN], [PLAY]]
-        if "not in" in sql:
-            return [[x.isoformat() for x in BEFORE]]
-        if "from cycle_runs" in sql:
-            return [["completed", T0.isoformat(), (T0 + timedelta(minutes=5)).isoformat()]]
-        return [[CYCLE]]
 
-    (tmp_path / ".env").write_text("B_PASSWORD=wax-lantern-9\n")
-    monkeypatch.setattr(archive, "REPO", tmp_path)
-    monkeypatch.setattr(archive, "_psql", psql)
-    monkeypatch.setattr(archive, "_created", _born)
-    monkeypatch.setattr(archive, "deploy_env_pairs", lambda: [])
-    monkeypatch.setattr(sys.modules["deploy_secrets"], "TENSORFOLD_KEY", tmp_path / "none")
-    monkeypatch.setattr(archive, "tracked_files_with", lambda *_: [])
-    log = _docker(f"{STAMP}a neighbour's call\n", T0 - timedelta(seconds=30)) + _docker(
-        f"{STAMP}run {RUN} with wax-lantern-9\n{STAMP}run run_ffffffffffff\n{STAMP}a call\n"
-    )
-    monkeypatch.setattr(archive, "_docker_logs", lambda *_: log.encode())
+# --- the deploy's credentials, whole or not at all
+
+
+def _without_env(box):
+    (box.root / ".env").unlink()
+
+
+def _short_of_one(box):
+    there = [c for n, c in box.containers.items() if n != "squadops-neo"]
+    box.fail("inspect", json.dumps(there), returncode=0)
+
+
+def _with_env(env):
+    def broken(box):
+        there = [c | {"Config": env} for c in box.containers.values()]
+        box.fail("inspect", json.dumps(there), returncode=0)
+
+    return broken
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        _without_env,
+        lambda box: box.fail("ps"),
+        lambda box: box.fail("ps", "somebody-elses", returncode=0),
+        lambda box: box.fail("inspect"),
+        lambda box: box.fail("inspect", "[]", returncode=0),
+        lambda box: box.fail("inspect", f'[{{"Env": ["DB_PASSWORD={PRIVATE}"', returncode=0),
+        _short_of_one,
+        _with_env({"Env": f"DB_PASSWORD={PRIVATE}"}),
+        _with_env({"Env": [None]}),
+        _with_env({}),
+    ],
+    ids=["no-env-file", "no-list-of-containers", "no-container", "not-inspected", "an-empty-answer",
+         "an-answer-cut-short", "one-container-missing", "an-environment-that-is-a-word",
+         "an-environment-with-no-words", "no-environment"],
+)  # fmt: skip
+def test_a_pass_that_cant_read_every_credential_writes_nothing(box, capsys, broken):
+    """The review of #3666, finding 1: one container's inspection failed, its credentials were left
+    out of the list, and the logs were served with them. What was archived before stays."""
+    box.now = T0 + timedelta(minutes=3)
+    box.runs = [("running", T0, None)]
+    box.write("squadops-neo", f"{STAMP}run {RUN}", T0 + timedelta(minutes=1))
+    archive.one_pass(CAMPAIGN)
+    before = box.files()
+    box.now += timedelta(minutes=1)
+    box.write("squadops-neo", f"{STAMP}run {RUN} with {PRIVATE}", T0 + timedelta(minutes=3))
+    broken(box)
+
+    with pytest.raises(archive.DeployUnreadable) as refused:
+        archive.one_pass(CAMPAIGN)
+
+    assert box.files() == before
+    assert PRIVATE not in str(refused.value) and PRIVATE not in capsys.readouterr().out
+
+
+def test_a_container_removed_between_dockers_two_answers_is_no_failure(box):
+    """The sandbox's containers come and go all through a cycle. Bug caught: a list that is whole
+    refused, pass after pass, because of a container that is no longer there."""
+    passing = {"Name": "/squadops-passing", "Id": "p", "Created": box.stamp(T0), "running": True}
+    box.containers["squadops-passing"] = passing | {"Config": {"Env": []}}
+    box.on_command = lambda c: c[1] == "inspect" and box.containers.pop("squadops-passing", None)
+
+    assert archive.one_pass(CAMPAIGN).complete
+
+
+def test_a_stopped_containers_credentials_are_known_too(box):
+    """Docker still gives a stopped container's log. Bug caught: that log read with its container's
+    credentials not on the list."""
+    box.containers["squadops-neo"] |= {
+        "running": False,
+        "Config": {"Env": ["NEO_TOKEN=orchard-lamp-2"]},
+    }
+    box.write("squadops-neo", f"{STAMP}run {RUN} with orchard-lamp-2", T0 + timedelta(minutes=1))
 
     archive.one_pass(CAMPAIGN)
-    served = FilesystemCampaignLogs(tmp_path / "var" / "campaign_logs")
-    window = asyncio.run(served.window(CAMPAIGN, CYCLE))
-    text = asyncio.run(served.read(CAMPAIGN, CYCLE, "squadops-neo"))
 
-    assert text == f"{STAMP}run {RUN} with {archive.REMOVED}\n{STAMP}a call\n"
-    assert {(log.left_out, log.credentials_removed) for log in window.logs} == {(2, 1)}
-    assert oct((tmp_path / "var" / "campaign_logs").stat().st_mode)[-3:] == "700"
-    first = len(asked)
-    archive.one_pass(CAMPAIGN)  # nothing new: no ids are read, and no credentials either
-    assert not any("union" in sql for sql in asked[first:])
+    assert box.log() == f"{STAMP}run {RUN} with {archive.REMOVED}\n"
+
+
+def test_a_name_with_a_public_value_and_a_private_one_hides_the_private_one(box):
+    """The review of #3666, finding 2: two containers held two values under one name, the public
+    one's file made both public, and the private one was served."""
+    subprocess.run(["git", "init", "-q", str(box.root)], check=True)
+    (box.root / "compose.yml").write_text("the service is called orchardist\n")
+    subprocess.run(["git", "-C", str(box.root), "add", "compose.yml"], check=True)
+    box.containers["squadops-max"]["Config"] = {"Env": ["DB_PASSWORD=orchardist"]}
+    said = f"{STAMP}run {RUN}: orchardist, {PRIVATE}"
+    box.write("squadops-neo", said, T0 + timedelta(minutes=1))
+
+    archive.one_pass(CAMPAIGN)
+
+    assert box.log() == said.replace(PRIVATE, archive.REMOVED) + "\n"
+
+
+# --- a log that couldn't be read
+
+
+def _refused(box):
+    box.fail("logs", b"")
+
+
+def _gone(box):
+    del box.containers["squadops-neo"]
+
+
+def _replaced_meanwhile(box):
+    """Docker's answer is of the container that was inspected, or of none. The new one may hold a
+    credential made since."""
+
+    def rebuild(command):
+        if command[1] == "logs" and command[-1] == "squadops-neo-first":
+            box.recreate("squadops-neo", box.now)
+            box.write("squadops-neo", f"{STAMP}run {RUN} with one-made-since", box.now)
+
+    box.on_command = rebuild
+
+
+@pytest.mark.parametrize("unread", [_refused, _gone, _replaced_meanwhile])
+def test_a_log_that_couldnt_be_read_is_never_a_quiet_one_and_is_asked_for_again(
+    box, capsys, unread
+):
+    """The review of #3666, finding 3: a failed ``docker logs`` left an empty file, not lost, in a
+    manifest that nothing wrote again."""
+    whole = {n: dict(c) for n, c in box.containers.items()}
+    box.write("squadops-neo", f"{STAMP}run {RUN}", T0 + timedelta(minutes=1))
+    unread(box)
+
+    passed = archive.one_pass(CAMPAIGN)
+
+    assert (passed.complete, passed.missed, box.window.complete) == (False, True, False)
+    assert "squadops-neo" in box.window.not_collected
+    assert "squadops-neo" not in {x.service for x in box.window.logs} and box.log() is None
+    assert "NOT COLLECTED" in capsys.readouterr().out
+
+    box.answers, box.on_command, box.containers = {}, lambda c: None, whole
+    box.logs["squadops-neo-first"] = ([(T0 + timedelta(minutes=1), f"{STAMP}run {RUN}")], [])
+    missing, first = len(box.window.not_collected), len(box.commands)
+    assert archive.one_pass(CAMPAIGN).complete
+    assert (box.log(), box.window.not_collected) == (f"{STAMP}run {RUN}\n", ())
+    # The logs that were whole are left alone.
+    assert [c[1] for c in box.commands[first:]].count("logs") == missing
+
+
+def test_a_container_that_wrote_nothing_has_an_empty_log_that_is_whole(box):
+    """Bug caught: a quiet container asked again for ever, and told apart from a failure by nothing."""
+    archive.one_pass(CAMPAIGN)
+
+    assert (box.log(), box.window.complete, box.window.not_collected) == ("", True, ())
+
+
+def test_what_an_earlier_pass_read_stays_when_a_later_one_cant(box):
+    """Bug caught: the evidence of a cycle's first half overwritten by a failure, or shown as if it
+    went to the end."""
+    box.now, box.runs = T0 + timedelta(minutes=3), [("running", T0, None)]
+    box.write("squadops-neo", f"{STAMP}run {RUN}", T0 + timedelta(minutes=1))
+    archive.one_pass(CAMPAIGN)
+    read_to = box.now - archive.SETTLED
+    box.now, box.runs = WHOLE, [("completed", T0, ENDS)]
+    _refused(box)
+
+    archive.one_pass(CAMPAIGN)
+
+    log = next(x for x in box.window.logs if x.service == "squadops-neo")
+    assert (box.log(), log.read_to) == (f"{STAMP}run {RUN}\n", read_to)
+    assert "squadops-neo" in box.window.not_collected and not box.window.complete
+
+
+def test_what_was_read_before_a_rebuild_stays_before_the_new_containers_lines(box):
+    """Docker has the old container's log no more. Bugs caught: the archive's copy of it replaced by
+    the new container's few lines, or put before them once more at each pass."""
+    box.now, box.runs = T0 + timedelta(minutes=2), [("running", T0, None)]
+    first = [f"run {RUN} with {PRIVATE}", "run run_ffffffffffff"]
+    for said in first:
+        box.write("squadops-neo", f"{STAMP}{said}", T0 + timedelta(minutes=1))
+    archive.one_pass(CAMPAIGN)
+    box.recreate("squadops-neo", T0 + timedelta(minutes=3))
+    box.write("squadops-neo", f"{STAMP}run {RUN} again", T0 + timedelta(minutes=4))
+
+    for box.now in (T0 + timedelta(minutes=5), T0 + timedelta(minutes=6), WHOLE):
+        if box.now == WHOLE:
+            box.runs = [("completed", T0, ENDS)]
+        archive.one_pass(CAMPAIGN)
+        log = next(x for x in box.window.logs if x.service == "squadops-neo")
+
+        assert box.log() == f"{STAMP}run {RUN} with {archive.REMOVED}\n{STAMP}run {RUN} again\n"
+        assert (log.lost, log.left_out, log.credentials_removed) == (True, 1, 1)
+    assert box.window.complete
+
+
+def test_a_window_goes_on_from_a_container_whose_earlier_log_was_changed_by_hand(box):
+    """Bug caught: a line that somebody added to the served file, kept as if a container wrote it."""
+    box.now, box.runs = T0 + timedelta(minutes=2), [("running", T0, None)]
+    archive.one_pass(CAMPAIGN)
+    kept = box.root / "var" / "campaign_logs" / CAMPAIGN / CYCLE / "squadops-neo.log"
+    kept.write_text("added by hand\n")
+    box.recreate("squadops-neo", T0 + timedelta(minutes=3))
+    box.now = T0 + timedelta(minutes=5)
+
+    archive.one_pass(CAMPAIGN)
+
+    log = next(x for x in box.window.logs if x.service == "squadops-neo")
+    assert (box.log(), log.lost) == ("", True)
+
+
+# --- a window's end, and the moment a pass reads up to
+
+
+@pytest.mark.parametrize(
+    "now",
+    [ENDS + timedelta(seconds=1), ENDS + M + archive.SETTLED, WHOLE - timedelta(seconds=1)],
+    ids=["at-its-runs-end", "at-its-own-end", "before-its-last-entries-can-be-decided"],
+)
+def test_a_window_is_final_only_when_its_last_margin_is_over(box, now):
+    """The review of #3666, finding 4: a window archived two minutes before its declared end was
+    never read again. And a neighbour that starts just after it takes entries from its end."""
+    box.now = now
+    assert not archive.one_pass(CAMPAIGN).complete
+    assert {x.read_to for x in box.window.logs} == {min(now - archive.SETTLED, ENDS + M)}
+    box.write("squadops-neo", f"{STAMP}run {RUN} replied", ENDS + timedelta(seconds=90))
+    box.write("squadops-neo", f"{STAMP}a call before the neighbour's run", ENDS + M)
+    box.others = [(ENDS + M + timedelta(seconds=119), None)]
+    box.now = WHOLE
+
+    assert archive.one_pass(CAMPAIGN).complete
+    assert box.log() == f"{STAMP}run {RUN} replied\n"
+
+
+def test_nothing_written_after_the_registry_was_asked_is_taken_as_the_campaigns(box):
+    """The review of #3666, judgement 1. Bug caught: a neighbour that starts between the two
+    readings isn't in the first one, and its lines, which name nothing, are in the second."""
+    box.now, box.runs = T0 + timedelta(minutes=3), [("running", T0, None)]
+    box.write("squadops-neo", f"{STAMP}a call of ours", T0 + timedelta(minutes=1))
+    started = box.now + timedelta(seconds=1)
+
+    def a_neighbour_starts(command):
+        if command[1] == "logs" and not box.others:
+            box.now, box.others = started + timedelta(seconds=9), [(started, None)]
+            box.write("squadops-neo", f"{STAMP}a neighbour's call", started)
+
+    box.on_command = a_neighbour_starts
+
+    for _ in range(2):  # the second pass knows of the neighbour
+        archive.one_pass(CAMPAIGN)
+        assert box.log() == f"{STAMP}a call of ours\n"
+
+
+def test_an_entry_between_two_runs_waits_until_a_neighbours_start_would_show(box):
+    """Bug caught: a neighbour's dispatch, logged a moment before its run starts, served in the
+    minutes until it does."""
+    said, gap = f"{STAMP}a dispatch", T0 + timedelta(minutes=10)
+    box.runs = [("completed", T0, T0 + timedelta(minutes=5)), ("queued", None, None)]
+    box.write("squadops-neo", said, gap)
+
+    for box.now, kept in ((gap + M, ""), (gap + M + archive.SETTLED, f"{said}\n")):
+        archive.one_pass(CAMPAIGN)
+        assert box.log() == kept
+
+
+def test_a_line_of_one_stream_never_joins_an_entry_of_the_other(box):
+    """Docker gives a container's output and then its error output. A window can open in the middle
+    of a traceback. Bug caught: that tail, a neighbour's, kept as part of our last access line."""
+    box.others = [BEFORE]
+    at = T0 - timedelta(seconds=30)
+    ours = f'INFO:     10.0.0.9:51000 - "GET /api/v1/campaigns/{CAMPAIGN} HTTP/1.1" 200 OK'
+    box.write("squadops-neo", ours, T0 + timedelta(minutes=1))
+    box.write("squadops-neo", "ValueError: the neighbour's gate", at, error=True)
+
+    archive.one_pass(CAMPAIGN)
+
+    assert box.log() == f"{ours}\n"
+
+
+# --- following
+
+
+def test_following_goes_on_past_a_failed_pass_and_ends_when_the_logs_are_whole(
+    box, monkeypatch, capsys
+):
+    """Bugs caught: a campaign's archive ended for good by one bad moment of Docker's or Postgres's,
+    and the last cycle's end left out because the campaign had closed."""
+    box.now = ENDS + timedelta(seconds=1)
+    troubles = [
+        lambda: box.fail("inspect"),
+        lambda: box.answers.update(exec=subprocess.CompletedProcess([], 1, "", "")),
+        lambda: None,
+        lambda: setattr(box, "now", WHOLE),
+    ]
+    slept: list[int] = []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        box.answers = {}
+        troubles.pop(0)()
+
+    monkeypatch.setattr(archive.time, "sleep", sleep)
+
+    assert archive.main([CAMPAIGN, "--follow", "--interval", "7"]) == 0
+    assert box.window.complete and slept == [7] * 4 and not troubles
+    assert capsys.readouterr().out.count("nothing was archived on this pass") == 2
+
+
+def test_following_a_long_closed_campaign_with_a_missing_log_ends_and_says_so(box, monkeypatch):
+    """Bug caught: a script that never ends, for a container that will never be there."""
+    _gone(box)
+    monkeypatch.setattr(archive, "_open_campaigns", list)
+    monkeypatch.setattr(archive.time, "sleep", lambda _s: pytest.fail("went on"))
+
+    assert archive.main([CAMPAIGN, "--follow"]) == 1
+    assert archive.main([CAMPAIGN]) == 1
 
 
 def test_a_pass_waits_for_the_one_already_writing(tmp_path, monkeypatch):
@@ -460,7 +862,7 @@ def test_a_pass_waits_for_the_one_already_writing(tmp_path, monkeypatch):
     with one's log and the other's manifest, which nothing writes again and no reader is given."""
     monkeypatch.setattr(archive, "REPO", tmp_path)
     ran = threading.Event()
-    monkeypatch.setattr(archive, "_one_pass", lambda *_: ran.set() or "running")
+    monkeypatch.setattr(archive, "_one_pass", lambda *_: ran.set())
     held = os.open(archive.archive_root(tmp_path), os.O_RDONLY)
     fcntl.flock(held, fcntl.LOCK_EX)
     second = threading.Thread(target=archive.one_pass, args=(CAMPAIGN,))
@@ -484,7 +886,30 @@ def test_open_reads_every_campaign_the_registry_calls_open(monkeypatch):
     never, because it closed between two passes."""
     monkeypatch.setattr(archive, "_psql", lambda sql: [["cmp_a"], ["cmp_b"]])
     passed: list[str] = []
-    monkeypatch.setattr(archive, "one_pass", lambda c: passed.append(c) or "running")
+    done = archive.Passed(closed=False, complete=False, missed=False)
+    monkeypatch.setattr(archive, "one_pass", lambda c: passed.append(c) or done)
 
     assert archive.main(["--open"]) == 0
+    assert passed == ["cmp_a", "cmp_b"]
+
+
+def test_one_campaigns_failed_pass_doesnt_end_the_others(monkeypatch):
+    """The host unit's own way in. Bug caught: every campaign after the one that failed left with no
+    archive, and the whole service with it."""
+    passed: list[str] = []
+
+    def one_pass(campaign_id):
+        passed.append(campaign_id)
+        raise archive.DeployUnreadable("no")
+
+    def sleep(_seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(archive, "_open_campaigns", lambda: ["cmp_a", "cmp_b"])
+    monkeypatch.setattr(archive, "one_pass", one_pass)
+    monkeypatch.setattr(archive.time, "sleep", sleep)
+
+    with contextlib.suppress(KeyboardInterrupt):
+        archive.main(["--open", "--follow"])
+
     assert passed == ["cmp_a", "cmp_b"]

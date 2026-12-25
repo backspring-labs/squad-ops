@@ -92,8 +92,9 @@ from checkouts import main_checkout  # noqa: E402
 from deploy_secrets import (  # noqa: E402
     MIN_SECRET_LEN,
     PATTERNS,
+    Container,
     Secret,
-    deploy_env_pairs,
+    deploy_containers,
     known_secrets,
     split_public,
     tracked_files_with,
@@ -455,7 +456,7 @@ def _refused(hits: Sequence[Hit], heldout: Sequence[tuple[str, dict[str, str]]])
 def main(
     argv: Sequence[str] | None = None,
     *,
-    deploy_pairs: Sequence | None = None,
+    containers: Sequence[Container] | None = None,
     public_in: Callable[[str], list[str]] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
@@ -509,14 +510,14 @@ def main(
         )
         return 1
     secrets, public = split_public(
-        known_secrets(main_path, deploy_env_pairs() if deploy_pairs is None else deploy_pairs),
+        known_secrets(main_path, deploy_containers() if containers is None else containers),
         public_in or (lambda value: tracked_files_with(main_path, value)),
     )
     short = [s.source for s in secrets if len(s.value) < MIN_SECRET_LEN]
     unscanned = [f"unscanned (shorter than {MIN_SECRET_LEN} chars): {source}" for source in short]
     unscanned += [
         f"not scanned, already public: the value of {source} is committed in {path}"
-        for source, path in public.items()
+        for source, path in public
     ]
     hits = scan(members, secrets)
     heldout = heldout_hits(members, markers)

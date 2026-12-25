@@ -78,7 +78,10 @@ Each needs only the scope named. The triage role reads every row but those that 
 **A Campaign's logs hold its own lines only** (SIP-0109 §24fi). An entry that names other work is left out, and so is
 one about a held-out evaluation. One that names nothing is kept only when no other cycle ran at that moment. The list
 counts what was left out, by container. Every credential the deploy holds is replaced. While a cycle runs its logs are
-read again every five minutes, where the archive runs (`CAMPAIGN_RUNBOOK.md` §1).
+read again every five minutes, where the archive runs (`CAMPAIGN_RUNBOOK.md` §1). Before you rely on a line that isn't
+there, read three fields of the list: `complete` (nothing in the window changes any more), each log's `read_to` (how far
+it goes), and `not_collected` (containers whose log couldn't be read, which is not a quiet one). A log that is `lost`
+came from a container that a rebuild replaced, and has a gap.
 
 **What needs `scenarios:review` is kept from the roles that build, on purpose.** The admin role and `outcome-reviewer`
 hold it, and neither the supervisor's seat, the triage role nor an agent does. A reviewer whose

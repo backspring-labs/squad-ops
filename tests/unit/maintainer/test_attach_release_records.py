@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import tarfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -90,11 +91,20 @@ def box(tmp_path, monkeypatch):
     return main
 
 
+def _containers(**env):
+    """Containers by name, each with its environment as pairs."""
+    born = datetime(2026, 10, 3, tzinfo=UTC)
+    return [
+        deploy_secrets.Container(f"squadops-{name}", name, born, tuple(pairs))
+        for name, pairs in env.items()
+    ]
+
+
 def _run(box, tmp_path, *args, deploy=(), public=None, suites=None):
     suites = str(tmp_path / "heldout" / "suite.yaml") if suites is None else suites
     return attach.main(
         ["1.8.1", "--out-dir", str(tmp_path), *args],
-        deploy_pairs=list(deploy),
+        containers=_containers(**(deploy if isinstance(deploy, dict) else {"max": deploy})),
         public_in=lambda value: list((public or {}).get(value, ())),
         environ={attach.HELDOUT_SUITES_ENV: suites},
     )
@@ -118,7 +128,7 @@ def _approved(box, tmp_path, monkeypatch) -> str:
         ("export KEY=sk-proj-abcdefghijklmnopqrstuvwx", "api key (sk-)"),
         (
             "from the deploy: deploy-only-secret-9",
-            "the value of deploy env SQUADOPS__AUTH__CLIENT_SECRET",
+            "the value of deploy env SQUADOPS__AUTH__CLIENT_SECRET (squadops-max)",
         ),
     ],
 )
@@ -270,7 +280,7 @@ def test_a_line_with_no_records_attaches_nothing(tmp_path, monkeypatch):
     (main / "var" / "verification_sets").mkdir(parents=True)
     monkeypatch.setattr(attach, "main_checkout", lambda _p: main)
     environ = {attach.HELDOUT_SUITES_ENV: str(_suite(tmp_path / "suite.yaml"))}
-    assert attach.main(["1.8.1", "--out-dir", str(tmp_path)], deploy_pairs=[], environ=environ) == 1
+    assert attach.main(["1.8.1", "--out-dir", str(tmp_path)], containers=[], environ=environ) == 1
 
 
 def test_a_version_that_is_not_semver_is_refused():
@@ -421,8 +431,86 @@ def test_a_secret_the_repository_already_carries_is_named_not_refused(
     assert _run(box, tmp_path, deploy=[("KC_DB_PASSWORD", "provider-word")], public=public) == rc
 
     out = capsys.readouterr().out
-    named = "not scanned, already public: the value of deploy env KC_DB_PASSWORD is committed in docker-compose.yml"
+    named = "not scanned, already public: the value of deploy env KC_DB_PASSWORD (squadops-max) is committed in docker-compose.yml"
     assert (named in out) is bool(public)
+
+
+@pytest.mark.parametrize("leaked", ["wax-lantern-9", "orchard-gate-4", "orchard-gate-5"])
+def test_a_private_value_refuses_whatever_else_has_its_name(box, tmp_path, capsys, leaked):
+    """The review of #3666, finding 2. Two containers held two values under one name, the public one's
+    file made both public, and the private one would have gone out with the release. A name that the
+    ``.env`` sets twice is the same case. The refusal says which of them it found."""
+    _write(box / ".env", "GATE_PASSWORD=orchard-gate-4\nGATE_PASSWORD=orchard-gate-5\n")
+    _write(box / "var/verification_sets/1-8-1-diagnostics/redelivery/driver.log", f"{leaked}\n")
+    deploy = {
+        "keycloak": [("DB_PASSWORD", "provider-word")],
+        "neo": [("DB_PASSWORD", "wax-lantern-9")],
+        "eve": [("DB_PASSWORD", "wax-lantern-9")],
+    }
+
+    assert _run(box, tmp_path, deploy=deploy, public={"provider-word": ["compose.yml"]}) == 1
+
+    out = capsys.readouterr().out
+    source = {
+        "wax-lantern-9": "deploy env DB_PASSWORD (squadops-neo, squadops-eve)",
+        "orchard-gate-4": ".env GATE_PASSWORD, value 1 of 2",
+        "orchard-gate-5": ".env GATE_PASSWORD, value 2 of 2",
+    }[leaked]
+    assert out.count("driver.log:1") == 1 and f"driver.log:1  the value of {source}" in out
+    assert "the value of deploy env DB_PASSWORD (squadops-keycloak) is committed" in out
+    assert leaked not in out
+
+
+def test_a_value_is_public_by_itself_and_not_by_its_source():
+    """The same finding, at the rule both readers share: whatever a source is called, it decides
+    nothing about another value."""
+    one, other = attach.Secret("env X", "provider-word"), attach.Secret("env X", "wax-lantern-9")
+
+    kept, public = attach.split_public(
+        [one, other], lambda value: ["compose.yml"] if value == one.value else []
+    )
+
+    assert (kept, public) == ([other], [("env X", "compose.yml")])
+
+
+@pytest.mark.parametrize("missing", ["a-container", "the-env-file"])
+def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
+    box, tmp_path, monkeypatch, missing
+):
+    """The review of #3666, finding 1, at this reader: a container that couldn't be inspected, or no
+    ``.env``, left its credentials out of the scan, which then called the tarball clean."""
+
+    def docker(command, **_options):
+        listing = command[1] == "ps"
+        said = "squadops-max\n" if listing else ""
+        return subprocess.CompletedProcess(command, int(not listing), stdout=said, stderr="")
+
+    environ = {attach.HELDOUT_SUITES_ENV: str(tmp_path / "heldout" / "suite.yaml")}
+    if missing == "the-env-file":
+        (box / ".env").unlink()
+    monkeypatch.setattr(attach.subprocess, "run", docker)
+
+    with pytest.raises(deploy_secrets.DeployUnreadable):
+        attach.main(
+            ["1.8.1", "--out-dir", str(tmp_path)],
+            containers=None if missing == "a-container" else _containers(max=[]),
+            environ=environ,
+        )
+
+    assert not list(tmp_path.glob("*.tar.gz"))
+
+
+def test_a_key_of_several_lines_is_never_public_by_one_of_them(tmp_path):
+    """Git reads one pattern a line. Bug caught: a private key that nobody committed taken for a public
+    value, and served, because a document shows how such a key begins."""
+    repo = tmp_path / "repo"
+    begins = "-----BEGIN RSA PRIVATE " + "KEY-----"
+    _write(repo / "docs.md", f"It begins with {begins}\n")
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "add", "docs.md"], check=True)
+
+    assert attach.tracked_files_with(repo, begins) == ["docs.md"]
+    assert attach.tracked_files_with(repo, f"{begins}\norchardorchard\n") == []
 
 
 def test_only_a_tracked_file_makes_a_value_public(tmp_path, monkeypatch):

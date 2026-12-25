@@ -9,8 +9,15 @@ recreated, and a framework fix between campaigns recreates every one.
 For each cycle the campaign launched, every container's log window (the cycle's first run start
 to its last run end, with a margin either side) is written to
 ``var/campaign_logs/<campaign>/<cycle>/<container>.log``. A ``manifest.json`` beside them records
-each file's window, size and sha256. A cycle whose runs have all ended is archived once; one still
-running is re-archived on each pass, so ``--follow`` keeps the latest window.
+each file's window, size and sha256. A cycle's window is read again on each pass, until its runs have
+all ended, its last margin is over and every container's log was read whole. Then it is left alone.
+
+**A log that couldn't be read is never written as an empty one.** The manifest names its container
+(``not_collected``), what an earlier pass read of it stays, and the next pass asks again. What was
+read from a container that a rebuild has since replaced stays too, before the new one's lines.
+
+**A pass reads up to one moment** (``seen_to``), chosen before it asks what else ran. An entry that
+names nothing is kept only when the registry can already tell that nothing else ran beside it.
 
 **The runtime API reads that directory, read-only, and serves it to the campaign's reviewer**
 (SIP-0109 §24fi). It holds nothing but these files, and each is written ready to be served:
@@ -21,7 +28,8 @@ running is re-archived on each pass, so ``--follow`` keeps the latest window.
   Most of an agent's entries name nothing. One is kept only when no other cycle ran at that moment.
 - **no credential.** Every value the deploy holds is replaced, and every string that has a
   credential's shape or stands beside its name. The deploy's list is the one a release's records
-  are scanned with (``deploy_secrets.py``). When it can't be read, nothing is written.
+  are scanned with (``deploy_secrets.py``). When one container's can't be read, nothing is written,
+  and a log is only read from a container whose credentials are on the list.
 
 The manifest counts both, by file.
 
@@ -31,7 +39,7 @@ and ``docker logs``.
 Usage::
 
     python scripts/dev/campaign_log_archive.py <campaign_id>            # one pass
-    python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # until the campaign closes
+    python scripts/dev/campaign_log_archive.py <campaign_id> --follow   # until it closed and all is kept
     python scripts/dev/campaign_log_archive.py --open --follow          # every campaign, always
 """
 
@@ -60,8 +68,10 @@ from checkouts import main_checkout  # noqa: E402
 from deploy_secrets import (  # noqa: E402
     MIN_SECRET_LEN,
     PATTERNS,
+    Container,
+    DeployUnreadable,
     Secret,
-    deploy_env_pairs,
+    deploy_containers,
     known_secrets,
     split_public,
     tracked_files_with,
@@ -76,7 +86,7 @@ REPO = main_checkout(Path(__file__).resolve().parents[2])
 ARCHIVE = Path("var") / "campaign_logs"
 #: The manifest's shape. The runtime serves this one only, so a file written before the lines and
 #: credentials were taken out is never served.
-FORMAT = 2
+FORMAT = 3
 CONTAINERS = (
     "squadops-runtime-api",
     "squadops-max",
@@ -89,6 +99,9 @@ CONTAINERS = (
 #: Before a cycle's first run and after its last: a dispatch logged a moment before the run's
 #: start stamp, and a reply logged after its end, are the cycle's lines too.
 MARGIN = timedelta(minutes=2)
+#: A pass reads up to this long ago. What was stamped later may not be stored yet: a run's start in
+#: the registry, a line in Docker's file.
+SETTLED = timedelta(seconds=5)
 #: ``--open`` also reads a campaign that closed this lately: its last cycle's end, and what ended
 #: while this wasn't running. A cycle already archived is not read again.
 CLOSED_LATELY = "1 day"
@@ -197,12 +210,15 @@ def _is_own(entry: str, own: Own, alone: bool) -> bool:
     return bool(named) or (parts <= own.ids if parts else alone)
 
 
-def alone_at(at: datetime | None, runs: Sequence[Span], others: Sequence[Span]) -> bool:
-    """Whether no other cycle ran at that moment. A cycle's lines start a little before its run
-    does and end a little after it (``MARGIN``): that holds for the others too, but while one of
-    the campaign's own runs is going, a neighbour's margin takes nothing from it."""
+def alone_at(
+    at: datetime | None, runs: Sequence[Span], others: Sequence[Span], seen_to: datetime
+) -> bool:
+    """Whether no other cycle ran at that moment, as far as ``others`` can tell: they are every
+    other run that had started by ``seen_to``. A cycle's lines start a little before its run does
+    and end a little after it (``MARGIN``): that holds for the others too, but while one of the
+    campaign's own runs is going, a neighbour's margin takes nothing from it."""
     margin = timedelta(0) if at and _during(at, runs, timedelta(0)) else MARGIN
-    return at is not None and not _during(at, others, margin)
+    return at is not None and at + margin <= seen_to and not _during(at, others, margin)
 
 
 def _during(at: datetime, spans: Sequence[Span], margin: timedelta) -> bool:
@@ -234,12 +250,10 @@ def without_credentials(text: str, secrets: Sequence[Secret]) -> tuple[str, Coun
     return redacted, +found
 
 
-def deploy_credentials(main: Path) -> list[Secret]:
+def deploy_credentials(main: Path, containers: Sequence[Container]) -> list[Secret]:
     """Every credential the deploy holds that this repository doesn't already publish. A value it
     does publish is a word a log may hold for another reason (``split_public``)."""
-    if not (main / ".env").is_file():
-        raise SystemExit(f"no .env in {main}: the deploy's credentials can't be read")
-    known = known_secrets(main, deploy_env_pairs())
+    known = known_secrets(main, containers)
     secrets, _public = split_public(
         [s for s in known if len(s.value) >= MIN_SECRET_LEN],
         lambda value: tracked_files_with(main, value),
@@ -251,7 +265,7 @@ def deploy_credentials(main: Path) -> list[Secret]:
 class CycleWindow:
     cycle_id: str
     since: datetime
-    until: datetime | None  # None while a run is still going: read to now
+    until: datetime | None  # None while a run is still going
     ended: bool
     runs: tuple[Span, ...]
 
@@ -271,15 +285,23 @@ def cycle_window(
 
 
 def already_archived(manifest: dict | None, window: CycleWindow) -> bool:
-    """An ended cycle whose manifest records the same ended window is not archived again."""
+    """A window is left alone once every container's log of it was read whole, to its end."""
     return bool(
         manifest
-        and manifest.get("format") == FORMAT
-        and manifest.get("ended")
-        and window.ended
-        and manifest.get("since") == window.since.isoformat()
-        and manifest.get("until") == (window.until.isoformat() if window.until else None)
+        and manifest["complete"]
+        and window.until
+        and manifest["since"] == window.since.isoformat()
+        and manifest["until"] == window.until.isoformat()
     )
+
+
+def _manifest(folder: Path) -> dict | None:
+    """The manifest a pass left there, or None when there is none that this script would write now."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text())
+        return manifest if manifest["format"] == FORMAT else None
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _psql(sql: str) -> list[list[str]]:
@@ -339,9 +361,9 @@ def _own(campaign_id: str, project_id: str) -> Own:
     return Own.of(campaign_id, project_id, (r[0] for r in ids))
 
 
-def _other_runs(campaign_id: str, window: CycleWindow) -> list[Span]:
+def _other_runs(campaign_id: str, window: CycleWindow, seen_to: datetime) -> list[Span]:
     """When any other cycle ran near the window. A run with no end counts as running still."""
-    until = (window.until or datetime.now(UTC)) + MARGIN
+    until = (window.until or seen_to) + MARGIN
     rows = _psql(
         "select started_at::text, coalesce(finished_at::text, '') from cycle_runs "
         f"where cycle_id not in ({_CYCLES_OF.format(campaign_id)}) "
@@ -372,25 +394,28 @@ def _runs(cycle_id: str) -> list[tuple[str, datetime | None, datetime | None]]:
     ]
 
 
-def _docker_logs(container: str, since: datetime, until: datetime | None) -> bytes:
-    cmd = ["docker", "logs", "--timestamps"]
-    cmd += ["--since", since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")]
-    if until is not None:
-        cmd += ["--until", until.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")]
-    done = subprocess.run([*cmd, container], capture_output=True)
-    return done.stdout + done.stderr
+@dataclass(frozen=True)
+class Collected:
+    """What Docker holds of a container's window. Nothing in it means that the container wrote
+    nothing: a read that failed gives no ``Collected``."""
+
+    #: What it wrote to its output and to its error output. Docker gives them one after the other,
+    #: so a line that belongs to the entry before it finds that entry in its own stream only.
+    streams: tuple[bytes, bytes]
+    created: datetime
 
 
-def _created(container: str) -> datetime | None:
+def _docker_logs(container: Container, since: datetime, until: datetime) -> Collected | None:
+    """By the container's id, never its name: one made since then under that name may hold credentials
+    that this pass hasn't read. Docker then finds no such container, and the next pass reads it."""
+    asked = [t.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ") for t in (since, until)]
     done = subprocess.run(
-        ["docker", "inspect", "-f", "{{.Created}}", container], capture_output=True, text=True
+        ["docker", "logs", "--timestamps", "--since", asked[0], "--until", asked[1], container.id],
+        capture_output=True,
     )
-    value = done.stdout.strip()
-    if done.returncode != 0 or not value:
+    if done.returncode != 0:
         return None
-    # Docker reports nanoseconds; datetime keeps microseconds.
-    head, _, frac = value.rstrip("Z").partition(".")
-    return datetime.fromisoformat(f"{head}.{frac[:6] or '0'}+00:00")
+    return Collected((done.stdout, done.stderr), container.created)
 
 
 def archive_cycle(
@@ -399,42 +424,68 @@ def archive_cycle(
     own: Own,
     others: Sequence[Span],
     secrets: Sequence[Secret],
-    read_logs: Callable[[str, datetime, datetime | None], bytes],
-    created: Callable[[str], datetime | None] = _created,
+    seen_to: datetime,
+    collect: Callable[[str, datetime, datetime], Collected | None],
 ) -> dict:
-    """Write each container's window and the manifest; return the manifest.
+    """Write each container's window up to ``seen_to``, and the manifest; return the manifest.
 
-    A container recreated after the window opened (a rebuild) no longer holds its lines. Its
-    file is still written, and the manifest says so (``lost``), so an empty file never reads as
-    a quiet cycle.
+    A log is ``final`` when every entry of its window could be decided, the last margin's too: a
+    neighbour's run that starts just after the window takes entries from its end.
+
+    A container recreated after the window opened (a rebuild) no longer holds its lines. The
+    manifest says so (``lost``), so an empty file never reads as a quiet cycle, and what an earlier
+    pass had read of the one before it is kept.
 
     Every file is written whole beside its place and moved there, and the manifest last. A reader
     that meets the moment between the two finds a file whose sha256 isn't the manifest's, and asks
     again (``CampaignLogPort.read``)."""
     folder = root / window.cycle_id
     folder.mkdir(parents=True, exist_ok=True)
+    before = _manifest(folder)
+    held = before["files"] if before and before["since"] == window.since.isoformat() else {}
+    read_to = min(window.until or seen_to, seen_to)
+    final = window.until is not None and seen_to >= window.until + MARGIN
     files: dict[str, dict] = {}
+    not_collected: list[str] = []
     ready: list[tuple[Path, Path]] = []
     removed: Counter[str] = Counter()
     for container in CONTAINERS:
-        raw = read_logs(container, window.since, window.until).decode("utf-8", errors="replace")
-        text, left_out = own_entries(raw, own, lambda at: alone_at(at, window.runs, others))
-        text, found = without_credentials(text, secrets)
+        was, target = held.get(container), folder / f"{container}.log"
+        if was and was["final"] and was["read_to"] == read_to.isoformat():
+            files[container] = was
+            continue
+        got = collect(container, window.since, read_to)
+        if got is None:
+            not_collected.append(container)
+            files |= {container: was} if was else {}
+            continue
+        read = [
+            own_entries(
+                stream.decode("utf-8", errors="replace"),
+                own,
+                lambda at: alone_at(at, window.runs, others, seen_to),
+            )
+            for stream in got.streams
+        ]
+        text, found = without_credentials("".join(kept for kept, _out in read), secrets)
         removed += found
-        data = text.encode()
+        earlier, counted = _earlier(target, was, got.created)
+        data = earlier + text.encode()
         part = folder / f"{container}.log.part"
         part.write_bytes(data)
-        ready.append((part, folder / f"{container}.log"))
-        born = created(container)
+        ready.append((part, target))
         files[container] = {
             "bytes": len(data),
             "sha256": hashlib.sha256(data).hexdigest(),
-            "container_created": born.isoformat() if born else None,
+            "container_created": got.created.isoformat(),
+            "read_to": read_to.isoformat(),
+            "final": final,
             # Lost when the container is newer than the cycle's first run start: a container
             # recreated inside the margin, before anything ran, lost nothing.
-            "lost": born is not None and born > window.since + MARGIN,
-            "left_out": left_out,
-            "credentials_removed": found.total(),
+            "lost": bool(earlier) or got.created > window.since + MARGIN,
+            "left_out": counted["left_out"] + sum(out for _kept, out in read),
+            "credentials_removed": counted["credentials_removed"] + found.total(),
+            "earlier": counted,
         }
     manifest = {
         "format": FORMAT,
@@ -443,8 +494,10 @@ def archive_cycle(
         "since": window.since.isoformat(),
         "until": window.until.isoformat() if window.until else None,
         "ended": window.ended,
+        "complete": final and not not_collected,
         "archived_at": datetime.now(UTC).isoformat(),
         "lost": sorted(c for c, f in files.items() if f["lost"]),
+        "not_collected": not_collected,
         "files": files,
     }
     part = folder / "manifest.json.part"
@@ -454,6 +507,18 @@ def archive_cycle(
     for source, n in sorted(removed.items()):
         print(f"{window.cycle_id}: a credential was in a log and was removed: {source} x{n}")
     return manifest
+
+
+def _earlier(log: Path, was: dict | None, created: datetime) -> tuple[bytes, dict]:
+    """What the archive holds of containers that have since been replaced, which Docker has no more,
+    and what was counted in it. It is the start of the file: all of it when the container was
+    replaced since that pass, otherwise as much as that pass had found there."""
+    data = log.read_bytes() if was and log.is_file() else b""
+    if was is None or hashlib.sha256(data).hexdigest() != was["sha256"]:
+        return b"", {"bytes": 0, "left_out": 0, "credentials_removed": 0}
+    if was["container_created"] == created.isoformat():
+        return data[: was["earlier"]["bytes"]], was["earlier"]
+    return data, {k: was[k] for k in ("bytes", "left_out", "credentials_removed")}
 
 
 def archive_root(main: Path) -> Path:
@@ -483,39 +548,64 @@ def _alone(root: Path) -> Iterator[None]:
         os.close(fd)
 
 
-def one_pass(campaign_id: str) -> str:
+@dataclass(frozen=True)
+class Passed:
+    closed: bool  # the campaign is over
+    complete: bool  # every cycle that ran is archived whole
+    missed: bool  # a container's log couldn't be read
+
+
+def one_pass(campaign_id: str) -> Passed:
     served = archive_root(REPO)
     with _alone(served):
         return _one_pass(campaign_id, served / campaign_id)
 
 
-def _one_pass(campaign_id: str, root: Path) -> str:
+def _one_pass(campaign_id: str, root: Path) -> Passed:
+    # Before anything is asked: a run that has started by then is in every answer below.
+    seen_to = datetime.now(UTC) - SETTLED
     state, project_id, cycles = _campaign(campaign_id)
-    waiting = []
-    for cycle_id in cycles:
-        window = cycle_window(cycle_id, _runs(cycle_id))
-        if window is None:
-            continue
-        manifest_path = root / cycle_id / "manifest.json"
-        manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else None
-        if not already_archived(manifest, window):
-            waiting.append(window)
+    windows = [w for c in cycles if (w := cycle_window(c, _runs(c))) is not None]
+    waiting = [w for w in windows if not already_archived(_manifest(root / w.cycle_id), w)]
     if not waiting:
-        return state
-    own, secrets = _own(campaign_id, project_id), deploy_credentials(REPO)
+        return Passed(state == "completed", complete=True, missed=False)
+    containers = {c.name: c for c in deploy_containers()}
+    secrets = deploy_credentials(REPO, list(containers.values()))
+    own = _own(campaign_id, project_id)
+
+    def collect(name: str, since: datetime, until: datetime) -> Collected | None:
+        return _docker_logs(containers[name], since, until) if name in containers else None
+
+    written = []
     for window in waiting:
-        others = _other_runs(campaign_id, window)
-        written = archive_cycle(root, window, own, others, secrets, _docker_logs)
-        total = sum(f["bytes"] for f in written["files"].values())
-        lost = f"; LOST (recreated since): {', '.join(written['lost'])}" if written["lost"] else ""
-        left_out = sum(f["left_out"] for f in written["files"].values())
-        print(
-            f"{window.cycle_id}: {total} bytes over {len(written['files'])} containers"
-            f"{'' if window.ended else ' (running)'}; {left_out} entries of other work left out"
-            f"{lost}",
-            flush=True,
-        )
-    return state
+        others = _other_runs(campaign_id, window, seen_to)
+        written.append(archive_cycle(root, window, own, others, secrets, seen_to, collect))
+        print(_said(written[-1]), flush=True)
+    return Passed(
+        state == "completed",
+        complete=all(m["complete"] for m in written),
+        missed=any(m["not_collected"] for m in written),
+    )
+
+
+def _said(manifest: dict) -> str:
+    files = manifest["files"].values()
+    lost, missed = ", ".join(manifest["lost"]), ", ".join(manifest["not_collected"])
+    return (
+        f"{manifest['cycle_id']}: {sum(f['bytes'] for f in files)} bytes over {len(files)} containers"
+        f"{'' if manifest['ended'] else ' (running)'}; {sum(f['left_out'] for f in files)} entries "
+        f"of other work left out{f'; LOST (recreated since): {lost}' if lost else ''}"
+        f"{f'; NOT COLLECTED, asked again at the next pass: {missed}' if missed else ''}"
+    )
+
+
+def _follow(campaign_id: str) -> Passed | None:
+    """A pass that couldn't be made says so and leaves the archive as it was. The next one tries."""
+    try:
+        return one_pass(campaign_id)
+    except (DeployUnreadable, subprocess.CalledProcessError) as e:
+        print(f"{campaign_id}: nothing was archived on this pass: {e}", flush=True)
+        return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -523,19 +613,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("campaign_id", nargs="?")
     parser.add_argument("--open", action="store_true", help="every campaign that hasn't closed")
     parser.add_argument(
-        "--follow", action="store_true", help="repeat until the campaign closes; --open never ends"
+        "--follow",
+        action="store_true",
+        help="repeat until the campaign closed and its logs are whole; --open never ends",
     )
     parser.add_argument("--interval", type=int, default=300, help="seconds between passes")
     args = parser.parse_args(argv)
     if bool(args.campaign_id) == args.open:
         parser.error("name a campaign, or give --open")
+    if not args.follow:
+        done = [one_pass(c) for c in (_open_campaigns() if args.open else [args.campaign_id])]
+        return int(any(p.missed for p in done))
+    while args.open:
+        for campaign_id in _open_campaigns():
+            _follow(campaign_id)
+        time.sleep(args.interval)
     while True:
-        states = [one_pass(c) for c in (_open_campaigns() if args.open else [args.campaign_id])]
-        if not args.follow:
-            return 0
-        if not args.open and states == ["completed"]:
-            one_pass(args.campaign_id)  # the closing cycle's final window
-            return 0
+        passed = _follow(args.campaign_id)
+        if passed and passed.closed:
+            if passed.complete:
+                return 0
+            if args.campaign_id not in _open_campaigns():
+                print(f"{args.campaign_id}: closed over {CLOSED_LATELY} ago, and not all is kept")
+                return 1
         time.sleep(args.interval)
 
 

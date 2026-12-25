@@ -75,14 +75,14 @@ def _archive(root: Path, campaign_id: str, cycle_id: str, text: str, **manifest)
     folder = root / campaign_id / cycle_id
     folder.mkdir(parents=True)
     (folder / "squadops-neo.log").write_text(text)
+    stamp = datetime(2026, 10, 3, 15, tzinfo=UTC).isoformat()
     log = {
         "bytes": len(text), "sha256": hashlib.sha256(text.encode()).hexdigest(),
-        "container_created": None, "lost": False, "left_out": 3, "credentials_removed": 1,
+        "read_to": stamp, "lost": False, "left_out": 3, "credentials_removed": 1,
     }  # fmt: skip
-    stamp = datetime(2026, 10, 3, 15, tzinfo=UTC).isoformat()
     whole = {
-        "format": 2, "campaign_id": campaign_id, "cycle_id": cycle_id, "since": stamp,
-        "until": stamp, "ended": True, "archived_at": stamp, "lost": [],
+        "format": 3, "campaign_id": campaign_id, "cycle_id": cycle_id, "since": stamp,
+        "until": stamp, "ended": True, "complete": True, "archived_at": stamp, "not_collected": [],
         "files": {"squadops-neo": log},
     }  # fmt: skip
     (folder / "manifest.json").write_text(json.dumps(whole | manifest))
@@ -140,10 +140,13 @@ def test_the_reviewer_and_the_owner_read_the_campaigns_logs(w, role):
 
     assert listed.status_code == 200
     body = listed.json()
-    assert [(x["cycle_id"], x["ended"]) for x in body["windows"]] == [(CYCLE, True)]
-    assert body["windows"][0]["logs"] == [
+    window = body["windows"][0]
+    assert [x["cycle_id"] for x in body["windows"]] == [CYCLE]
+    assert (window["ended"], window["complete"], window["not_collected"]) == (True, True, [])
+    assert window["logs"] == [
         {"service": "squadops-neo", "bytes": len(LINE), "lost": False, "left_out": 3,
-         "sha256": hashlib.sha256(LINE.encode()).hexdigest(), "credentials_removed": 1}
+         "sha256": hashlib.sha256(LINE.encode()).hexdigest(), "credentials_removed": 1,
+         "read_to": "2026-10-03T15:00:00Z"}
     ]  # fmt: skip
     # A cycle with no archive is named, never left to read as a quiet one.
     assert (body["not_archived"], body["unreadable"]) == ([LATER], [])
@@ -154,6 +157,22 @@ def test_the_reviewer_and_the_owner_read_the_campaigns_logs(w, role):
         ("reader", "campaign_log", OURS, "success"),
         ("reader", "campaign_log", f"{OURS}/{CYCLE}/squadops-neo", "success"),
     ]
+
+
+def test_a_log_that_couldnt_be_read_is_named_and_the_rest_is_served(w):
+    """The review of #3666, finding 3. Bug caught: a reviewer told that a cycle's window is there, and
+    left to take the container that failed for one that wrote nothing."""
+    manifest = json.loads((w.ours / "manifest.json").read_text())
+    failed = {"complete": False, "not_collected": ["squadops-neo", "squadops-max"]}
+    (w.ours / "manifest.json").write_text(json.dumps(manifest | failed))
+    reader = w.as_("reader", Role.OUTCOME_REVIEWER)
+
+    window = reader.get(LOGS).json()["windows"][0]
+
+    assert (window["complete"], window["not_collected"]) == (False, failed["not_collected"])
+    assert [x["service"] for x in window["logs"]] == ["squadops-neo"]
+    assert reader.get(LOG).text == LINE  # what an earlier pass had read
+    assert reader.get(f"{LOGS}/{CYCLE}/squadops-max").status_code == 404
 
 
 @pytest.mark.parametrize("role", sorted(set(ROLE_SCOPES) - {Role.ADMIN, Role.OUTCOME_REVIEWER}))
@@ -258,7 +277,7 @@ def _undated(w):
 
 
 def _cut_short(w):
-    (w.ours / "manifest.json").write_text('{"format": 2, "files"')
+    (w.ours / "manifest.json").write_text('{"format": 3, "files"')
 
 
 @pytest.mark.parametrize(

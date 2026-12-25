@@ -8960,15 +8960,25 @@ independent reviewer has no shell there, so a diagnosis could not cite a log.
       evaluation, whichever Campaign it is of. A task's id names its run, by the run's first eight digits;
     - one that names only an artifact or a proposal is kept when it is the Campaign's;
     - one that names nothing is kept only when no other cycle ran at that moment. 99% of the agents' entries name
-      nothing, so leaving them all out would leave no log.
+      nothing, so leaving them all out would leave no log. A pass reads up to one moment, five seconds back, chosen
+      before it asks the registry what else ran. Between two runs, an entry waits until a neighbour's start would show.
   - **No credential.** Every value the deploy holds is replaced, as it is or as a URL or JSON holds it. So is every
-    string that has a credential's shape or stands beside its name. A private key goes whole, not its header alone. When
-    the deploy's list can't be read, nothing is written.
+    string that has a credential's shape or stands beside its name. A private key goes whole, not its header alone. A
+    value that the repository publishes is a word like another, and each value decides that for itself, whatever name it
+    has. When one container's environment can't be read, nothing is written. A log is read from the very container whose
+    credentials were read, by its id.
   - The manifest counts both, by file, and the list shows the counts.
+- **A log that couldn't be read is never an empty one.** The window names its container (`not_collected`), what an
+  earlier pass had read of it stays, and the next pass asks again. What was read before a rebuild replaced a container
+  stays too, before the new one's lines, and that log is marked `lost`. Each log says how far it goes (`read_to`).
+- **A window is `complete` once** its runs are over, its last margin has passed, a neighbour that starts just after it
+  would show, and every container's log was read. Until then each pass reads it again, and after that none does.
 - **The runtime mounts that directory, and only that one, read-only.** It has no Docker socket and no view of the host's
   logs. It serves a file only when its sha256 is the manifest's, and it follows no link.
 - **One service can keep every Campaign's logs** (`infra/systemd/squadops-campaign-logs.service`), in place of a script
-  started beside each one. Installing it on a box is that box's owner's.
+  started beside each one. Installing it on a box is that box's owner's. It runs as the deploy's own account, which can
+  use Docker, and that is as good as root. Its sandbox lets it write one directory: that guards against a mistake in
+  the script, not against somebody who controls it.
 
 **Measured on 2026-12-22,** over the 118 windows of 43 Campaigns the deploy had kept (826 files, 12.8 MB). 12,549 entries
 were left out and 108,485 kept. All but 208 of those left out were the runtime API's, most of them the access lines of
@@ -8982,13 +8992,26 @@ rules that share nothing with the archive's, found no other work's id, no other 
 - A reviewer isn't assigned to a Campaign. Whoever holds the role may read any Campaign it didn't act in, as with
   held-out evidence (SIP-0113 §10ah).
 - A credential of no known shape that the deploy doesn't hold is not recognised.
+- Where a host's Docker is set to rotate its log files, the lines it dropped are gone and the archive can't tell. No
+  bootstrap profile sets that.
 - The logs kept before this, under `var/campaigns/<campaign>/logs/`, are as the containers wrote them. They stay on the
-  box and are not served.
+  box and are not served. How long they are kept is tracked by #3836.
 - A cycle no Campaign launched has no such read, because a reviewer is admitted for a Campaign.
 
 **Who ruled.** The owner approved the mount on 2026-12-22, with these conditions: least-privilege access,
 reviewer-only authorization, Campaign-scoped access, credential protection and held-out separation, no Docker socket, no
 general access to the host's logs, and an independent review before the merge.
+
+**What that review changed (2026-12-24).** It accepted the design and asked for four corrections, all of them above:
+- a container that couldn't be inspected left its credentials off the list, and nothing said so;
+- two values under one name were classed together, so a published one could take a private one with it;
+- a failed read became an empty log in a window that no pass read again;
+- a window was final up to two minutes before its own end.
+
+It also asked that the reading of what else ran and the reading of Docker cover the same time. Two more faults of the
+same kind were found on the way. Git reads one pattern a line, so a private key was a published value wherever its first
+line was. And a container's two streams were read as one text, so the tail of a neighbour's traceback could join the
+Campaign's last access line. The 826 logs of the reading above come out the same, byte for byte.
 
 ### 24fj. A definition is checked without creating its Campaign, and a misspelled field is refused (2026-12-23, §13, §24da, §24cc; #3549, #3703)
 

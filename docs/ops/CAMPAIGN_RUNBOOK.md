@@ -86,7 +86,8 @@ version names its backlog item and carries the goal and expected results it is j
 evidence, and the next rebuild destroys them. The archive keeps each cycle's window under
 `var/campaign_logs/<campaign_id>/<cycle_id>/`, with a manifest naming its window, each file's
 sha256, and any window already lost to a rebuild. A run's revision forms do not depend on it: they
-are kept on the run's summary and carried in the evidence package.
+are kept on the run's summary and carried in the evidence package. `--follow` ends about five minutes after the
+campaign's last run, when each window is whole.
 
 - **The host unit does this for every campaign,** once it is installed on the box:
   `scripts/dev/ops/install_host_unit.sh squadops-campaign-logs` (it needs sudo). Without it, somebody with a shell on
@@ -96,6 +97,10 @@ are kept on the run's summary and carried in the evidence package.
   campaign.
 - **They hold the campaign's own lines, with every credential taken out.** When the script finds one in a log, it says
   so and names where the value came from. Rotate it (`credential_rotation.md`), and fix what logged it.
+- **`NOT COLLECTED` in its output, or a container in a window's `not_collected`,** is a log that couldn't be read: the
+  container isn't there, or Docker refused. It isn't a quiet container. The next pass asks again, so read why before the
+  next rebuild. `nothing was archived on this pass` means that Docker, Postgres or the deploy's credentials couldn't be
+  read. What was archived before stays.
 
 ---
 
