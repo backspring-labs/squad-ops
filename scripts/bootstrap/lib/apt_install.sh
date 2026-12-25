@@ -24,7 +24,7 @@ apt_install_package() {
         success "${package} already satisfied (${check_cmd} found)"
         return 0
     fi
-    if dpkg -l "$package" 2>/dev/null | grep -q "^ii"; then
+    if grep -q "^ii" <<<"$(dpkg -l "$package" 2>/dev/null)"; then
         success "${package} already installed (apt)"
         return 0
     fi

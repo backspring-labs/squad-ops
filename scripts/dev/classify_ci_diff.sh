@@ -23,7 +23,9 @@ PROSE='^(docs/|sips/|site/content/.+\.md$|[^/]+\.md$)'
 paths="$(grep -v '^[[:space:]]*$' || true)"
 if [ -z "$paths" ]; then
   echo "code=true"
-elif printf '%s\n' "$paths" | grep -qvE "$PROSE"; then
+# Never `printf … | grep -q`: under pipefail a long list ended as "documents only" with code in it,
+# because grep stops at the first code path and printf dies writing the rest (#3734).
+elif grep -qvE "$PROSE" <<<"$paths"; then
   echo "code=true"
 else
   echo "code=false"

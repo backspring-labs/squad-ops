@@ -787,6 +787,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   it, which accepted requests don't reach. Nothing is recorded less.
 - **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
   after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
+- **A pull request that holds code can't be read as documents only** (#3734). CI decides from the list of changed files, and
+  with a few hundred of them the answer could turn round: a pipe into `grep -q` fails when its writer is stopped early. A
+  required check would then have passed with the integration tests, the install lanes and the scaffold gate not run. No
+  pull request here has been that large. Twenty-two other lines had the same pattern, in the pull request check, the
+  backup, the bootstrap and others. A test refuses it now in any script where it can fail.
+- **A backup made while a Campaign runs is verified** (#3741). The nightly proof restores the dump and compares row
+  counts with the database's. It read those after the dump and asked for equality, so a run recorded meanwhile made a
+  good backup end in `RESTORE MISMATCH` and the unit fail. It reads them before the dump as well now, and each restored
+  count must lie between the two. With nothing writing they must still be equal.
+- **A backup is readable by the account that made it, and no other.** It holds what the routes withhold, a held-out
+  scenario's steps among it. The files were open to every account, and only the home folder above them kept others out.
 
 ## [2.10.0] — 2026-12-08
 

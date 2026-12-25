@@ -18,6 +18,7 @@ _FAKE_GH = """#!/usr/bin/env bash
 case "$*" in
   *pulls/*/commits*) echo "fix: something" ;;
   *pulls/*/files*) cat "$FAKE_FILES" ;;
+  *issues/999999*) echo '{"message": "Not Found", "status": "404"}'; exit 1 ;;
   *issues/1884*) echo '{"state": "open", "labels": [{"name": "sip:0109"}, {"name": "bug"}]}' ;;
   *issues/*) echo '{"state": "open", "labels": []}' ;;
   *) exit 1 ;;
@@ -63,6 +64,16 @@ def _run(tmp_path: Path, body: str, files: list[str]) -> subprocess.CompletedPro
             True,
         ),
         ("Closes #1884\nSIP ledger: n/a —\n", ["src/x.py"], False),
+        # Both read right in a list or a body longer than a pipe holds (#3734).
+        (
+            "Closes #1884\n",
+            [
+                "sips/accepted/SIP-0109-Campaign-Orchestration.md",
+                *(f"src/{n:060}.py" for n in range(3000)),
+            ],
+            True,
+        ),
+        ("SIP ledger: n/a — said first\nCloses #1884\n" + "words\n" * 40000, ["src/x.py"], True),
         # An issue with no sip: label asks for nothing.
         ("Closes #1999\n", ["src/x.py"], True),
     ],
@@ -73,3 +84,12 @@ def test_closing_a_sip_issue_needs_its_ledger_or_a_reason(tmp_path, body, files,
     assert (result.returncode == 0) is passes, result.stderr
     if not passes:
         assert "carries sip:0109" in result.stderr
+
+
+def test_an_issue_that_is_not_there_is_named(tmp_path):
+    """Bug caught (#3734): GitHub's answer for a missing issue was read as an issue with no state,
+    and the check failed without a word."""
+    result = _run(tmp_path, "Closes #999999\n", ["src/x.py"])
+
+    assert result.returncode == 1
+    assert "Closes #999999: no such issue" in result.stderr

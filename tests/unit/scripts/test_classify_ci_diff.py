@@ -66,6 +66,14 @@ def test_any_path_off_the_prose_list_runs_every_lane(paths):
     assert _classify(*paths) == "code=true"
 
 
+def test_one_code_path_among_thousands_of_documents_runs_every_lane():
+    """Bug caught (#3734): `grep -q` stopped at the code path, `printf` died writing the rest, and
+    pipefail turned the answer round. The list is longer than a pipe holds, so it always happened."""
+    documents = [f"docs/plans/a-folder-with-a-long-name/document-{n:05}.md" for n in range(5000)]
+
+    assert _classify("adapters/a_first_file.py", *documents) == "code=true"
+
+
 def test_an_empty_diff_runs_every_lane():
     """Nothing proves the diff prose-only, so nothing is skipped."""
     assert _classify() == "code=true"

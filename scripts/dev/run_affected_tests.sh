@@ -48,7 +48,7 @@ fi
 
 echo "Mode: $MODE"
 echo "Changed files:"
-echo "$CHANGED_FILES" | head -10
+head -10 <<<"$CHANGED_FILES"
 if [ $(echo "$CHANGED_FILES" | wc -l) -gt 10 ]; then
     echo "... and $(( $(echo "$CHANGED_FILES" | wc -l) - 10 )) more"
 fi

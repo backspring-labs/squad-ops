@@ -33,7 +33,7 @@ setup_pyenv() {
     fi
 
     # Install requested Python version if not present
-    if pyenv versions --bare 2>/dev/null | grep -q "^${python_version}"; then
+    if grep -q "^${python_version}" <<<"$(pyenv versions --bare 2>/dev/null)"; then
         success "Python ${python_version} already installed via pyenv"
     else
         info "Installing Python ${python_version} via pyenv..."
