@@ -58,6 +58,9 @@ CONTAINER_ONLY = {
     "3642-runtime": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-agent": "the deploy's Prefect and Redis, and the credentials its container is given",
     "3642-console-sessions": "the deploy's Redis, and the console's address of it",
+    "3631-node-dev": "the pinned Node, installed in the agent image",
+    "3631-node-qa": "the pinned Node, installed in the agent image",
+    "3631-node-sandbox": "docker, to run the sandbox's environment image",
 }
 
 #: Runs each row's code in its own namespace, printing ``{id: [returncode, last line]}``.

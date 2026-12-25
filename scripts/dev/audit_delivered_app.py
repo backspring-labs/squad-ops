@@ -82,9 +82,9 @@ _ASSEMBLY_SENTINELS: dict[str, str] = {
     "nextjs_ts": "package.json",
 }
 
-#: Where each declared route is rendered (#1796): the qa role's container, the one image that
-#: declares a browser and Node (``agents/instances/qa/system-packages.txt``). The audit's sandbox
-#: image has neither, and on the React stack the sandbox serves only the backend.
+#: Where each declared route is rendered (#1796): the qa role's container, whose image declares a
+#: browser (``agents/instances/qa/system-packages.txt``). The audit's sandbox image has none, and
+#: on the React stack the sandbox serves only the backend.
 _RENDER_CONTAINER = "squadops-eve"
 #: Install, build and stand-up, then each page: the evaluation allows its preparation 600 s.
 _RENDER_TIMEOUT_S = 1800

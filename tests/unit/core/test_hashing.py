@@ -21,13 +21,11 @@ from tests.unit.capabilities._stack_fixtures import manifest_for_stack
 
 _REPO = Path(__file__).resolve().parents[3]
 _MANIFEST = _REPO / "examples" / "03_group_run" / "interface_manifest.yaml"
-_CONTRACT = (
-    _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v17_install_date_3377.yaml"
-)
+_CONTRACT = _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v18_node_24_3631.yaml"
 
 
 def test_the_stored_contracts_frozen_digests_are_reproduced():
-    """The committed v17 contract names a digest for each of its 21 frozen files, some of them
+    """The committed v18 contract names a digest for each of its 21 frozen files, some of them
     holding non-ASCII text, so the stored record pins the encoding as well as the hash."""
     manifest = InterfaceManifest.from_yaml(_MANIFEST.read_text(encoding="utf-8"))
     files = {f["name"]: f["content"] for f in expand(manifest)}
@@ -51,8 +49,9 @@ def test_the_bound_record_and_the_verification_scaffold_keep_their_identities():
 
     # #3377 (2026-12-10): the reference skeleton gained the frozen `frontend/.npmrc` and its
     # Dockerfile copies it, so the contract's hash moved with the reference contract (v17).
+    # #3631 (2026-12-23): it moved again with that Dockerfile's Node (v18).
     assert record.contract_hash == (
-        "c19a324185d0b1fa388e46d982792cc5372b8a9387caa43ad6c332faa8442e31"
+        "04da9ffa27a699edd034cb34b8db651c197a3bd828025698e20041535fcd9cfd"
     )
     assert (
         scaffold.aggregate_spine_hash(),
@@ -72,7 +71,8 @@ def test_the_bound_record_and_the_verification_scaffold_keep_their_identities():
         # #2577 (2026-10-21): the frozen route caller, `vitest.routes.ts`, a seventh. #2602
         # (2026-10-27): the frozen page loader, `vitest.pages.ts`, an eighth; the caller unmoved.
         # #3377 (2026-12-10): the frozen `.npmrc`, a ninth; it moves again when its date does.
-        "0f4d81d54e5819e6b324fc8c4df3041e1af8a6caa942cbdfa89e9831f80885a0",
+        # #3631 (2026-12-23): the rendered `Dockerfile`'s Node, a tenth.
+        "f25db8b1cfe1919a8014c006e53666fef7b8f7f14797cd85db8e084587cc18be",
     )
 
 

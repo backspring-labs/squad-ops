@@ -85,11 +85,13 @@ jobs:
           # upstream release can't silently change what CI tests.
           pip install -r tests/requirements.txt -c ci-constraints.txt
 
+      # The one Node a product is built and judged on (#3631): test_one_node.py keeps every job's
+      # version the images'.
       - name: Set up Node
         if: needs.changes.outputs.code == 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.24.0"
 
       # #939: undefined_names runs `tsc` on .ts/.js emissions. CI provisions the same npm
       # globals the qa image does, read from the same file, so the roll-replay tests
@@ -99,8 +101,7 @@ jobs:
         run: npm install -g --no-audit --no-fund $(grep -vE '^\s*#|^\s*$' agents/instances/qa/npm-global-packages.txt)
 
       # #2903/#2904: the helpers the console plugins bundle (the command bus body, paging) are
-      # plain ES modules with no runner of their own; node's own runs their tests. This job's Node
-      # is the qa image's; the console builds them on its own, as the console plugins job does.
+      # plain ES modules with no runner of their own; node's own runs their tests.
       - name: The console plugins' shared helpers
         if: needs.changes.outputs.code == 'true'
         working-directory: console/continuum-plugins/shared
@@ -340,7 +341,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The console image's Node (#3631): test_console_image.py keeps this version its Dockerfile's.
+      # The one Node (#3631): test_one_node.py keeps every job's version the images'.
       - name: Set up the console image's Node
         uses: actions/setup-node@v4
         with:
@@ -349,9 +350,9 @@ jobs:
         run: bash scripts/dev/build_console_plugins.sh
 
   evaluator-modules:
-    # #3631: the evaluator's own `.mjs` tests, on the Node its image runs. The regression job's
-    # Node is the console's and the qa image's, so there they run on one the evaluator doesn't
-    # (#3630 moved its image to 24). test_evaluator_image.py keeps this version the Dockerfile's.
+    # #3631: every one of the evaluator's own `.mjs` tests, on the Node its image runs. The
+    # regression job runs the two that a Python test wraps.
+    # test_evaluator_image.py keeps this version the Dockerfile's.
     name: evaluator modules on its node
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -548,7 +549,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24.24.0"
 
       - name: Install squadops
         run: |

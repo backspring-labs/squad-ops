@@ -10,7 +10,7 @@ what someone believed the images contained.
 
 Roles are derived from the handlers: a module under ``handlers/`` that calls
 ``_evaluate_typed_acceptance`` evaluates typed checks in its ``_role``. Provisioning is
-read from ``agents/instances/<role>/system-packages.txt`` (apt) and
+read from ``agents/instances/<role>/pinned-tools.txt`` (Node, Lune) and
 ``npm-global-packages.txt`` (npm globals), the files ``agents/Dockerfile`` installs from.
 """
 
@@ -34,9 +34,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 HANDLERS = REPO_ROOT / "src" / "squadops" / "capabilities" / "handlers"
 INSTANCES = REPO_ROOT / "agents" / "instances"
 
-#: How a tool name in ``required_tooling`` is recognised in the provisioning data: the
-#: apt package that provides it, or the npm global that provides it.
-_APT_PROVIDES = {"node": "nodejs", "npm": "npm"}
+#: How a tool name in ``required_tooling`` is recognised in the provisioning data: by its own
+#: name in ``pinned-tools.txt``, or by the pinned tool or npm global that brings it.
+_PINNED_ALSO_PROVIDES = {"npm": "node", "npx": "node"}
 _NPM_GLOBAL_PROVIDES = {"tsc": "typescript"}
 
 
@@ -51,20 +51,18 @@ def _packages(path: Path) -> set[str]:
 
 
 def _provisioned(role: str) -> set[str]:
-    apt = _packages(INSTANCES / role / "system-packages.txt")
     globals_ = {p.split("@", 1)[0] for p in _packages(INSTANCES / role / "npm-global-packages.txt")}
-    tools = {tool for tool, pkg in _APT_PROVIDES.items() if pkg in apt}
-    tools |= {tool for tool, pkg in _NPM_GLOBAL_PROVIDES.items() if pkg in globals_}
+    tools = {tool for tool, pkg in _NPM_GLOBAL_PROVIDES.items() if pkg in globals_}
     # A pinned tool is declared by its own name (#3339), and the image installs it only when
     # agents/Dockerfile has an installer for that name.
-    tools |= _packages(INSTANCES / role / "pinned-tools.txt") & _pinned_installers()
-    return tools
+    pinned = _packages(INSTANCES / role / "pinned-tools.txt") & _pinned_installers()
+    return tools | pinned | {t for t, by in _PINNED_ALSO_PROVIDES.items() if by in pinned}
 
 
 def _pinned_installers() -> set[str]:
     """The pinned-tool names ``agents/Dockerfile`` installs: the arms of its ``case``."""
     dockerfile = (REPO_ROOT / "agents" / "Dockerfile").read_text(encoding="utf-8")
-    step = dockerfile.split("pinned-tools.txt", 2)[-1].split("esac", 1)[0]
+    step = dockerfile.split('case "$tool" in', 1)[1].split("esac", 1)[0]
     return {arm for arm in re.findall(r"^\s*([a-z][a-z0-9_-]*)\) ", step, re.MULTILINE)}
 
 
@@ -133,7 +131,7 @@ def test_every_pinned_tool_a_role_declares_has_an_installer_in_the_image():
     which fails the image build; and the guard above reading a name as provisioned when
     nothing installs it."""
     installers = _pinned_installers()
-    assert "lune" in installers
+    assert installers == {"lune", "node"}
     undeclared = {
         f"{path.parent.name}: {tool}"
         for path in INSTANCES.glob("*/pinned-tools.txt")

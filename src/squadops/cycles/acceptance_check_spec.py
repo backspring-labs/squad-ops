@@ -290,9 +290,10 @@ def is_check_applicable(check_name: str, file_path: str) -> bool:
 #: ``pytest``/``npm``/``npx``/``tsc`` are provisioned but reach no safelisted form. They
 #: stay because this set describes the environment, not the vocabulary; the subset rule
 #: runs one way only. This set is the UNION over the agent images; the per-role truth is
-#: the provisioning data itself (``agents/instances/<role>/system-packages.txt``,
-#: ``npm-global-packages.txt`` and ``pinned-tools.txt``), which ``required_tooling`` below is checked against role
-#: by role — ``tsc`` was added 2026-09-01 after the rebuild that provisioned it (#939).
+#: the provisioning data itself (``agents/instances/<role>/pinned-tools.txt``,
+#: ``npm-global-packages.txt`` and ``system-packages.txt``), which ``required_tooling`` below
+#: is checked against role by role — ``tsc`` was added 2026-09-01 after the rebuild that
+#: provisioned it (#939).
 CHECK_ENV_TOOLS: frozenset[str] = frozenset(
     {"python", "python3", "pytest", "node", "npm", "npx", "pyflakes", "tsc", "lune"}
 )
@@ -1507,8 +1508,9 @@ LANGUAGES_WITHOUT_COMMAND_FORM: tuple[LanguageWithoutCommandForm, ...] = (
             "the undefined_names check, but a safelist entry is a separate decision: "
             "runtime-api has no node, so an authored `tsc` criterion would be #707's "
             "passes-the-allowlist-but-cannot-run class there until #1229. `node --check` "
-            "refuses both extensions before parsing (ERR_UNKNOWN_FILE_EXTENSION, node "
-            "v20.19.2, measured 2026-08-10)"
+            "reads plain JavaScript only: it refuses `.tsx` before parsing, and answers for a "
+            "`.ts` by its package, passing a broken one where the package is an ES module "
+            "(node v24.24.0, measured 2026-12-23)"
         ),
         verified_by=(
             "frontend_compiles / frontend_build — `next build` runs tsc itself and "
@@ -1709,7 +1711,7 @@ def render_check_governance_menu() -> str:
             "",
             "A typed check executes in the producing role's agent container (#1229, rule B),",
             "so a role whose handlers evaluate typed checks provisions each tool below as data",
-            "(`agents/instances/<role>/system-packages.txt`, `npm-global-packages.txt`) or",
+            "(`agents/instances/<role>/pinned-tools.txt`, `npm-global-packages.txt`) or",
             "declares the gap with its reason. Both sides are held by",
             "`test_typed_check_tooling_is_provisioned_where_checks_run`. A check whose tool is",
             "absent where it runs skips as `missing_tooling` and says so; it never fails the",

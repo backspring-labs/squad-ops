@@ -1272,8 +1272,8 @@ summary:
 
 class TestValidateCommandChecks:
     """#645: fay-2 was killed by a plan whose blocking checks could never run —
-    `tsc` absent from the check environment, `node --check` on .jsx refused
-    before parsing. Both are provable at authoring time; a validator rejection
+    `tsc` absent from the check environment, `node --check` on a .jsx file it
+    can't read. Both are provable at authoring time; a validator rejection
     re-rolls framing for free where a human gate rejection ends the cycle."""
 
     def test_unknown_executable_rejected(self):
@@ -1287,16 +1287,21 @@ class TestValidateCommandChecks:
         assert len(errors) == 1
         assert "'tsc'" in errors[0] and "never execute" in errors[0]
 
-    def test_node_on_jsx_rejected_even_though_node_exists(self):
+    @pytest.mark.parametrize(
+        "path", ["frontend/src/views/RunsListView.jsx", "app/page.tsx", "app/api/runs/route.ts"]
+    )
+    def test_node_check_is_refused_on_a_file_it_does_not_read(self, path):
+        """Bug caught: a check admitted whose answer says nothing about the file. On Node 24
+        `node --check` exits 0 on a broken `.ts` in an ES module package (#3631)."""
         plan = _qa_verification_plan(
-            """\
+            f"""\
       - check: command_exit_zero
-        argv: [node, --check, frontend/src/views/RunsListView.jsx]
+        argv: [node, --check, {path}]
 """
         )
         errors = plan.validate_command_checks()
         assert len(errors) == 1
-        assert "ERR_UNKNOWN_FILE_EXTENSION" in errors[0]
+        assert "reads plain JavaScript only" in errors[0]
 
     def test_warning_severity_doomed_command_tolerated(self):
         # RC-9: a warning cannot block a build — fay-6/fay-8 carried exactly

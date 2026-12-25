@@ -846,8 +846,8 @@ def required_check_tooling_decision(
             severity="block",
             message=(
                 f"required check `{cid}` needs {', '.join(f'`{t}`' for t in missing)}, "
-                f"which the target deployment does not provision. Add the package to the "
-                f"role's `system-packages.txt` and rebuild, or drop `{cid}` from "
+                f"which the target deployment does not provision. Name the tool in the "
+                f"role's `pinned-tools.txt` and rebuild, or drop `{cid}` from "
                 f"`required_checks`."
             ),
         )

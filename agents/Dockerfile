@@ -11,6 +11,11 @@
 #   docker build --build-arg AGENT_ROLE=dev -t squadops-dev -f agents/Dockerfile .
 #
 
+# The one Node a product is built, tested and judged on (#3631), by release and digest: the evaluator's
+# base and the console's (tests/unit/architecture/test_one_node.py keeps them equal). A role takes it
+# by naming `node` in its pinned-tools.txt.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node
+
 # Stage 1: Build validation
 FROM python:3.12-slim AS builder
 WORKDIR /build
@@ -75,8 +80,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # step above. A role declares its native packages in
 # agents/instances/<role>/system-packages.txt (comments and blank lines ignored);
 # the role name is NOT hardcoded here, so a new build-capable role (or a renamed
-# one) is a data change, not a Dockerfile edit (#306). The dev and qa roles declare
-# Node.js/npm — the frontend build check, vitest, and the typed checks that need node.
+# one) is a data change, not a Dockerfile edit (#306).
 RUN sys_pkgs="agents/instances/${AGENT_ROLE}/system-packages.txt"; \
     if [ -f "$sys_pkgs" ]; then \
       pkgs="$(grep -vE '^\s*#|^\s*$' "$sys_pkgs")"; \
@@ -86,34 +90,41 @@ RUN sys_pkgs="agents/instances/${AGENT_ROLE}/system-packages.txt"; \
       fi; \
     fi
 
+# Install per-role pinned tools: a tool taken as one release and checked against a pinned digest
+# (#3339). A role declares them in agents/instances/<role>/pinned-tools.txt, one name per line
+# (comments and blank lines ignored), and each name has its installer here:
+# - `node` (Node.js with npm, npx and corepack) is copied from the official image above (#3631).
+#   Debian's package stays on Node 20, which upstream stopped fixing on 2026-04-30.
+# - `lune` is scripts/dev/install_lune.py: one version, the sha256 of each platform's archive,
+#   and a refusal of any download that differs.
+# A name with no installer fails the build, loudly, rather than shipping a skipped check.
+COPY scripts/dev/install_lune.py ./scripts/install_lune.py
+RUN --mount=type=bind,from=node,source=/usr/local,target=/node \
+    pinned="agents/instances/${AGENT_ROLE}/pinned-tools.txt"; \
+    if [ -f "$pinned" ]; then \
+      for tool in $(grep -vE '^\s*#|^\s*$' "$pinned"); do \
+        case "$tool" in \
+          lune) python scripts/install_lune.py --dest /usr/local/bin || exit 1 ;; \
+          node) mkdir -p /usr/local/lib/node_modules \
+            && (cd /node/bin && cp -a node nodejs npm npx corepack /usr/local/bin/) \
+            && (cd /node/lib/node_modules && cp -a npm corepack /usr/local/lib/node_modules/) \
+            && node --version && npm --version || exit 1 ;; \
+          *) echo "no installer for the pinned tool '$tool'" >&2; exit 1 ;; \
+        esac; \
+      done; \
+    fi
+
 # Install per-role npm globals — the Node analog of the apt step above (#939). A role
 # declares them in agents/instances/<role>/npm-global-packages.txt (`name@version`, one
-# per line; comments and blank lines ignored). npm itself comes from system-packages.txt,
-# so a role that lists an npm global without declaring npm fails here, loudly, at build
-# time rather than as a silently skipped check at emission time.
+# per line; comments and blank lines ignored). npm itself comes with `node`, above, so a
+# role that lists an npm global without naming node in pinned-tools.txt fails here, loudly,
+# at build time rather than as a silently skipped check at emission time.
 RUN npm_pkgs="agents/instances/${AGENT_ROLE}/npm-global-packages.txt"; \
     if [ -f "$npm_pkgs" ]; then \
       pkgs="$(grep -vE '^\s*#|^\s*$' "$npm_pkgs")"; \
       if [ -n "$pkgs" ]; then \
         npm install -g --no-audit --no-fund $pkgs; \
       fi; \
-    fi
-
-# Install per-role pinned tools: a single binary fetched as one release and checked against a
-# pinned digest, for a tool neither apt nor npm carries (#3339). A role declares them in
-# agents/instances/<role>/pinned-tools.txt, one name per line (comments and blank lines
-# ignored), and each name has its installer here. `lune` is scripts/dev/install_lune.py: one
-# version, the sha256 of each platform's archive, and a refusal of any download that differs.
-# A name with no installer fails the build, loudly, rather than shipping a skipped check.
-COPY scripts/dev/install_lune.py ./scripts/install_lune.py
-RUN pinned="agents/instances/${AGENT_ROLE}/pinned-tools.txt"; \
-    if [ -f "$pinned" ]; then \
-      for tool in $(grep -vE '^\s*#|^\s*$' "$pinned"); do \
-        case "$tool" in \
-          lune) python scripts/install_lune.py --dest /usr/local/bin || exit 1 ;; \
-          *) echo "no installer for the pinned tool '$tool'" >&2; exit 1 ;; \
-        esac; \
-      done; \
     fi
 
 # Cache-bust: when SOURCE_HASH changes, Docker invalidates this layer and below

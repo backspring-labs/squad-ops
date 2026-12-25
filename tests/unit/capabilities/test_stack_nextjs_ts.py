@@ -73,10 +73,11 @@ def test_registering_a_second_stack_leaves_the_first_byte_identical():
     # own content hash above is unchanged: the interface did not move, only the harness.
     # contract v17 (#3377): v16 with ``frontend/.npmrc`` added to ``frozen`` and the Dockerfile's
     # sha moved because it copies that file; reference_defect again, the interface unmoved.
+    # contract v18 (#3631): v17 with the Dockerfile's sha moved because it names Node 24.
     assert (
         hashlib.sha256(emit_contract_yaml(reference).encode())
         .hexdigest()
-        .startswith("d6b053ce317e3bd5")
+        .startswith("4d313d4e60b9b6d3")
     )
 
 

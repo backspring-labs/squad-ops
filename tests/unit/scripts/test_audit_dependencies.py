@@ -5,13 +5,16 @@ nothing reaches a registry. What bugs would these catch?
 - an audit whose endpoint didn't answer read as one that found nothing, so every accepted advisory
   looks fixed and the script advises deleting their reasons (main's run 39711921204, a 503);
 - a report that wasn't read at all passing the job;
-- a new advisory, or an accepted one, read the wrong way round.
+- a new advisory, or an accepted one, read the wrong way round;
+- a machine with no npm auditing the lock with another npm than the evaluator installs it with.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -46,28 +49,40 @@ def _report(*advisories: str) -> str:
 
 
 def _run(
-    tmp_path: Path, npm_output: str, npm_exit: int, accepted: tuple[str, ...] = ACCEPTED
+    tmp_path: Path,
+    npm_output: str,
+    npm_exit: int,
+    accepted: tuple[str, ...] = ACCEPTED,
+    has_npm: bool = True,
 ) -> subprocess.CompletedProcess:
     ignore = tmp_path / "audit-ignore.txt"
     ignore.write_text("# invented\n" + "".join(f"{a}  # a reason\n" for a in accepted))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (tmp_path / "npm-output.json").write_text(npm_output)
-    fakes = {
-        "pip-audit": "#!/bin/sh\necho 'No known vulnerabilities found'\n",
-        "npm": f"#!/bin/sh\ncat '{tmp_path / 'npm-output.json'}'\nexit {npm_exit}\n",
-    }
+    answer = f"cat '{tmp_path / 'npm-output.json'}'\nexit {npm_exit}\n"
+    fakes = {"pip-audit": "#!/bin/sh\necho 'No known vulnerabilities found'\n"}
+    path = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    if has_npm:
+        fakes["npm"] = f"#!/bin/sh\n{answer}"
+    else:
+        # Only what the script itself runs, so this machine's own npm isn't on the PATH.
+        path = str(bin_dir)
+        for program in ("cat", "dirname", "head", "python3", "sed"):
+            (bin_dir / program).symlink_to(shutil.which(program))
+        fakes["docker"] = f"#!/bin/sh\necho \"$*\" > '{tmp_path / 'docker-asked'}'\n{answer}"
     for name, body in fakes.items():
-        path = bin_dir / name
-        path.write_text(body)
-        path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "EVALUATOR_AUDIT_IGNORE": str(ignore),
-    }
+        fake = bin_dir / name
+        fake.write_text(body)
+        fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+    env = {**os.environ, "PATH": path, "EVALUATOR_AUDIT_IGNORE": str(ignore)}
     return subprocess.run(
-        ["bash", str(SCRIPT)], cwd=REPO, env=env, capture_output=True, text=True, timeout=60
+        [shutil.which("bash"), str(SCRIPT)],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
 
 
@@ -117,3 +132,16 @@ def test_an_empty_accepted_list_passes_a_clean_report_and_fails_any_advisory(tmp
 
     assert clean.returncode == 0, clean.stdout + clean.stderr
     assert (dirty.returncode, "NEW      GHSA-aaaa-bbbb-cccc" in dirty.stdout) == (1, True)
+
+
+def test_a_machine_without_npm_audits_with_the_npm_the_evaluator_installs_with(tmp_path):
+    """Bug caught: an image named in the script itself, which stayed on Node 20 when the evaluator
+    moved (#3631), or a base the script no longer finds, so docker is asked for an image ``npm``."""
+    dockerfile = (REPO / "infra/evaluator/Dockerfile").read_text()
+    base = re.search(r"^FROM (node:\S+)", dockerfile, re.M).group(1)
+
+    done = _run(tmp_path, _report(*ACCEPTED), npm_exit=0, has_npm=False)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.count("ACCEPTED") == len(ACCEPTED)
+    assert f" {base} npm audit --package-lock-only " in (tmp_path / "docker-asked").read_text()

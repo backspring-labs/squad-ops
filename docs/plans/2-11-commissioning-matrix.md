@@ -553,7 +553,7 @@ remediation, #3532.
 | Accountable | The Spark lane (the workflow); the crew (taking it) |
 | Stage | Foundation |
 | Operator side | **Not verified.** The engineering lead's App listed this repository's nine registered workflows, its eight files and `_genlock`, with `deps-refresh.yml` among them (as corrected on the comment, 2026-12-20). No refresh run, branch or audit-reader evidence was read on the operator's side. Gap: #3526, which holds #3548's parts |
-| Since revision 5 | An advisory in the evaluator's npm lock (GHSA-rfgr-cjwv-66j6) turned main's audit red, and a lane fixed it (#3629, 2026-12-16). The evaluator moved to Node 24, an install whose packages exclude its Node fails, and CI runs its tests on that Node (#3632, #3633). The console's build moved too (#3638). Node 20 remains in the dev, qa and sandbox images, and in CI (#3631, whose fix #3715 waits for the owner). The rules are `docs/ops/ENGINEERING_RUNBOOK.md` §10 (#3599). **Read on 2026-12-20:** the refresh of 2026-12-07 merged on 2026-12-11 (#3527), the refresh of 2026-12-15 is a branch with no pull request, and `requirements/audit-ignore.txt` accepts no advisory |
+| Since revision 5 | An advisory in the evaluator's npm lock (GHSA-rfgr-cjwv-66j6) turned main's audit red, and a lane fixed it (#3629, 2026-12-16). The evaluator moved to Node 24, an install whose packages exclude its Node fails, and CI runs its tests on that Node (#3632, #3633). The console's build followed (#3638), then the dev, qa and sandbox images and CI's other two jobs, replayed on stored rounds of a web product (#3631). The rules are `docs/ops/ENGINEERING_RUNBOOK.md` §10 (#3599). **Read on 2026-12-20:** the refresh of 2026-12-07 merged on 2026-12-11 (#3527), the refresh of 2026-12-15 is a branch with no pull request, and `requirements/audit-ignore.txt` accepts no advisory |
 
 ## 5. Baselines for the scorecard's bounds
 
@@ -911,7 +911,9 @@ price is entered. The other rows haven't been counted again:
   - **#3631, Node 20 outside the evaluator:** the console's build moves to the evaluator's Node 24 (#3638). The
     dev, qa and sandbox images' Node is what a product's build check runs on, so moving it is a change to the
     measured environment: before exercise B's pre-registration, with a replay on stored rounds of a web
-    product. B is the first exercise on a web product.
+    product. B is the first exercise on a web product. **Done since:** the images and CI's two jobs are on
+    the same Node, and the replay is on #3631. It reaches the measured environment with a deployment, which
+    comes before that pre-registration.
   - **#3634, the reclaim's cap:** fixed in #3636, merged on 2026-12-22 after the owner's outside review.
 - **The operator's half calls no row done from its side.** Row 6's served surfaces work through its evidence
   client. The six writes its read-only limits forbade are first proved in the exercises.

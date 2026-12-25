@@ -25,7 +25,7 @@ from dataclasses import dataclass
 
 from squadops.sandbox.models import OperationName
 
-#: The one sandbox environment image, named for what it ships — Python 3.12, Node 20, npm 10
+#: The one sandbox environment image, named for what it ships — Python 3.12, Node 24, npm 11
 #: — and the SIP-0102 floor it implements, not for the stack that first needed it. Every
 #: registered stack's contract pins this reference and `scripts/dev/build_sandbox_env_image.sh`
 #: reads it from here, so the tag has exactly one source (#1197: the old tag,
@@ -33,7 +33,7 @@ from squadops.sandbox.models import OperationName
 #: verbatim in Next.js boot-audit evidence lines). The tag is part of every contract's
 #: `contract_id()`, so changing it changes the contract hash on every stack — a deliberate
 #: act at a point where a hash change is expected, never mid-set.
-SANDBOX_ENV_IMAGE = "squadops-sandbox-env:py3.12-node20-1.4"
+SANDBOX_ENV_IMAGE = "squadops-sandbox-env:py3.12-node24-1.4"
 
 #: SIP-0113's evaluator image (A2, #2416): headless Chromium, Lighthouse and axe, and #1937's ruff
 #: and ESLint, built from ``infra/evaluator`` by ``scripts/dev/build_evaluator_image.sh``, which
@@ -134,7 +134,7 @@ class EnvironmentContract:
 FULLSTACK_FASTAPI_REACT = EnvironmentContract(
     stack="fullstack_fastapi_react",
     image=SANDBOX_ENV_IMAGE,
-    required_tools=(("python", "3.12"), ("node", "20"), ("npm", "10")),
+    required_tools=(("python", "3.12"), ("node", "24"), ("npm", "11")),
     # Dependencies install INTO the cycle workspace (§4.7: no shared installed
     # state; one-shot containers are disposable, the bind-mounted workspace is
     # not) — a venv for python, node_modules for npm. Both are derived state,
@@ -186,14 +186,14 @@ FULLSTACK_FASTAPI_REACT = EnvironmentContract(
     install_network="bridge",
 )
 
-# #822 stack #2. Same image family as stack #1 — the sandbox env already carries Node 20 and
-# npm 10 for the frontend build, so no new language runtime enters the pipeline. What differs
+# #822 stack #2. Same image family as stack #1 — the sandbox env already carries Node and
+# npm for the frontend build, so no new language runtime enters the pipeline. What differs
 # is every command: one project at the root instead of two trees, and a build step the
 # application itself cannot start without.
 NEXTJS_TS = EnvironmentContract(
     stack="nextjs_ts",
     image=SANDBOX_ENV_IMAGE,
-    required_tools=(("node", "20"), ("npm", "10")),
+    required_tools=(("node", "24"), ("npm", "11")),
     operation_commands=(
         # `npm install`, NOT `npm ci` — the same correction the probe runner's
         # `nextjs_next_start` profile already carries (roll 10, cyc_43a216d43e1e), and the

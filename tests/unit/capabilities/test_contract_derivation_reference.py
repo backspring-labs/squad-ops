@@ -144,12 +144,20 @@ _MANIFEST = _REPO / "examples" / "03_group_run" / "interface_manifest.yaml"
 #   verification set or comparison window was open when the pin moved. v16 stays in the fixtures
 #   directory as that form's record. **Moving the date moves this pin again:** the file's bytes
 #   hold the date, so a later date is a new version here, by the same classification.
+# * v18 (2026-12-23, #3631) differs from v17 in exactly one ``frozen`` entry: the sha256 of
+#   ``Dockerfile``, whose frontend stage now names ``node:24-slim``. The packaging is rendered
+#   from the environment contract, and that contract's Node moved off 20, which upstream stopped
+#   fixing on 2026-04-30. Classified **reference_defect**, the v15 shape (a deliberate change of
+#   what the skeleton ships, not a deriver one). The retrospective obligation is met by
+#   measurement: 262 stored trees of both web stacks, delivered, refused and failed, gave the
+#   same suite and build verdicts on both Nodes, and no check is added or changed (every other
+#   entry and every other section is byte-identical to v17). So the 1.4 FAY figure (6/6) carries
+#   no qualification. No verification set or comparison window was open when the pin moved. v17
+#   stays in the fixtures directory as that form's record.
 _EVIDENCE_CONTRACT = (
     _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v9_art_4f368ea08799.yaml"
 )
-_CONTRACT = (
-    _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v17_install_date_3377.yaml"
-)
+_CONTRACT = _REPO / "tests" / "fixtures" / "reference_contract" / "contract_v18_node_24_3631.yaml"
 
 # The ingested artifacts, by content hash. Measured 2026-08-07 against the vault:
 #   art_8becd104e9fc — interface manifest v4
@@ -158,7 +166,7 @@ _CONTRACT = (
 # run against. A change here is a change to the evidence base, not a refactor.
 _MANIFEST_SHA256 = "52d8ea7e204e0ceca9c94a60a7b10f18a24519e594ce5c51654674b82a15a826"
 _EVIDENCE_CONTRACT_SHA256 = "7622f570c949fe9504bfebdcd0562e77e78b4d8bff54d9d670001b7f6482e6fe"
-_CONTRACT_SHA256 = "d6b053ce317e3bd570a4e1e1858a994ba3c01403346e66bde376ab8410b93f23"
+_CONTRACT_SHA256 = "4d313d4e60b9b6d38c3971a193944297dc79f83790b56f24a4dbdd6f3f3af067"
 
 
 def _sha256(path: Path) -> str:
@@ -254,8 +262,10 @@ def test_the_current_form_differs_from_the_evidence_contract_only_as_classified(
       fixture now clears every scaffold-owned store before each test — ``reset()`` had shipped
       in ``backend/store.py`` since the beginning with no caller;
     * #3377 (``reference_defect``): ``frontend/.npmrc`` is ADDED, the date every install of the
-      skeleton resolves to, and the added ``Dockerfile``'s sha is v17's because it copies that
-      file before it installs. Both are re-derived from the expander below.
+      skeleton resolves to, and the added ``Dockerfile`` copies that file before it installs.
+      Both are re-derived from the expander below;
+    * #3631 (``reference_defect``): that ``Dockerfile``'s sha is v18's, because its frontend
+      stage takes the Node the environment contract names, which is 24.
 
     Four moved ``frozen`` entries and six added, no other, and nothing outside ``frozen``.
     """
@@ -338,5 +348,7 @@ def test_the_current_form_differs_from_the_evidence_contract_only_as_classified(
     # #3377: the install date is the one setting in the file, and the image's install reads it.
     assert expanded["frontend/.npmrc"] == npmrc_content()
     assert "COPY frontend/package.json frontend/.npmrc ./\n" in expanded["Dockerfile"]
+    # #3631: a product ships on the Node its checks ran on.
+    assert "\nFROM node:24-slim AS frontend\n" in expanded["Dockerfile"]
     current["frozen"] = v9["frozen"]
     assert current == v9

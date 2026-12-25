@@ -12,7 +12,7 @@ was filed on 2026-12-22 or later, and its text is its state. Nothing here needs 
 
 **When it is final.** At 2.11's last cut. Until then an item can leave the list by shipping, and §3 is settled only then.
 It was read at main `0d5bfe029`, and the list of issues again on 2026-12-24: every issue open then is in §2 to §5 or in
-§8.
+§8. One has shipped since and left it: #3631, the Node a product's build and tests run on.
 
 ## 1. The five pillars' documents
 
@@ -94,7 +94,6 @@ same day: the owner closed it as delivered in substance.
 | item | what it is | what stands with it |
 |---|---|---|
 | #3627 | The artifact vault has no backup, and a database restore leaves it ahead of the rows | Recommended for 2.11 with the deploy route's build. Where an off-box copy lives is the owner's |
-| #3631 | Node 20 is still what a product's build and tests run on | Recommended for 2.11 before exercise B is registered. It changes what a Campaign measures. Its fix is PR #3715, which waits for the owner |
 | #3651 | An unused console route to the workflow server | Nothing. The size of an early change on the engineering ladder (#3539) |
 | #3652 | Prometheus and the telemetry collector answer any caller on the network | The owner's word: it changes `docker-compose.yml` |
 | #3655 | A deploy script that always exits, which another one replaced long ago | Nothing. The size of an early change on the ladder |
@@ -187,7 +186,7 @@ Gathered from the issues and SIPs above, each with the recommendation on record 
 |---|---|
 | Whether #3474 moves from 2.11 to the second game | Yes: built now, its only proof would be that nothing changed |
 | The three rulings of #3471 | Leave the recorded definitions, the history and the product's name in records as they are |
-| Placement of #3627 and #3631 | 2.11: the first with the deploy route's build, the second before exercise B is registered |
+| Placement of #3627 | 2.11, with the deploy route's build |
 | #3652's change to `docker-compose.yml`, #3777's to TensorFold's overlay, and #3781's to the first again | Yes to all three. The first in the shape PR #3650 used for Redis. The second is one line that keeps Ollama out of a start that doesn't name it, and the third is one that gives RabbitMQ a fixed host name |
 | Where an off-box copy of the vault and the database lives (#3627) | None |
 | Whether a task can be captured without being a memory seam (#3625) | Yes |

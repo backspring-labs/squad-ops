@@ -53,7 +53,7 @@ where a reader finds out. An undeclared gap fails
 
 A typed check executes in the producing role's agent container (#1229, rule B),
 so a role whose handlers evaluate typed checks provisions each tool below as data
-(`agents/instances/<role>/system-packages.txt`, `npm-global-packages.txt`) or
+(`agents/instances/<role>/pinned-tools.txt`, `npm-global-packages.txt`) or
 declares the gap with its reason. Both sides are held by
 `test_typed_check_tooling_is_provisioned_where_checks_run`. A check whose tool is
 absent where it runs skips as `missing_tooling` and says so; it never fails the
@@ -95,7 +95,7 @@ surface is only acceptable while something else verifies the code.
 
 | language | why no form | verified instead by |
 |---|---|---|
-| TypeScript (.ts/.tsx) | the command safelist carries no TypeScript checker. `tsc` is provisioned globally in the dev and qa images since #939 (npm-global-packages.txt) for the undefined_names check, but a safelist entry is a separate decision: runtime-api has no node, so an authored `tsc` criterion would be #707's passes-the-allowlist-but-cannot-run class there until #1229. `node --check` refuses both extensions before parsing (ERR_UNKNOWN_FILE_EXTENSION, node v20.19.2, measured 2026-08-10) | frontend_compiles / frontend_build — `next build` runs tsc itself and next.config.mjs declines to ignore type errors, so the bundler check IS the type check (#822 bend register entry 6) |
+| TypeScript (.ts/.tsx) | the command safelist carries no TypeScript checker. `tsc` is provisioned globally in the dev and qa images since #939 (npm-global-packages.txt) for the undefined_names check, but a safelist entry is a separate decision: runtime-api has no node, so an authored `tsc` criterion would be #707's passes-the-allowlist-but-cannot-run class there until #1229. `node --check` reads plain JavaScript only: it refuses `.tsx` before parsing, and answers for a `.ts` by its package, passing a broken one where the package is an ES module (node v24.24.0, measured 2026-12-23) | frontend_compiles / frontend_build — `next build` runs tsc itself and next.config.mjs declines to ignore type errors, so the bundler check IS the type check (#822 bend register entry 6) |
 
 ## Declared-unbuilt (visible, not evaluable, not authorable)
 

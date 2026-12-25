@@ -1,0 +1,37 @@
+# #3631: a product is built, tested and judged on one Node, the release the images pin by digest.
+checks:
+  - id: "3631-node-dev"
+    what: the dev agent's image runs the pinned Node and npm, whose `node --check` refuses a broken ES module that Node 20 passed
+    container: squadops-neo
+    code: &the_node |
+      import pathlib, shutil, subprocess, tempfile
+      root = pathlib.Path(tempfile.mkdtemp())
+      (root / "broken.js").write_text("export function f() {\n")
+      run = lambda *argv: subprocess.run(argv, cwd=root, capture_output=True, text=True)
+      print(shutil.which("node"), run("node", "--version").stdout.strip(), run("npm", "--version").stdout.strip(), run("node", "--check", "broken.js").returncode)
+    expect: "/usr/local/bin/node v24.24.0 11.21.3 1"
+  - id: "3631-node-qa"
+    what: the qa agent's image runs the same Node and npm
+    container: squadops-eve
+    code: *the_node
+    expect: "/usr/local/bin/node v24.24.0 11.21.3 1"
+  - id: "3631-node-runtime"
+    what: the runtime reads the roles' pinned Node as provisioned, and each stack's environment contract names its major
+    container: squadops-runtime-api
+    code: |
+      from squadops.cycles.check_tooling import resolve_provisioned_tooling
+      from squadops.sandbox.environment import SANDBOX_ENV_IMAGE, get_environment_contract
+      stacks = ("fullstack_fastapi_react", "nextjs_ts")
+      print(sorted(resolve_provisioned_tooling()), SANDBOX_ENV_IMAGE, [dict(get_environment_contract(s).required_tools)["node"] for s in stacks])
+    expect: "['node'] squadops-sandbox-env:py3.12-node24-1.4 ['24', '24']"
+  - id: "3631-node-sandbox"
+    what: the sandbox's environment image is on the box under its new tag, runs the pinned Node, and keeps corepack, which a product with a pnpm or yarn lock installs through
+    container: squadops-sandbox-service
+    code: |
+      import asyncio
+      from adapters.tools.docker import DockerAdapter
+      from squadops.sandbox.environment import SANDBOX_ENV_IMAGE
+      from squadops.tools.models import ContainerSpec
+      ran = asyncio.run(DockerAdapter().run(ContainerSpec(image=SANDBOX_ENV_IMAGE, command=["sh", "-c", "node --version; command -v corepack"])))
+      print(ran.exit_code, *ran.stdout.split())
+    expect: "0 v24.24.0 /usr/local/bin/corepack"

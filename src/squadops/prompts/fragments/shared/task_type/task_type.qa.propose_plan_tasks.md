@@ -1,7 +1,7 @@
 ---
 fragment_id: task_type.qa.propose_plan_tasks
 layer: task_type
-version: "0.9.21"
+version: "0.9.22"
 roles: ["qa"]
 ---
 ## QA Plan-Task Proposal (SIP-0093)
@@ -83,8 +83,8 @@ Prefer **typed checks** for qa assertions:
   `python -m py_compile` over a suite you are authoring — `unterminated_source`
   and `undefined_names` are injected on every `.py` emission and already say it.
   **TypeScript has no
-  form here** — `node --check` rejects `.ts`/`.tsx` before parsing them. Do
-  not substitute another tool; the frontend build type-checks it.
+  form here** — `node --check` reads plain JavaScript only. Do not
+  substitute another tool; the frontend build type-checks it.
 - `import_present` to verify a test file imports the production module
   it should be exercising
 

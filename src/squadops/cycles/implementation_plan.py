@@ -82,16 +82,17 @@ _BUILDER_ROLE_BUILD_TASK_TYPES = {TaskType.BUILDER_ASSEMBLE}
 # stronger than the old test, which passed `["python", "-c", "1"]` on argv[0] alone and
 # left the refusal to evaluation time, an hour of correction budget later.
 
-# #645: node refuses these extensions outright (ERR_UNKNOWN_FILE_EXTENSION, exit 1
-# before parsing) — `node --check view.jsx` fails on ANY content, correct or not
-# (fay-2's killer; verified in the QA container).
+# `node --check` answers for plain JavaScript only, so its answer about these says nothing.
+# #645: it refuses `.jsx` and `.tsx` outright (ERR_UNKNOWN_FILE_EXTENSION, exit 1 before
+# parsing), on ANY content, correct or not (fay-2's killer; verified in the QA container).
 #
-# `.ts` added by #707. It was missing, and the omission was invisible while the tree
-# held one Python stack: `node --check route.ts` exits 1 on node v20.19.2 exactly as
-# `.tsx` does (measured in squadops-eve, 2026-08-10). With stack #2 in the tree this is
-# the one form a TypeScript author could still reach, so the hole sat directly under
-# #846's Family A — a correct plan rejected, or worse, admitted and unwinnable.
-_NODE_UNPARSEABLE_SUFFIXES = (".jsx", ".tsx", ".ts")
+# `.ts` added by #707. It was missing, and the omission was invisible while the tree held
+# one Python stack. With stack #2 in the tree this is the one form a TypeScript author could
+# still reach, so the hole sat directly under #846's Family A — a correct plan rejected, or
+# worse, admitted and unwinnable. Node 20 refused the extension as it does `.tsx`; Node 24
+# (#3631, measured 2026-12-23) answers by the package instead: with `"type": "module"` it exits
+# 0 on a broken `.ts`, and without it exits 1 on a correct one that annotates a type.
+_NODE_UNCHECKED_SUFFIXES = (".jsx", ".tsx", ".ts")
 
 
 def _importable_module_surface(paths: frozenset[str] | set[str]) -> frozenset[str]:
@@ -701,9 +702,9 @@ class ImplementationPlan:
 
         - a form the check environment cannot run (fay-2's ``tsc``) — the spawn fails
           on every attempt until the correction budget is spent;
-        - ``node`` pointed at a ``.jsx``/``.tsx``/``.ts`` file — node refuses the
-          extension before parsing (``ERR_UNKNOWN_FILE_EXTENSION``), so the check
-          fails on ANY content, correct or not.
+        - ``node --check`` pointed at a ``.jsx``/``.tsx``/``.ts`` file — it reads plain
+          JavaScript only, so it can fail a correct file on every attempt, and pass a
+          broken one (``_NODE_UNCHECKED_SUFFIXES``).
 
         #707 replaced the first test's private executable list with the safelist itself.
         That is not a simplification for its own sake: the two lists recommended disjoint
@@ -734,15 +735,15 @@ class ImplementationPlan:
                         f"{'; '.join(command_safelist_names())} — or a named check"
                     )
                 elif argv[0] == "node" and any(
-                    arg.endswith(_NODE_UNPARSEABLE_SUFFIXES) for arg in argv[1:]
+                    arg.endswith(_NODE_UNCHECKED_SUFFIXES) for arg in argv[1:]
                 ):
                     errors.append(
                         f"Task {task.task_index} ({task.focus}): command_exit_zero runs "
-                        f"node against a .jsx/.tsx/.ts file — node refuses the extension "
-                        f"before parsing (ERR_UNKNOWN_FILE_EXTENSION), so this fails on "
-                        f"any content, correct or not. TypeScript and JSX are compiled by "
-                        f"the frontend build, which type-checks them; drop the check or "
-                        f"target plain .js"
+                        f"node against a .jsx/.tsx/.ts file — `node --check` reads plain "
+                        f"JavaScript only, so its answer about this file says nothing: it can "
+                        f"fail a correct one, and pass a broken one. TypeScript and JSX are "
+                        f"compiled by the frontend build, which type-checks them; drop the "
+                        f"check or target plain .js"
                     )
         return errors
 
