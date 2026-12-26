@@ -510,7 +510,11 @@ def main(
         )
         return 1
     secrets, public = split_public(
-        known_secrets(main_path, deploy_containers() if containers is None else containers),
+        known_secrets(
+            main_path,
+            deploy_containers() if containers is None else containers,
+            to_publish=True,
+        ),
         public_in or (lambda value: tracked_files_with(main_path, value)),
     )
     short = [s.source for s in secrets if len(s.value) < MIN_SECRET_LEN]

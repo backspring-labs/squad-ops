@@ -7,8 +7,10 @@ Two readers share this list, so neither can know a credential the other doesn't:
 
 It names a credential by where it came from, and never prints a value.
 
-**The list is whole or it isn't given.** A credential missing from it is one nobody looks for, so a
-container that can't be read stops both readers (``DeployUnreadable``).
+**The list is whole or it isn't given.** It is the deploy's one inventory
+(``squadops.bootstrap.setup.credential_inventory``), which the deploy service's scan of a release's
+records reads too. A credential missing from it is one nobody looks for, so a source that can't be
+read stops every reader (``DeployUnreadable``).
 """
 
 from __future__ import annotations
@@ -17,22 +19,21 @@ import contextlib
 import json
 import re
 import subprocess
-import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "ops"))
-from engine_switch import KEY_FILE as TENSORFOLD_KEY  # noqa: E402
-from engine_switch import api_key as tensorfold_api_key  # noqa: E402
+from squadops.bootstrap.setup.credential_inventory import (
+    ENVIRONMENT,
+    SHORTEST_SEARCHED,
+    InventoryUnreadable,
+    read_inventory,
+)
 
-#: A variable whose NAME says it holds a secret. The value of anything else (a model name, a
-#: URL) appears in records legitimately and would bury a real hit.
-SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE|CREDENTIAL|DSN|SALT|_KEY$", re.I)
 #: Shorter literals are named as unscanned rather than searched for: "admin" or a 4-digit pin
 #: would match every record and hide the real finding.
-MIN_SECRET_LEN = 6
+MIN_SECRET_LEN = SHORTEST_SEARCHED
 PATTERNS: dict[str, re.Pattern[str]] = {
     "langfuse key": re.compile(r"\b[ps]k-lf-[0-9A-Za-z-]{8,}"),
     "api key (sk-)": re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}"),
@@ -61,23 +62,6 @@ class Container:
     id: str
     created: datetime
     env: tuple[tuple[str, str], ...]
-
-
-def _env_secrets(pairs: Iterable[tuple[str, str]], source: str) -> list[Secret]:
-    return [
-        Secret(f"{source} {key}", value)
-        for key, value in pairs
-        if SECRET_NAME.search(key) and value and not value.startswith("secret://")
-    ]
-
-
-def dotenv_pairs(path: Path) -> list[tuple[str, str]]:
-    pairs = []
-    for raw in path.read_text().splitlines() if path.is_file() else []:
-        key, sep, value = raw.strip().partition("=")
-        if sep and not key.startswith("#"):
-            pairs.append((key.strip().removeprefix("export "), value.strip().strip("'\"")))
-    return pairs
 
 
 #: How often the containers are asked for. One removed between the two questions makes docker refuse
@@ -125,16 +109,6 @@ def _container(shown: dict) -> Container:
     )
 
 
-def _deploy_secrets(containers: Sequence[Container]) -> list[Secret]:
-    """Each value once for each name it has, with the containers that hold it. Two containers can
-    hold two values under one name."""
-    holders: dict[Secret, list[str]] = {}
-    for container in containers:
-        for secret in _env_secrets(container.env, "deploy env"):
-            holders.setdefault(secret, []).append(container.name)
-    return [Secret(f"{s.source} ({', '.join(names)})", s.value) for s, names in holders.items()]
-
-
 def _told_apart(secrets: Sequence[Secret]) -> list[Secret]:
     """No two values under one source: a name that ``.env`` sets twice is numbered."""
     values: dict[str, list[str]] = {}
@@ -148,19 +122,33 @@ def _told_apart(secrets: Sequence[Secret]) -> list[Secret]:
     ]
 
 
-def known_secrets(main: Path, containers: Sequence[Container]) -> list[Secret]:
-    if not (main / ".env").is_file():
-        raise DeployUnreadable(f"no .env in {main}: the deploy's credentials can't be read")
-    secrets = [
-        Secret(f"secrets/{p.name}", p.read_text().strip())
-        for p in sorted((main / "secrets").glob("*"))
-        if p.is_file()
+def known_secrets(main: Path, containers: Sequence[Container], *, to_publish: bool) -> list[Secret]:
+    """Every credential of the deploy in ``main``, whatever its length, by where it is. A value that
+    containers hold under one name is given once, with their names.
+
+    ``to_publish``: what is scanned goes out to everybody, so each credential the registry names has
+    to be set. A log is of what the containers print, and their own environments are all read. So the
+    archive goes on in the hours between a pull that brings a credential and the deploy that sets it."""
+    try:
+        held = read_inventory(main, {c.name: c.env for c in containers})
+    except InventoryUnreadable as e:
+        raise DeployUnreadable(f"the deploy's credentials can't be read, in {main}: {e}") from None
+    if to_publish and held.unset:
+        raise DeployUnreadable(f"{main}/.env doesn't set {', '.join(held.unset)}")
+    names = {c.name for c in containers}
+    found: list[Secret] = []
+    holders: dict[tuple[str, str], list[str]] = {}
+    for each in held.credentials:
+        if each.where in names:
+            holders.setdefault((each.what, each.value), []).append(each.where)
+        else:
+            parted = " " if each.where == ENVIRONMENT else ", "
+            found.append(Secret(parted.join(filter(None, (each.where, each.what))), each.value))
+    found += [
+        Secret(f"deploy env {what} ({', '.join(where)})", value)
+        for (what, value), where in holders.items()
     ]
-    secrets += _env_secrets(dotenv_pairs(main / ".env"), ".env")
-    secrets += _deploy_secrets(containers)
-    if TENSORFOLD_KEY.is_file():
-        secrets.append(Secret("TensorFold's API key", tensorfold_api_key(TENSORFOLD_KEY)))
-    return _told_apart(secrets)
+    return _told_apart(found)
 
 
 def tracked_files_with(main: Path, value: str) -> list[str]:

@@ -367,16 +367,26 @@ def test_a_value_that_holds_another_is_replaced_whole():
     assert found == {"a": 1, "b": 1}
 
 
+_IDLE = secrets_of.Container("squadops-idle", "idle", datetime(2026, 12, 1, tzinfo=UTC), ())
+
+
+def _deploy(main: Path, env: str) -> None:
+    """A deploy's directory. Its registry names a credential more than ``.env`` sets, as after a pull."""
+    (main / ".env").write_text(env)
+    (main / "infra").mkdir()
+    registry = {"credentials": [{"env": "A_PASSWORD"}, {"env": "SET_BY_THE_NEXT_DEPLOY"}]}
+    (main / "infra/deploy_credentials.json").write_text(json.dumps(registry))
+
+
 def test_a_value_the_repository_publishes_is_not_taken_out_of_a_log(tmp_path, monkeypatch):
     """A database password that is also a service's name would blank that name everywhere. The
     release's scan has the same rule. Bug caught: logs nobody can read."""
-    (tmp_path / ".env").write_text("A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\nC_TOKEN=abc\n")
-    monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
+    _deploy(tmp_path, "A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\nC_TOKEN=abc\n")
     monkeypatch.setattr(
         archive, "tracked_files_with", lambda _m, v: ["compose"] if v == "orchardist" else []
     )
 
-    held = archive.deploy_credentials(tmp_path, [])
+    held = archive.deploy_credentials(tmp_path, [_IDLE])
 
     assert [(s.source, s.value) for s in held] == [(".env B_PASSWORD", "wax-lantern-9")]
 
@@ -393,11 +403,10 @@ def test_no_program_is_given_a_credential_as_an_argument(tmp_path, monkeypatch):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "compose.yml").write_text("the service is called orchardist\n")
     subprocess.run(["git", "-C", str(tmp_path), "add", "compose.yml"], check=True)
-    (tmp_path / ".env").write_text("A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\n")
-    monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
+    _deploy(tmp_path, "A_PASSWORD=orchardist\nB_PASSWORD=wax-lantern-9\n")
     monkeypatch.setattr(secrets_of.subprocess, "run", recorded)
 
-    held = archive.deploy_credentials(tmp_path, [])
+    held = archive.deploy_credentials(tmp_path, [_IDLE])
 
     assert [s.value for s in held] == ["wax-lantern-9"]
     assert len(commands) == 2
@@ -433,7 +442,7 @@ class _Box:
         self.commands: list[list[str]] = []
         self.on_command = lambda command: None  # what happens on the box just before a command
         self.answers: dict[str, subprocess.CompletedProcess] = {}  # by docker's word, as it fails
-        (tmp_path / ".env").write_text("ANOTHER_PASSWORD=orchard-gate-4\n")
+        _deploy(tmp_path, "A_PASSWORD=orchard-gate-4\n")
         box = self
 
         class Clock(datetime):
@@ -443,7 +452,6 @@ class _Box:
 
         monkeypatch.setattr(archive, "REPO", tmp_path)
         monkeypatch.setattr(archive, "datetime", Clock)
-        monkeypatch.setattr(secrets_of, "TENSORFOLD_KEY", tmp_path / "none")
         monkeypatch.setattr(subprocess, "run", self.run)
 
     @staticmethod

@@ -9027,6 +9027,15 @@ stopped between the two left a log that the manifest didn't record, and the next
 What it held of a container that a rebuild had replaced was in no other place. That is why a log's file now has a name of
 its own, and is never replaced.
 
+**And the list of credentials is the deploy's one inventory** (`squadops.bootstrap.setup.credential_inventory`), which the scan
+of a release's records reads too (SIP-0119 §6.5). The same review found #3843 blind to some of the engine's keys, and this list
+was blind to more of them: it took the engine's key file as one value of several lines, which no log holds, and looked for the
+squad's own key beside it. So the keys of the engine's other clients weren't taken out by value. Now each line's key is, one
+that is switched off too, and so is a password inside an address. A source that is missing or can be read in two ways stops
+the pass, as an unread container did. A credential that the registry names and `.env` doesn't set yet doesn't stop it: that is
+the time between a pull and its deploy, and what the containers hold is read from the containers. The upload of a release's
+records does stop there.
+
 ### 24fj. A definition is checked without creating its Campaign, and a misspelled field is refused (2026-12-23, §13, §24da, §24cc; #3549, #3703)
 
 **What was missing.** SquadOps checked a Campaign's definition only by creating the Campaign. An operator whose owner

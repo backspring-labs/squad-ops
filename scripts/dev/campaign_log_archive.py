@@ -264,7 +264,7 @@ def without_credentials(text: str, secrets: Sequence[Secret]) -> tuple[str, Coun
 def deploy_credentials(main: Path, containers: Sequence[Container]) -> list[Secret]:
     """Every credential the deploy holds that this repository doesn't already publish. A value it
     does publish is a word a log may hold for another reason (``split_public``)."""
-    known = known_secrets(main, containers)
+    known = known_secrets(main, containers, to_publish=False)
     secrets, _public = split_public(
         [s for s in known if len(s.value) >= MIN_SECRET_LEN],
         lambda value: tracked_files_with(main, value),

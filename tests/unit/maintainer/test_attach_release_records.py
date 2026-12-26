@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import json
 import os
 import subprocess
 import sys
@@ -67,6 +68,19 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text)
 
 
+_ENV = "SQUADOPS__LLM__MODEL=qwen3.8:27b\nENGINE_API_KEY=k-squad-000111\n"
+_ENGINE_KEYS = "squadops: k-squad-000111\nguest:k-guest-000222\n#\tgone: k-gone-3\n"
+_REGISTRY = {
+    "credentials": [
+        {
+            "env": "ENGINE_API_KEY",
+            "secret_file": "secrets/engine_keys.txt",
+            "secret_key_label": "squadops",
+        }
+    ]
+}
+
+
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     """A main checkout with one line's records, its neighbours' records, a secrets dir, an
@@ -79,14 +93,14 @@ def box(tmp_path, monkeypatch):
     _write(sets / "1-8-0-nextjs" / "roll-01.json", "{}\n")
     _write(main / "secrets" / "db_password.txt", _DB_PASSWORD + "\n")
     _write(main / "secrets" / "pin.txt", "1234\n")
-    _write(main / ".env", "SQUADOPS__LLM__MODEL=qwen3.8:27b\nLANGFUSE_SECRET_KEY=lf-secret-value\n")
+    _write(main / ".env", f"{_ENV}LANGFUSE_SECRET_KEY=lf-secret-value\n")
+    _write(main / "infra" / "deploy_credentials.json", json.dumps(_REGISTRY))
+    _write(main / "secrets" / "engine_keys.txt", _ENGINE_KEYS)
     _write(
         main / "site" / "content" / "releases" / "v1.8.1" / "package.yaml",
         yaml.safe_dump({"version": "1.8.1", "tag": "v1.8.1", "cycles": [{"id": "cyc_1"}]}),
     )
     monkeypatch.setattr(attach, "main_checkout", lambda _p: main)
-    # The box's own TensorFold key is never read by a test: absent unless a test writes it.
-    monkeypatch.setattr(deploy_secrets, "TENSORFOLD_KEY", tmp_path / "tensorfold" / "api_key")
     _suite(tmp_path / "heldout" / "suite.yaml")
     return main
 
@@ -260,7 +274,7 @@ def test_the_preview_uploads_nothing_and_names_a_secret_too_short_to_scan(
     assert "clean: no credential and no held-out content found" in out
 
 
-def test_env_values_are_scanned_only_for_secret_names_and_never_for_references():
+def test_env_values_are_scanned_only_for_secret_names_and_never_for_references(box):
     """Bug this catches: every .env value scanned (a model name or a URL buries a real hit in
     false ones), or a ``secret://`` reference scanned as if it were the secret."""
     pairs = [
@@ -269,10 +283,30 @@ def test_env_values_are_scanned_only_for_secret_names_and_never_for_references()
         ("POSTGRES_PASSWORD", "hunter22"),
         ("SQUADOPS__LANGFUSE__PUBLIC_KEY", "pk-lf-abc"),
     ]
-    assert [s.source for s in deploy_secrets._env_secrets(pairs, "env")] == [
-        "env POSTGRES_PASSWORD",
-        "env SQUADOPS__LANGFUSE__PUBLIC_KEY",
+    held = deploy_secrets.known_secrets(box, _containers(max=pairs), to_publish=True)
+    assert [s.source for s in held if s.source.startswith("deploy env")] == [
+        "deploy env POSTGRES_PASSWORD (squadops-max)",
+        "deploy env SQUADOPS__LANGFUSE__PUBLIC_KEY (squadops-max)",
     ]
+
+
+@pytest.mark.parametrize(
+    ("leaked", "source"),
+    [
+        ("k-guest-000222", "secrets/engine_keys.txt, line 2"),
+        ("k-gone-3", "secrets/engine_keys.txt, line 3"),
+    ],
+    ids=["another-clients", "one-switched-off"],
+)
+def test_a_key_of_the_engines_other_clients_refuses_the_upload(
+    box, tmp_path, capsys, leaked, source
+):
+    """The review of #3843, at this reader. Bug caught: the key file taken as one value of several
+    lines, which no record holds, so only the squad's own key was looked for."""
+    _write(box / "var/verification_sets/1-8-1-diagnostics/redelivery/driver.log", f"{leaked}\n")
+    assert _run(box, tmp_path) == 1
+    out = capsys.readouterr().out
+    assert f"driver.log:1  the value of {source}" in out and leaked not in out
 
 
 def test_a_line_with_no_records_attaches_nothing(tmp_path, monkeypatch):
@@ -442,7 +476,7 @@ def test_a_private_value_refuses_whatever_else_has_its_name(box, tmp_path, capsy
     """The review of #3666, finding 2. Two containers held two values under one name, the public one's
     file made both public, and the private one would have gone out with the release. A name that the
     ``.env`` sets twice is the same case. The refusal says which of them it found."""
-    _write(box / ".env", "GATE_PASSWORD=orchard-gate-4\nGATE_PASSWORD=orchard-gate-5\n")
+    _write(box / ".env", f"{_ENV}GATE_PASSWORD=orchard-gate-4\nGATE_PASSWORD=orchard-gate-5\n")
     _write(box / "var/verification_sets/1-8-1-diagnostics/redelivery/driver.log", f"{leaked}\n")
     deploy = {
         "keycloak": [("DB_PASSWORD", "provider-word")],
@@ -475,7 +509,7 @@ def test_a_value_is_public_by_itself_and_not_by_its_source():
     assert (kept, public) == ([other], [("env X", "compose.yml")])
 
 
-@pytest.mark.parametrize("missing", ["a-container", "the-env-file"])
+@pytest.mark.parametrize("missing", ["a-container", "the-env-file", "a-credential", "the-key-file"])
 def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
     box, tmp_path, monkeypatch, missing
 ):
@@ -490,6 +524,11 @@ def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
     environ = {attach.HELDOUT_SUITES_ENV: str(tmp_path / "heldout" / "suite.yaml")}
     if missing == "the-env-file":
         (box / ".env").unlink()
+    if missing == "the-key-file":
+        (box / "secrets/engine_keys.txt").unlink()
+    if missing == "a-credential":
+        more = {"credentials": [*_REGISTRY["credentials"], {"env": "NEW_PASSWORD"}]}
+        _write(box / "infra/deploy_credentials.json", json.dumps(more))
     monkeypatch.setattr(attach.subprocess, "run", docker)
 
     with pytest.raises(deploy_secrets.DeployUnreadable):
@@ -595,11 +634,9 @@ def test_the_lines_engine_records_are_carried_and_an_undated_one_is_named(
 def test_tensorfolds_key_in_an_engine_record_refuses_the_upload(
     engine_records, tmp_path, monkeypatch, capsys
 ):
-    """Bug this catches: the TensorFold key, which lives outside every checkout's ``secrets/``,
-    left out of the scan of the records most likely to carry it: TensorFold's own requests and
-    logs."""
-    planted = "planted-tensorfold-value"
-    _write(tmp_path / "tensorfold" / "api_key", f"squadops: {planted}\n")
+    """Bug this catches: the engine's key left out of the scan of the records most likely to carry it,
+    the engine's own requests and logs."""
+    planted = "k-squad-000111"
     record = engine_records / "var/engine_replay/2026-10-04-held-out/ollama/a.jsonl"
     _write(record, f'{{"t": 0.1}}\n{{"headers": "Bearer {planted}"}}\n')
     monkeypatch.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
@@ -607,10 +644,9 @@ def test_tensorfolds_key_in_an_engine_record_refuses_the_upload(
     assert _run(engine_records, tmp_path, "--upload", "--expect-sha256", "any") == 1
 
     out = capsys.readouterr().out
-    assert (
-        "var/engine_replay/2026-10-04-held-out/ollama/a.jsonl:2  the value of TensorFold's API key"
-        in out
-    )
+    named = "var/engine_replay/2026-10-04-held-out/ollama/a.jsonl:2  the value of"
+    assert f"{named} .env ENGINE_API_KEY" in out
+    assert f"{named} secrets/engine_keys.txt, line 1" in out
     assert planted not in out
 
 
