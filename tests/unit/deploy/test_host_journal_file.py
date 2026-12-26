@@ -15,17 +15,18 @@ def path(tmp_path):
 
 
 def test_a_line_is_synced_before_append_returns(path, monkeypatch):
+    # By inode: what names a descriptor's path is Linux's own (/proc), and this runs on macOS too.
     synced = []
     really = os.fsync
     monkeypatch.setattr(
         "adapters.deploy.journal_file.os.fsync",
-        lambda fd: (synced.append(os.readlink(f"/proc/self/fd/{fd}")), really(fd)),
+        lambda fd: (synced.append(os.fstat(fd).st_ino), really(fd)),
     )
     FileJournal(path).append({"n": 1, "said": "naïve\nline"})
     # The directory too, once: without that, a crash can lose the new file whole.
-    assert synced == [str(path), str(path.parent)]
+    assert synced == [path.stat().st_ino, path.parent.stat().st_ino]
     FileJournal(path).append({"n": 2})
-    assert synced[2:] == [str(path)]
+    assert synced[2:] == [path.stat().st_ino]
     assert FileJournal(path).lines() == [{"n": 1, "said": "naïve\nline"}, {"n": 2}]
     assert path.stat().st_mode & 0o777 == 0o600
 
