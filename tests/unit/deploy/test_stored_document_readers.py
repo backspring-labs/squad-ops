@@ -90,7 +90,7 @@ from squadops.scenarios import evaluation, evidence, held_out, quality
 from squadops.scenarios import models as scenario_models
 from squadops.stacks.scaffold import InterfaceManifest
 from tests.fixtures.goal_set import goal_set_document
-from tests.fixtures.merge_decisions import merge_decisions_yaml
+from tests.fixtures.merge_decisions import BLOCKING, merge_decisions_yaml
 from tests.fixtures.shared_contract.repository import recorded
 from tests.unit.campaigns.builders import campaign
 from tests.unit.cycles import skillset_fixture
@@ -491,7 +491,13 @@ READ: dict[str, tuple[Callable[[], Any], Callable[[Any], Any]]] = {
         parse_configuration,
     ),
     "project_inherited_baselines.document": (_shared("inherited_baseline"), parse_baseline),
-    "project_inherited_baselines.derived_profile": (_shared("derived_profile"), parse_profile),
+    "project_inherited_baselines.derived_profile": (
+        lambda: (
+            recorded("derived_profile", "valid")
+            | {"lint": [{"check": "lint", "tool": "ruff", "findings": None}]}
+        ),
+        parse_profile,
+    ),
     "project_initializations.manifest": (
         _file(_EXAMPLES / "03_group_run" / "interface_manifest.yaml"),
         _yaml_file(InterfaceManifest),
@@ -637,7 +643,10 @@ READ: dict[str, tuple[Callable[[], Any], Callable[[Any], Any]]] = {
         _yaml_file(VerificationContract),
     ),
     "file:merge_decisions.yaml": (
-        lambda: yaml.safe_load(merge_decisions_yaml()),
+        lambda: {
+            **yaml.safe_load(merge_decisions_yaml(BLOCKING)),
+            "missing_proposals": [{"role": "qa", "failure_reason": "timeout"}],
+        },
         _yaml_file(MergeDecisions),
     ),
     "file:plan_authoring_brief.yaml": (_of(PlanAuthoringBrief), _yaml_file(PlanAuthoringBrief)),
