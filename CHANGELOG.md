@@ -421,6 +421,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A release carries the Campaign logs that a manifest publishes, and no others** (#3850). The upload of a release's
+  records took every file under `var/campaign_logs/`, so one that a stopped pass left behind would have gone out as
+  evidence. Each is named and left on the box now.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top

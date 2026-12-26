@@ -570,6 +570,19 @@ def _sync(folder: Path) -> None:
         os.close(fd)
 
 
+def published(folder: Path) -> list[Path]:
+    """What the cycle's manifest publishes, for whoever carries the logs off the box: the manifest, and
+    each log that is there as it records it. Nothing else in the folder is evidence: a log it doesn't
+    name was replaced, or its pass was stopped before it published anything."""
+    if folder.is_symlink() or (folder / MANIFEST).is_symlink():
+        return []
+    manifest = _manifest(folder)
+    if manifest is None:
+        return []
+    logs = [log for log in manifest["files"].values() if _as_written(folder, log) is not None]
+    return [folder / MANIFEST, *sorted(folder / log["file"] for log in logs)]
+
+
 def _remove_unnamed(folder: Path, manifest: dict) -> None:
     """The logs the published manifest replaced, and what a stopped pass left."""
     named = {log["file"] for log in manifest["files"].values()}
