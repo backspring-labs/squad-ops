@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 
 from squadops.api.box_schemas import (
     BoxLeaseResponse,
@@ -60,7 +60,6 @@ from squadops.campaigns.deploy_hold import (
     DeployHoldChange,
     DeployHoldEntry,
     DeployHoldOperation,
-    DeployHoldRefusal,
     DeployHoldRefused,
 )
 from squadops.cycles.models import RunNotFoundError, RunStatus
@@ -171,8 +170,12 @@ async def take_deploy_hold(
     holds it (``box_held``). ``supersedes`` takes it over from the deploy it names, whatever runs,
     and is refused when that one doesn't hold it (``not_hold_holder``).
 
-    The runs are read again once the box is taken from the squad. One that started between the first
-    reading and the hold is on the box, so the box is given back and the answer is the refusal."""
+    The runs are read again once the box is taken, since one that started between the first reading
+    and the hold is on the box. Only then is the hold confirmed, and only a confirmed one is answered
+    with success. A run found gives the box back, and the refusal is that acquisition's answer from
+    then on. Whoever finds an acquisition that nobody confirmed, by the same key or another, makes
+    the reading that is missing. One that ended before anybody made it is refused
+    (``not_hold_holder``)."""
     actor, role = actor_from(identity)
     change = DeployHoldChange(
         operation=DeployHoldOperation.ACQUIRE,
@@ -188,27 +191,23 @@ async def take_deploy_hold(
     taken = await _change_deploy_hold(
         request, change, identity, await reader.runs_running_or_queued()
     )
-    now_held = taken.lease is not None and taken.lease.acquired_at == taken.entry.committed_at
-    if taken.replayed or body.supersedes is not None or not now_held:
+    lease, since = taken.lease, taken.entry.held_since
+    stands = lease is not None and (lease.deploy_id, lease.acquired_at) == (body.deploy_id, since)
+    if stands and lease is not None and lease.confirmed_at is not None:
         return taken
-    started = await reader.runs_running_or_queued()
-    if not started:
-        return taken
-    given_back = DeployHoldChange(
-        operation=DeployHoldOperation.RELEASE,
+    confirm = DeployHoldChange(
+        operation=DeployHoldOperation.CONFIRM,
         deploy_id=body.deploy_id,
         actor=actor,
         actor_role=role,
-        reason="a run started as the box was taken",
-        idempotency_key=f"{body.idempotency_key}:given-back",
+        reason="the runs read again, with the box taken",
+        idempotency_key=f"{body.idempotency_key}:confirm",
+        held_since=since,
     )
-    returned = await _change_deploy_hold(request, given_back, identity, ())
-    raise _hold_refused(
-        change.operation,
-        returned.entry.seq,
-        DeployHoldRefusal.RUN_IN_FLIGHT,
-        tuple(f"run {r}" for r in started),
+    confirmed = await _change_deploy_hold(
+        request, confirm, identity, await reader.runs_running_or_queued()
     )
+    return taken.model_copy(update={"lease": confirmed.lease})
 
 
 @router.post("/deploy-hold/release")
@@ -231,21 +230,6 @@ async def release_deploy_hold(
     return await _change_deploy_hold(request, change, identity, ())
 
 
-def _hold_refused(
-    operation: DeployHoldOperation,
-    seq: int,
-    refusal: DeployHoldRefusal | None,
-    reasons: tuple[str, ...],
-) -> HTTPException:
-    return http_error(
-        409,
-        "DEPLOY_HOLD_REFUSED",
-        f"the deploy's hold on the box can't {operation.value}: {refusal}"
-        + (f" ({'; '.join(reasons)})" if reasons else ""),
-        {"seq": seq, "refusal": str(refusal), "reasons": list(reasons)},
-    )
-
-
 async def _change_deploy_hold(
     request: Request,
     change: DeployHoldChange,
@@ -257,8 +241,13 @@ async def _change_deploy_hold(
         result = await registry.change_deploy_hold(change, runs_in_flight=runs)
     except DeployHoldRefused as refused:
         _audit(request, identity, refused.entry)
-        raise _hold_refused(
-            change.operation, refused.entry.seq, refused.entry.refusal, refused.entry.reasons
+        entry = refused.entry
+        raise http_error(
+            409,
+            "DEPLOY_HOLD_REFUSED",
+            f"the deploy's hold on the box can't {change.operation.value}: {entry.refusal}"
+            + (f" ({'; '.join(entry.reasons)})" if entry.reasons else ""),
+            {"seq": entry.seq, "refusal": str(entry.refusal), "reasons": list(entry.reasons)},
         ) from refused
     if not result.replayed:
         _audit(request, identity, result.entry)
