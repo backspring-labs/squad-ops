@@ -29,6 +29,7 @@ from squadops.cli.commands.bootstrap import bootstrap
 from squadops.cli.commands.box import app as box_app
 from squadops.cli.commands.campaigns import app as campaigns_app
 from squadops.cli.commands.cycles import app as cycles_app
+from squadops.cli.commands.deploys import app as deploys_app
 from squadops.cli.commands.doctor import doctor
 from squadops.cli.commands.goals import app as goals_app
 from squadops.cli.commands.instructions import app as instructions_app
@@ -118,6 +119,7 @@ app.add_typer(instructions_app, name="instructions")  # Appendix A §3.5: task i
 app.add_typer(scenarios_app, name="scenarios")  # SIP-0113 §4.1: held-out scenario suites
 app.add_typer(workers_app, name="workers")  # #3047: the worker registry, read
 app.add_typer(box_app, name="box")  # SIP-0109 §24dw (#2287): the operator's lease on the box
+app.add_typer(deploys_app, name="deploys")  # SIP-0119: the deploy service, apart from the API
 
 
 if __name__ == "__main__":

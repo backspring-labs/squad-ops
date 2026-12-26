@@ -3,6 +3,7 @@ checks:
   - id: "3642-runtime"
     what: Prefect and Redis refuse a caller with no credential, and answer the one the runtime loads
     container: squadops-runtime-api
+    asks: [prefect-server, redis]
     code: &asks_both_with_and_without |
       import urllib.error
       import urllib.request

@@ -362,6 +362,29 @@ class TestTheSignInServerAway:
         assert (await adapter.validate_token(token)).subject == "user-1"
         assert get.await_count == 2
 
+    async def test_a_process_that_starts_while_the_realm_is_down_reads_the_keys_kept_on_disk(
+        self, realm, clock, tmp_path
+    ):
+        """SIP-0119 §3.3. Bugs caught: the owner's token refused by a deploy service that restarted
+        with the realm down; an expired or a forged token let in by the kept keys; or the kept keys
+        never replaced once the realm is back."""
+        kept = {"issuer_url": ISSUER, "audience": "squadops-runtime"}
+        kept["jwks_file"] = tmp_path / "keys.json"
+        before = KeycloakAuthAdapter(**kept)
+        self._asked(before, realm.jwks)
+        await before.validate_token(realm.token(_make_claims()))
+
+        restarted, rotated = KeycloakAuthAdapter(**kept), _Realm(kid="rotated-key")
+        down = httpx.ConnectError("refused")
+        self._asked(restarted, down, rotated.jwks)
+        assert (await restarted.validate_token(realm.token(_make_claims()))).subject == "user-1"
+        with pytest.raises(TokenValidationError):
+            await restarted.validate_token(_Realm(kid=realm.kid).token(_make_claims()))
+
+        clock.now += 3600
+        assert (await restarted.validate_token(rotated.token(_make_claims()))).subject == "user-1"
+        assert json.loads(kept["jwks_file"].read_text()) == rotated.jwks
+
     async def test_the_first_requests_of_a_runtime_share_one_read_of_the_keys(self, realm):
         """Bug caught: the second request refused because the first is still reading them."""
         adapter = KeycloakAuthAdapter(issuer_url=ISSUER, audience="squadops-runtime")
