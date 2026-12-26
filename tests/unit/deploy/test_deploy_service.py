@@ -6,14 +6,24 @@ the host: what runs, what the database holds, who holds the box.
 
 from __future__ import annotations
 
+import threading
 from datetime import timedelta
 
 import pytest
 
-from squadops.deploy.models import Action, Caller, Covers, DeployRefused, RecordState, Refusal
+from squadops.deploy.journal import Entry, Line
+from squadops.deploy.models import (
+    MATCHED,
+    Action,
+    Caller,
+    Covers,
+    DeployRefused,
+    RecordState,
+    Refusal,
+)
 from squadops.deploy.readings import CheckRow, FileReading, HeldBy, ScriptEnd
 from squadops.deploy.rules import MigrationKind
-from squadops.ports.deploy import DeployHostError
+from squadops.ports.deploy import DeployHostError, RuntimeUnreachable
 from tests.unit.deploy.world import (
     BUILT,
     DEPLOYER,
@@ -78,7 +88,7 @@ def test_a_deploy_is_verified_by_somebody_else_and_only_then_gives_the_box_back(
 
     assert record.state is RecordState.WAITING
     assert [s.step.value for s in record.steps] == ["models", "backup", "tree", "deploy", "checks"]
-    assert d.world.lease == HeldBy("deploy", record.record_id)
+    assert d.world.lease == HeldBy("deploy", record.record_id, True)
     assert d.current["known_good"]["revision"] == A
     assert d.current["rollback_returns_to"] == A
 
@@ -212,7 +222,7 @@ def test_after_a_failed_deploy_only_the_same_revision_or_a_rollback_is_accepted(
     d.world.checks = (CheckRow("1", False, "it says so"),)
     failed = d.ask(DEPLOY, B)
     assert (failed.state, failed.refusal) == (RecordState.FAILED, Refusal.CHECKS_FAILED)
-    assert d.world.lease == HeldBy("deploy", failed.record_id)
+    assert d.world.lease == HeldBy("deploy", failed.record_id, True)
     assert d.current["recovery_needed"] and not d.current["recovery_overdue"]
 
     other = refused(d.ask, DEPLOY, C)
@@ -225,7 +235,7 @@ def test_after_a_failed_deploy_only_the_same_revision_or_a_rollback_is_accepted(
     # The first try's backup stands: one taken now could hold what the failed try migrated.
     assert again.backup == failed.backup
     assert [s.step.value for s in again.steps] == ["tree", "deploy", "checks"]
-    assert d.world.lease == HeldBy("deploy", again.record_id)
+    assert d.world.lease == HeldBy("deploy", again.record_id, True)
 
 
 @pytest.mark.parametrize(("builds", "refusal"), [(False, "build_failed"), (True, "start_failed")])
@@ -274,7 +284,7 @@ def test_a_rollback_returns_the_known_good_revision_with_nothing_built(d):
     assert d.world.head == A
     assert {d.world.images[n] for n in BUILT} == {f"{n}@aaaa" for n in BUILT}
     assert d.world.log.count("run_deploy") == 1
-    assert d.world.lease == HeldBy("deploy", back.record_id)
+    assert d.world.lease == HeldBy("deploy", back.record_id, True)
     assert d.verify(back.record_id).state is RecordState.VERIFIED
     assert d.current["known_good"]["revision"] == A and d.world.lease is None
 
@@ -344,7 +354,7 @@ def test_a_rollback_works_with_the_runtime_down_and_a_campaign_started(d):
     d.world.start = start
     back = d.ask(ROLLBACK, A)
     assert back.state is RecordState.WAITING
-    assert d.world.lease == HeldBy("deploy", back.record_id)
+    assert d.world.lease == HeldBy("deploy", back.record_id, True)
 
 
 # Nothing may be writing.
@@ -523,7 +533,7 @@ def test_a_service_that_stops_in_a_deploy_says_recovery_is_needed_and_the_box_st
     record = d.service.records()[0]
     assert record.state is RecordState.INTERRUPTED
     assert d.current["recovery_needed"] and d.current["recovery_overdue"]
-    assert d.world.lease == HeldBy("deploy", record.record_id)
+    assert d.world.lease == HeldBy("deploy", record.record_id, True)
     assert d.current["rollback_returns_to"] == A
     assert d.verify(d.ask(ROLLBACK, A).record_id).state is RecordState.VERIFIED
 
@@ -593,7 +603,7 @@ def test_a_hung_step_is_overdue_and_a_rollback_ends_it(d):
     ended, back = d.service.record(hung.record_id), d.service.records()[0]
     assert (ended.state, back.state) == (RecordState.INTERRUPTED, RecordState.WAITING)
     assert back.record_id in ended.said
-    assert d.world.lease == HeldBy("deploy", back.record_id)
+    assert d.world.lease == HeldBy("deploy", back.record_id, True)
 
 
 # The box, when somebody else acts on it.
@@ -711,6 +721,345 @@ def test_a_box_that_cant_be_given_back_stays_held_and_is_asked_again(d):
     d.world.release_hold = release
     d.service.verify(VERIFIER, record.record_id)
     assert d.current["box_held_by"] is None and d.world.lease is None
+
+
+def _drifted(d) -> str:
+    """Somebody changed a service by hand, and the next request found it: the finding's record."""
+    d.world.images["max"] = f"max@{D[:4]}"
+    d.authorize(C)
+    return refused(d.ask, DEPLOY, C).details["record_id"]
+
+
+def _deploy_that_failed(d) -> None:
+    d.authorize(C)
+    d.world.script_code = 1
+    d.ask(DEPLOY, C)
+
+
+def _rollback_that_failed(d) -> None:
+    _deploy_that_failed(d)
+    d.world.checks = (CheckRow("1", False, ""),)
+    d.ask(ROLLBACK, B)
+
+
+def _restore_that_failed(d) -> None:
+    d.world.migrations[C] = {**d.world.migrations[C], "2400_split.sql": MigrationKind.RESTORE}
+    _deploy_that_failed(d)
+    d.authorize(B, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    d.world.db["rows"]["cycles"], d.world.stubborn = 9, ()
+    d.world.before = _failing("empty_withheld_plays")
+    d.ask(ROLLBACK, B)
+
+
+def _failing(call: str):
+    def fail(name: str) -> None:
+        if name == call:
+            raise DeployHostError(f"{call} failed")
+
+    return fail
+
+
+@pytest.mark.parametrize("replayed", ["the revision before it", "what was found at first"])
+@pytest.mark.parametrize(
+    "newer",
+    [
+        lambda d: (d.authorize(C), d.ask(DEPLOY, C)),
+        _deploy_that_failed,
+        lambda d: (_deploy_that_failed(d), d.ask(ROLLBACK, B)),
+        _rollback_that_failed,
+        _restore_that_failed,
+    ],
+    ids=["a deploy", "a failed deploy", "a rollback", "a failed rollback", "a failed restore"],
+)
+def test_a_verification_sent_again_changes_nothing_of_what_came_after_it(d, newer, replayed):
+    """Bugs caught: the replay of an old verification releasing the box that a newer deploy holds,
+    so the squad launches on what nobody verified; the newer one no longer waiting for anybody; and
+    the backup or the images of its rollback let go (the outside review of #3841)."""
+    found = d.service.history.known_good.record_id
+    record = d.deployed(B)
+    newer(d)
+    d.world.before = lambda _: None
+
+    def stands():
+        h = d.service.history
+        return (
+            (d.world.lease, h.holder, h.hold_confirmed, h.unsettled, h.fence_up, h.restore),
+            (h.known_good, set(d.world.backups), set(d.world.tags), d.world.login),
+            {k: v for k, v in d.current.items() if k != "overdue_at"},
+        )
+
+    before = stands()
+    assert before[0][3] is not None
+
+    d.verify(record.record_id if replayed == "the revision before it" else found)
+
+    assert stands() == before
+
+
+def test_a_verification_sent_again_leaves_the_backup_that_a_deploy_is_taking(d):
+    """Bug caught: the copies nobody needs any more let go while a deploy writes its own, whose name
+    the journal doesn't hold yet. The deploy then goes on with no backup behind it."""
+    record = d.deployed(B)
+    d.authorize(C)
+    taking, go_on, take = threading.Event(), threading.Event(), d.world.take_backup
+
+    def slowly(record_id, *, nothing_writing):
+        backup = take(record_id, nothing_writing=nothing_writing)
+        taking.set()
+        assert go_on.wait(10)
+        return backup
+
+    d.world.take_backup = slowly
+    steps: list[threading.Thread] = []
+
+    def in_a_thread(work):
+        steps.append(threading.Thread(target=work))
+        steps[0].start()
+        return steps[0]
+
+    d.service._spawn = in_a_thread
+    deploy = d.ask(DEPLOY, C)
+    assert taking.wait(10)
+    d.verify(record.record_id)
+    go_on.set()
+    steps[0].join(10)
+
+    deployed = d.service.record(deploy.record_id)
+    assert deployed.state is RecordState.WAITING
+    assert deployed.backup.name in d.world.backups
+
+
+def test_a_record_that_something_came_after_isnt_verified(d):
+    """Bugs caught: what a person left in service verified while a rollback from it is under way,
+    which releases the rollback's hold and settles it; and a deploy that was rolled back read again,
+    whose images can be the ones a later try of the same revision built."""
+    d.deployed(B)
+    found = _drifted(d)
+    waiting: list = []
+    d.service._spawn = waiting.append
+    back = d.ask(ROLLBACK, B)
+    during = refused(d.verify, found)
+    assert (during.refusal, during.details["act_on"]) == (Refusal.NOT_WAITING, back.record_id)
+    waiting.pop()()
+    after = refused(d.verify, found)
+    assert (after.refusal, after.details["act_on"]) == (Refusal.NOT_WAITING, back.record_id)
+    assert d.world.lease == HeldBy("deploy", back.record_id, True)
+    d.verify(back.record_id)
+
+    d.service._spawn = lambda work: work()
+    left = d.ask(DEPLOY, C)
+    d.verify(d.ask(ROLLBACK, B).record_id)
+    d.authorize(C)
+    d.ask(DEPLOY, C)
+    assert refused(d.verify, left.record_id).refusal is Refusal.NOT_WAITING
+
+
+# The hold, when the runtime goes away before it has read the runs again (SIP-0109 §24fu).
+
+
+def test_a_hold_nobody_confirmed_is_no_deploys(d):
+    """Bugs caught: a second try that writes the hold itself after the runtime went away, over a box
+    that the owner had given back to the squad; and one found at the service's start taken for the
+    deploy's own. Either deploys beside a run that nobody looked for."""
+    d.authorize(C)
+    d.world.script_code = 1
+    first = d.ask(DEPLOY, C)
+    d.world.script_code, d.world.lease = 0, None
+
+    d.world.cut_short = True
+    log = len(d.world.log)
+    assert refused(d.ask, DEPLOY, C).refusal is Refusal.RUNTIME_UNREACHABLE
+    assert "write_hold" not in d.world.log[log:] and "move_tree" not in d.world.log[log:]
+    assert d.world.lease is None
+
+    d.world.release_hold, release = _unreachable, d.world.release_hold
+    refused(d.ask, DEPLOY, C)
+    assert d.world.lease is not None and not d.world.lease.confirmed
+    d.world.release_hold, d.world.cut_short = release, False
+    again = d.ask(DEPLOY, C)
+    assert (again.state, again.retry_of) == (RecordState.WAITING, first.record_id)
+
+
+def test_a_service_stopped_on_a_hold_nobody_confirmed_gives_it_back_at_its_start(d):
+    d.authorize(C)
+    d.world.cut_short = True
+    take = d.world.take_hold
+
+    def dies(*args, **more):
+        with pytest.raises(DeployHostError):
+            take(*args, **more)
+        d.journal.dead = True
+        raise ServiceStopped
+
+    d.world.take_hold = dies
+    with pytest.raises(ServiceStopped):
+        d.ask(DEPLOY, C)
+    assert d.world.lease is not None
+    d.world.take_hold, d.world.cut_short = take, False
+    d.start()
+    assert d.world.lease is None and d.service.history.unsettled is None
+
+
+def test_a_hold_that_a_refused_second_try_took_over_goes_back_to_the_deploy_that_failed(d):
+    """Bug caught: the second try took the hold over, its answer was lost, and the database couldn't
+    be read either. Its hold was then given back as nobody's, and the squad could launch on the
+    failed deploy's revision."""
+    d.authorize(C)
+    d.world.script_code = 1
+    first = d.ask(DEPLOY, C)
+    take = d.world.take_hold
+
+    def lost(*args, **more):
+        take(*args, **more)
+        d.world.held_by = _unreachable
+        raise RuntimeUnreachable("the answer was lost")
+
+    d.world.take_hold = lost
+    assert refused(d.ask, DEPLOY, C).refusal is Refusal.HOST_UNREADABLE
+    assert d.world.lease.deploy_id != first.record_id
+    d.world.take_hold = take
+    del d.world.held_by
+    refused(d.ask, DEPLOY, D)
+    assert d.world.lease == HeldBy("deploy", first.record_id, True)
+    assert d.current["box_held_by"] == first.record_id
+
+
+def _unreachable(*_args, **_more):
+    raise RuntimeUnreachable("the runtime doesn't answer")
+
+
+# What a restore owes (§3.7). ``World.allow_login`` keeps account of each time it let writers into a
+# restored database that still held the withheld plays or had lost a row.
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["asked again", "after a restart"])
+def test_a_restored_database_that_lost_a_row_stays_closed_until_it_is_restored_again(
+    migrated, monkeypatch, restarted
+):
+    """Bug caught: the second rollback found the migration gone, took the restore for done and let
+    writers into a database that had failed its check (the outside review of #3841, case A)."""
+    d = migrated
+    backup = d.service.records()[0].backup.name
+    d.authorize(A, Covers.RESTORE, backup=backup)
+    restore = d.world.restore
+
+    def loses_a_row(held, *, kept_as):
+        restore(held, kept_as=kept_as)
+        d.world.db["rows"]["cycles"] -= 1
+
+    monkeypatch.setattr(d.world, "restore", loses_a_row)
+    for _ in range(3):
+        back = d.ask(ROLLBACK, A)
+        assert (back.state, back.refusal) == (RecordState.FAILED, Refusal.BACKUP_UNVERIFIED)
+        assert not d.world.login and not d.world.running["runtime-api"]
+        assert d.current["restore_unfinished"]["owes"] == [
+            "rows_read_as_the_backup", "writers_may_return",
+        ]  # fmt: skip
+        if restarted:
+            d.start()
+    assert d.world.log.count("restore") == 1
+
+    # The way out is the owner's word for the same backup once more.
+    monkeypatch.setattr(d.world, "restore", restore)
+    d.authorize(A, Covers.RESTORE, backup=backup)
+    assert d.verify(d.ask(ROLLBACK, A).record_id).state is RecordState.VERIFIED
+    assert d.world.log.count("restore") == 2 and not d.world.broken
+    assert d.current["restore_unfinished"] is None
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["asked again", "after a restart"])
+def test_withheld_plays_that_couldnt_be_emptied_keep_the_database_closed(migrated, restarted):
+    """Bug caught: the same, for the plays that a backup brings back (case B)."""
+    d = migrated
+    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    for _ in range(2):
+        d.world.before = _failing("empty_withheld_plays")
+        back = d.ask(ROLLBACK, A)
+        assert (back.state, back.refusal) == (RecordState.FAILED, Refusal.HOST_UNREADABLE)
+        assert not d.world.login
+        if restarted:
+            d.start()
+    d.world.before = lambda _: None
+    assert d.verify(d.ask(ROLLBACK, A).record_id).state is RecordState.VERIFIED
+    assert (d.world.log.count("restore"), d.world.db["withheld"]) == (1, 0)
+    assert not d.world.broken
+
+
+def test_a_restore_whose_answer_was_lost_isnt_made_twice(migrated):
+    """Bug caught: the exchange of the databases was made and its line never written, so the next
+    rollback asks the owner for another restore, or owes nothing at all."""
+    d = migrated
+    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    restore = d.world.restore
+
+    def lost(held, *, kept_as):
+        restore(held, kept_as=kept_as)
+        raise DeployHostError("the server's answer was lost")
+
+    d.world.restore = lost
+    assert d.ask(ROLLBACK, A).refusal is Refusal.HOST_UNREADABLE
+    d.world.restore = restore
+    back = d.ask(ROLLBACK, A)
+    assert back.state is RecordState.WAITING
+    assert (d.world.log.count("restore"), d.world.db["withheld"]) == (1, 0)
+    assert not [a for a in d.service.authorizations() if a.covers is Covers.RESTORE]
+    assert not d.world.broken
+
+
+@pytest.mark.parametrize("restarted", [False, True], ids=["the same service", "after a restart"])
+def test_a_restored_database_opened_by_hand_has_its_withheld_plays_emptied_all_the_same(
+    migrated, restarted
+):
+    """Bug caught: whoever recovers by hand never learns of the plays that the backup brought back,
+    and the next deploy or verification goes on over them."""
+    d = migrated
+    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    d.world.before = _failing("empty_withheld_plays")
+    d.ask(ROLLBACK, A)
+    d.world.login, d.world.lease = True, None
+    d.world.running = dict.fromkeys(d.world.running, True)
+    d.authorize(B)
+    if restarted:
+        d.start()
+    else:
+        assert refused(d.ask, DEPLOY, B).refusal is Refusal.HOST_UNREADABLE
+        d.world.before = lambda _: None
+        refused(d.ask, DEPLOY, B)
+    assert d.world.db["withheld"] == 0 and d.current["restore_unfinished"] is None
+    assert d.world.login
+
+
+def test_nothing_lets_writers_into_a_database_whose_restore_is_unfinished(migrated):
+    """The guard at the login itself, whatever step asks for it. Bug caught: another way to the login
+    than a rollback's own, added later, which never learns that a restore owes something."""
+    d = migrated
+    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    d.world.before = _failing("empty_withheld_plays")
+    back = d.ask(ROLLBACK, A)
+    d.world.before = lambda _: None
+
+    unfinished = refused(d.service._let_writers_in, back.record_id)
+
+    assert (unfinished.refusal, unfinished.details["record_id"]) == (
+        Refusal.RESTORE_UNFINISHED, back.record_id,
+    )  # fmt: skip
+    assert not d.world.login and d.world.password == 1
+
+
+def test_the_journal_reads_an_older_records_verification_as_its_own_alone(d):
+    """The service refuses to make one. Bug caught: a line like it in a journal written before that
+    rule, or by a person, read as if the newer deploy had been verified."""
+    b = d.deployed(B)
+    d.authorize(C)
+    waiting = d.ask(DEPLOY, C)
+    history = d.service.history
+
+    history.apply(
+        Entry(history.seq + 1, d.clock(), Line.VERIFICATION, b.record_id,
+              {"result": MATCHED, "by": VERIFIER.as_dict(), "readings": [], "migrations": []})
+    )  # fmt: skip
+
+    assert (history.unsettled, history.holder) == (waiting.record_id, waiting.record_id)
 
 
 # What is kept.

@@ -14,6 +14,7 @@ import pytest
 
 from squadops.deploy.models import Action, Covers, DeployRefused, RecordState
 from squadops.deploy.rules import MigrationKind
+from squadops.ports.deploy import DeployHostError
 from tests.unit.deploy.world import B, C, Deployment, ServiceStopped
 
 
@@ -121,6 +122,93 @@ def test_wherever_it_stops_the_deploy_is_safe_and_a_rollback_or_a_repeat_ends_it
             assert d.world.db["rows"]["cycles"] == 5, at
         events += 1
     assert events > 20
+
+
+@pytest.mark.parametrize("second", ["it is stopped", "a call fails"])
+@pytest.mark.parametrize("first", ["it is stopped", "a call fails"])
+def test_a_restore_cut_short_twice_still_does_everything_it_owes(first, second):
+    """The first rollback ends early at one event and the second at another, for every pair of them.
+    A stopped service starts again. A failed call leaves it running.
+
+    Bugs caught: an obligation of the restore that only the rollback which began it knew of, so the
+    next one lets writers in without it; one that a restart forgets; and a database restored twice
+    on one word of the owner's (the outside review of #3841)."""
+    pairs = 0
+    i = 0
+    while True:
+        j, reached = 0, False
+        while True:
+            d = _ready_to_restore()
+            if not _cut_short(d, i, first):
+                break
+            reached = True
+            again = d.service.history.unsettled is not None and _cut_short(d, j, second)
+            _ends_well(d, f"{first} at {i}, then {second} at {j}")
+            pairs += again
+            if not again:
+                break
+            j += 1
+        if not reached:
+            break
+        i += 1
+    assert pairs > 400
+
+
+def _ready_to_restore() -> Deployment:
+    d = Deployment()
+    d.adopted()
+    d.deployed(B)
+    _before_a_restore(d)
+    return d
+
+
+def _cut_short(d: Deployment, events: int, how: str) -> bool:
+    """Ask for the rollback, cut short at its event number ``events``. Whether it got that far."""
+    left, stops, cut = events, how == "it is stopped", False
+
+    def tick(name: str = "") -> None:
+        nonlocal left, cut
+        if cut:
+            return
+        if left == 0:
+            cut = True
+            if stops:
+                d.journal.dead = True
+                raise ServiceStopped
+            raise DeployHostError(f"{name} failed")
+        left -= 1
+
+    _authorize_if_it_restores(d, B)
+    d.world.before = tick
+    if stops:
+        d.journal.before = tick
+    try:
+        d.ask(Action.ROLLBACK, B)
+    except (ServiceStopped, DeployRefused):
+        pass
+    if stops:
+        d.start()
+    d.world.before, d.journal.before = lambda _: None, lambda: None
+    return cut
+
+
+def _ends_well(d: Deployment, at: str) -> None:
+    assert not d.world.broken, (at, d.world.broken)
+    history = d.service.history
+    if history.restore is not None:
+        assert not d.world.login, at
+    if history.unsettled is not None:
+        _authorize_if_it_restores(d, B)
+        back = d.ask(Action.ROLLBACK, B)
+        assert back.state is RecordState.WAITING, (at, back.said)
+        d.verify(back.record_id)
+    elif d.service.records()[0].state is RecordState.WAITING:
+        d.verify(d.service.records()[0].record_id)
+    assert d.service.history.known_good.revision == B, at
+    assert d.service.history.restore is None and not d.world.broken, (at, d.world.broken)
+    assert (d.world.db["withheld"], d.world.db["rows"]["cycles"]) == (0, 5), at
+    # Only what was in service before the restore was ever set aside, and once.
+    assert [kept["rows"]["cycles"] for kept in d.world.kept.values()] == [9], at
 
 
 def _may_restore(d: Deployment) -> bool:

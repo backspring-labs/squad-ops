@@ -102,6 +102,7 @@ def current(ctx: typer.Context):
         print_json(data)
         return
     service, good, running = data["in_service"], data["known_good"], data["running"]
+    unfinished = data["restore_unfinished"]
     print_detail(
         {
             "in service": ", ".join(service["revisions"]) or service["unreadable"] or "nothing",
@@ -116,6 +117,11 @@ def current(ctx: typer.Context):
             if data["database_closed_to_writers"]
             else "open to writers",
         }
+        | (
+            {"a restore still owes": ", ".join(unfinished["owes"]).replace("_", " ")}
+            if unfinished
+            else {}
+        )
     )
     if data["recovery_needed"]:
         since = f", overdue since {data['overdue_at']}" if data["recovery_overdue"] else ""

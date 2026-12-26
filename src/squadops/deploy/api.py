@@ -233,6 +233,12 @@ class RunningOut(BaseModel):
     step: str | None
 
 
+class UnfinishedOut(BaseModel):
+    record_id: str
+    backup: str
+    owes: list[str]
+
+
 class CurrentOut(BaseModel):
     in_service: InServiceOut
     known_good: VerifiedOut | None
@@ -241,6 +247,8 @@ class CurrentOut(BaseModel):
     running: RunningOut | None
     box_held_by: str | None
     database_closed_to_writers: bool
+    #: A restore that isn't settled, and what it still owes before a writer may come in.
+    restore_unfinished: UnfinishedOut | None
     recovery_needed: bool
     recovery_overdue: bool
     overdue_at: datetime | None

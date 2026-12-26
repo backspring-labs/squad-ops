@@ -23,6 +23,8 @@ from squadops.deploy.models import (
     RecordKind,
     RecordState,
     Refusal,
+    Restore,
+    RestoreDuty,
     Step,
     StepRun,
     Verification,
@@ -44,8 +46,10 @@ class Line(StrEnum):
     FENCE_RAISED = "fence_raised"
     PASSWORD_CHANGED = "password_changed"
     FENCE_LOWERED = "fence_lowered"
+    RESTORE_BEGUN = "restore_begun"
+    #: One duty of the restore that is under way is done, or was dropped, and how.
+    RESTORE_DID = "restore_did"
     AUTHORIZED = "authorized"
-    AUTHORIZATION_USED = "authorization_used"
     VERIFICATION = "verification"
     #: Something the service did or read that no field above holds.
     NOTE = "note"
@@ -103,6 +107,8 @@ class History:
     #: while it held the box. The owner's release of the box doesn't settle it.
     unsettled: str | None = None
     fence_up: bool = False
+    #: The restore that still owes something. No writer is let in while it does.
+    restore: Restore | None = None
     #: When a rollback last left each revision (§3.4): putting it back needs a later authorization.
     left_at: dict[str, datetime] = field(default_factory=dict)
 
@@ -248,11 +254,27 @@ class History:
             facts=d.get("facts", {}),
         )
 
-    def _authorization_used(self, entry: Entry) -> None:
-        authorization_id = entry.data["authorization_id"]
-        self.authorizations[authorization_id] = replace(
-            self.authorizations[authorization_id], used_by=entry.record_id
+    def _restore_begun(self, entry: Entry) -> None:
+        d = entry.data
+        assert entry.record_id is not None
+        self.restore = Restore(
+            record_id=entry.record_id,
+            backup=Backup.from_dict(d["backup"]),
+            kept_as=d["database_kept_as"],
+            begun_at=entry.at,
+            authorization_id=d["authorization_id"],
         )
+
+    def _restore_did(self, entry: Entry) -> None:
+        if self.restore is None:
+            raise JournalBroken(f"line {self.seq} is about a restore no line began")
+        duty, restore = RestoreDuty(entry.data["duty"]), self.restore
+        if duty is RestoreDuty.DATABASE:
+            # The owner's word was for this one restore, and it is made.
+            given = self.authorizations[restore.authorization_id]
+            self.authorizations[given.authorization_id] = replace(given, used_by=restore.record_id)
+        owes = tuple(d for d in restore.owes if d is not duty)
+        self.restore = replace(restore, owes=owes) if owes else None
 
     def _verification(self, entry: Entry) -> None:
         d = entry.data
@@ -270,7 +292,10 @@ class History:
         )
         if matched:
             self._now_known_good(record, tuple(d["migrations"]))
-            self.unsettled = None
+            # A finding says what is in service now, whoever put it there. Any other record settles
+            # itself alone.
+            if self.unsettled == record.record_id or record.kind is RecordKind.FOUND:
+                self.unsettled = None
 
     def _note(self, _entry: Entry) -> None:
         """Read by people. Nothing is decided from it."""
@@ -325,6 +350,7 @@ class History:
         """The copies a rollback could still restore, and the newest, which a rehearsal does."""
         unsettled = self.unsettled_record()
         needed = [unsettled.backup if unsettled else None, self.newest_backup()]
+        needed.append(self.restore.backup if self.restore else None)
         if self.known_good and self.before_known_good:
             needed.append(self.known_good.backup)
         return {b.name for b in needed if b}

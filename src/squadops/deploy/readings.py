@@ -74,6 +74,9 @@ class HeldBy:
 
     holder: str
     deploy_id: str | None
+    #: Whether the runs were read again once a deploy had taken it, and none was left (SIP-0109
+    #: §24fu). A hold that isn't confirmed keeps launches out, and is nobody's to deploy under.
+    confirmed: bool
 
 
 @dataclass(frozen=True)

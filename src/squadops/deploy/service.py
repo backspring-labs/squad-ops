@@ -36,6 +36,8 @@ from squadops.deploy.models import (
     RecordKind,
     RecordState,
     Refusal,
+    Restore,
+    RestoreDuty,
     Step,
     VerifiedRevision,
 )
@@ -171,6 +173,13 @@ class DeployService:
             else None,
             "box_held_by": history.holder,
             "database_closed_to_writers": history.fence_up,
+            "restore_unfinished": {
+                "record_id": history.restore.record_id,
+                "backup": history.restore.backup.name,
+                "owes": [duty.value for duty in history.restore.owes],
+            }
+            if history.restore
+            else None,
             "recovery_needed": overdue
             or (waiting_on is not None and waiting_on.state is not RecordState.WAITING),
             "recovery_overdue": overdue,
@@ -291,7 +300,6 @@ class DeployService:
                         {"record_id": earlier.record_id},
                     )
                 return earlier, True
-            self._square_with_the_box()
             begin = {
                 Action.DEPLOY: self._deploy,
                 Action.ROLLBACK: self._rollback,
@@ -299,6 +307,8 @@ class DeployService:
             }[action]
             opening = _Opening(caller, RecordKind(action.value), revision, key)
             try:
+                self._square_with_the_box()
+                self._empty_what_a_recovery_by_hand_left()
                 already = begin(opening)
             except DeployRefused as refused:
                 refused.record_id = self._refuse(opening, refused)
@@ -568,6 +578,7 @@ class DeployService:
                 {"services": sorted(changed)},
             )
         self._clean_tree()
+        restore = self._restore_in_service() if running is None else None
         applied = self._host.applied_migrations()
         over = rules.migrations_over(
             applied, self._host.migration_kinds(o.revision), target.to.migrations
@@ -579,8 +590,12 @@ class DeployService:
             "leaves": target.leaves,
             "migrations_before": list(applied),
         }
-        if restore_for:
-            authorization = self._may_restore(o.revision, target.backup, restore_for)
+        authorization = (
+            self._may_restore(o.revision, target.backup, restore_for)
+            if restore_for
+            else self._asked_to_restore_again(o.revision, restore)
+        )
+        if authorization is not None:
             assert target.backup is not None
             facts |= {
                 "authorization_id": authorization.authorization_id,
@@ -624,6 +639,23 @@ class DeployService:
             )
         return found
 
+    def _asked_to_restore_again(
+        self, revision: str, restore: Restore | None
+    ) -> Authorization | None:
+        """The owner's word for another restore of the same backup, given since the one in service
+        was begun: the way out when the restored database doesn't read as its backup does. Without
+        it a rollback goes on from the database that is there."""
+        if restore is None or not self._host.has_backup(restore.backup):
+            return None
+        found = rules.covering(
+            self.history,
+            revision=revision,
+            covers={Covers.RESTORE},
+            now=self._clock(),
+            backup=restore.backup.name,
+        )
+        return found if found is not None and found.given_at > restore.begun_at else None
+
     def _end(self, running: DeployRecord, by: str) -> None:
         """End a step that is past its bound, and read that what it ran is gone (§3.5)."""
         self._ended.add(running.record_id)
@@ -658,8 +690,10 @@ class DeployService:
             self._host.move_tree(record.revision)
         with self._step(record_id, Step.DATABASE, touches_service=True) as facts:
             self._still_nobody_writes()
-            if record.facts.get("restores_for"):
+            self._restore_in_service()
+            if self._still_to_restore(record):
                 facts.update(self._restore(record_id, record))
+            facts.update(self._settle_the_restore(record_id))
             overdue_at = self._clock() + STEP_BOUNDS[Step.RELEASE] + STEP_BOUNDS[Step.START]
             self._host.write_hold(record_id, overdue_at=overdue_at, reason=self._reason(record))
             self._say(Line.HOLD_TAKEN, record_id, how="written in the database", confirmed=True)
@@ -669,30 +703,85 @@ class DeployService:
             if held is None or held.deploy_id != record_id:
                 raise DeployHostError("the box isn't held by this record in the database")
             self._host.place_images(record.images)
-            self._host.change_password()
-            self._say(Line.PASSWORD_CHANGED, record_id)
-            self._host.allow_login()
+            self._allow_writers(record_id)
         self._start_everything(record_id, record.images)
         self._own_checks(record_id)
         self._stand(record_id, RecordState.WAITING)
+
+    # A restore, and what it owes (§3.7).
+
+    def _still_to_restore(self, record: DeployRecord) -> bool:
+        """Each restore is the owner's word, once. One whose word was used is in service, by an
+        earlier try's hand when this rollback ended a step that was still restoring."""
+        if record.authorization_id is None:
+            return False
+        return self.history.authorizations[record.authorization_id].used_by is None
 
     def _restore(self, record_id: str, record: DeployRecord) -> dict[str, Any]:
         backup = record.backup
         assert backup is not None and record.authorization_id is not None
         loss = self._loss(backup)
         kept_as = f"squadops_before_restore_{self._clock():%Y%m%dt%H%M%S}z"
-        self._say(Line.NOTE, record_id, restoring=backup.name, database_kept_as=kept_as)
+        self._say(
+            Line.RESTORE_BEGUN,
+            record_id,
+            backup=backup.as_dict(),
+            database_kept_as=kept_as,
+            authorization_id=record.authorization_id,
+        )
         self._host.restore(backup, kept_as=kept_as)
-        self._say(Line.AUTHORIZATION_USED, record_id, authorization_id=record.authorization_id)
-        emptied = self._host.empty_withheld_plays()
-        after = rules.lost_rows(backup.rows, self._host.row_counts())
+        self._did(record_id, RestoreDuty.DATABASE, "restored")
+        return {**loss, "database_kept_as": kept_as}
+
+    def _did(self, record_id: str, duty: RestoreDuty, how: str, **more: Any) -> None:
+        self._say(Line.RESTORE_DID, record_id, duty=duty.value, how=how, **more)
+
+    def _restore_in_service(self) -> Restore | None:
+        """The restore whose database is in service and that still owes something. One that was cut
+        short between the exchange of the databases and its line is read from the server. One that
+        never got as far left the database that was there, and that one owes nothing."""
+        restore = self.history.restore
+        if restore is not None and RestoreDuty.DATABASE in restore.owes:
+            if not self._host.has_database(restore.kept_as):
+                return None
+            self._did(restore.record_id, RestoreDuty.DATABASE, "read from the server")
+        return self.history.restore
+
+    def _settle_the_restore(self, record_id: str) -> dict[str, Any]:
+        """Do what the restore in service still owes, whichever rollback began it. Each duty is
+        safe to repeat, and none restores anything."""
+        restore = self._restore_in_service()
+        if restore is None:
+            return {}
+        facts: dict[str, Any] = {
+            "restored_by": restore.record_id,
+            "owed": [d.value for d in restore.owes],
+        }
+        if RestoreDuty.WITHHELD_PLAYS in restore.owes:
+            facts["withheld_plays_emptied"] = self._empty_withheld_plays(record_id)
+        after = rules.lost_rows(restore.backup.rows, self._host.row_counts())
         if after:
             raise DeployRefused(
                 Refusal.BACKUP_UNVERIFIED,
                 "the restored database doesn't read as the backup does",
-                {"tables": after},
+                {"tables": after, "backup": restore.backup.name},
             )
-        return {**loss, "database_kept_as": kept_as, "withheld_plays_emptied": emptied}
+        self._did(record_id, RestoreDuty.ROWS, "read")
+        self._still_nobody_writes()
+        self._did(record_id, RestoreDuty.WRITERS, "nothing writes, and nothing else is owed")
+        return facts
+
+    def _empty_withheld_plays(self, record_id: str) -> int:
+        emptied = self._host.empty_withheld_plays()
+        self._did(record_id, RestoreDuty.WITHHELD_PLAYS, "emptied", emptied=emptied)
+        return emptied
+
+    def _empty_what_a_recovery_by_hand_left(self) -> None:
+        """Somebody opened a restored database themselves. Its held-out plays go all the same, and
+        nothing is deployed or verified on it before they have."""
+        restore = self.history.restore
+        if restore is not None and restore.owes == (RestoreDuty.WITHHELD_PLAYS,):
+            self._empty_withheld_plays(restore.record_id)
 
     def _start_everything(self, record_id: str, images: Mapping[str, str]) -> None:
         """The runtime alone and already held, then Prefect, then the rest (§3.5)."""
@@ -729,7 +818,7 @@ class DeployService:
             )
         self._say(Line.FENCE_LOWERED, record_id)
 
-    # Keeping writers out (§3.5).
+    # Keeping writers out, and letting them in (§3.5).
 
     def _keep_writers_out(self, record_id: str) -> dict[str, Any]:
         """The fence, then the stopped services, then no session: in that order, since a session
@@ -766,11 +855,23 @@ class DeployService:
                 {"sessions": list(sessions)},
             )
 
-    def _let_writers_in(self, record_id: str) -> None:
-        """The fence of a deploy's own backup comes down the same way: onto a new password."""
+    def _allow_writers(self, record_id: str) -> None:
+        """The one place the login comes back, onto a new password, and never on a restored
+        database that something is still owed on."""
+        restore = self._restore_in_service()
+        if restore is not None:
+            raise DeployRefused(
+                Refusal.RESTORE_UNFINISHED,
+                "the restored database isn't finished, so no writer is let in",
+                {"record_id": restore.record_id, "owes": [duty.value for duty in restore.owes]},
+            )
         self._host.change_password()
         self._say(Line.PASSWORD_CHANGED, record_id)
         self._host.allow_login()
+
+    def _let_writers_in(self, record_id: str) -> None:
+        """The fence of a deploy's own backup comes down the same way: onto a new password."""
+        self._allow_writers(record_id)
         self._say(Line.FENCE_LOWERED, record_id)
 
     # A rehearsal (§3.8).
@@ -850,7 +951,7 @@ class DeployService:
             if rollback:
                 # Written in the database once nothing is shown to be writing, before the start.
                 how = "written in the database before the runtime starts"
-            elif second_try:
+            elif second_try and self._the_box_is_ours(o.record_id):
                 self._host.write_hold(
                     o.record_id, overdue_at=overdue_at, reason=self._reason(record)
                 )
@@ -868,6 +969,12 @@ class DeployService:
             )
         self._say(Line.HOLD_TAKEN, o.record_id, how="by the runtime", confirmed=True)
 
+    def _the_box_is_ours(self, record_id: str) -> bool:
+        """Whether the lease is an earlier try's, or this record's own, and is confirmed. One that
+        isn't was taken from the squad, and nobody read the runs again."""
+        lease, ours = self._host.held_by(), {record_id, self.history.holder}
+        return lease is not None and lease.confirmed and lease.deploy_id in ours
+
     def _square_with_the_box(self) -> None:
         """Read the box's lease against what the journal says of it. The owner may have released a
         deploy's hold, and an answer that was lost may have left one nobody knows of."""
@@ -877,7 +984,14 @@ class DeployService:
         except DeployHostError:
             return
         held_for = lease.deploy_id if lease and lease.holder == LeaseHolder.DEPLOY else None
+        stray = history.records.get(held_for or "") if held_for != history.holder else None
+        came_to_nothing = stray is not None and (
+            (lease is not None and not lease.confirmed)
+            or stray.state in (RecordState.REFUSED, RecordState.REHEARSED, RecordState.RUNNING)
+        )
         if history.holder and history.hold_confirmed and held_for != history.holder:
+            if came_to_nothing and held_for and self._take_the_box_back(held_for):
+                return
             self._say(
                 Line.HOLD_RELEASED,
                 history.holder,
@@ -885,10 +999,28 @@ class DeployService:
                 why="the box isn't held for this record any more",
                 by="somebody else",
             )
-        elif held_for and held_for != history.holder and held_for in history.records:
-            stray = history.records[held_for]
-            if stray.state in (RecordState.REFUSED, RecordState.REHEARSED, RecordState.RUNNING):
-                self._give_the_box_back(held_for, "its request was refused, or it has ended")
+            if history.fence_up and history.running() is None:
+                self._shut_again_unless_opened_by_hand()
+        elif came_to_nothing and held_for:
+            self._give_the_box_back(held_for, "its request was refused, or it has ended")
+
+    def _take_the_box_back(self, stray: str) -> bool:
+        """A request that came to nothing had taken the hold over from the record that holds the box,
+        and its answer was lost. The hold goes back to that record. Released, it would let the squad
+        launch on what nobody verified."""
+        holder = self.history.holding()
+        assert holder is not None
+        try:
+            answer = self._host.take_hold(
+                holder.record_id,
+                overdue_at=self._clock() + STANDING_BOUND,
+                reason=self._reason(holder),
+                supersedes=stray,
+            )
+        except DeployHostError as failure:
+            self._say(Line.NOTE, holder.record_id, box_held_for=stray, not_taken_back=str(failure))
+            return True
+        return answer.taken
 
     def _give_the_box_back(self, record_id: str, why: str) -> bool:
         """Release the hold. When the runtime doesn't answer the box stays held, which is the safe
@@ -1052,8 +1184,10 @@ class DeployService:
                     f"the record is {record.state.value}",
                     {"record_id": record_id, "state": record.state.value},
                 )
+            self._nothing_newer_than(record)
             self._say(Line.NOTE, record_id, reading_the_baseline_for=caller.as_dict())
             try:
+                self._empty_what_a_recovery_by_hand_left()
                 readings, applied = self._read_baseline(record)
                 matched = all(row["ok"] for row in readings)
                 if matched:
@@ -1070,6 +1204,20 @@ class DeployService:
             )
             self._finish(record_id)
             return self._record(record_id), False
+
+    def _nothing_newer_than(self, record: DeployRecord) -> None:
+        """A record is verified while it is what stands. A deploy or a rollback that came after it is
+        settled by its own verification, and never by an older record's."""
+        history = self.history
+        stands = record.kind is RecordKind.FOUND or history.unsettled == record.record_id
+        if stands and not history.running() and history.holder in (None, record.record_id):
+            return
+        act_on = history.running() or rules.to_act_on(history)
+        raise DeployRefused(
+            Refusal.NOT_WAITING,
+            "another record came after this one",
+            {"record_id": record.record_id, "act_on": act_on.record_id if act_on else None},
+        )
 
     def _read_baseline(self, record: DeployRecord) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
         applied = self._host.applied_migrations()
@@ -1088,8 +1236,10 @@ class DeployService:
         return readings, applied
 
     def _finish(self, record_id: str) -> None:
-        """What follows a verification, and is safe to repeat: the runtime is told, a verified
-        record gives the box back, and what no rollback needs any more is let go."""
+        """What follows a verification, and is safe to repeat at any time: the runtime is told, a
+        verified record gives its own hold back, and what no rollback needs any more is let go. A
+        record that something came after has no hold, and lets nothing go: a deploy under way has a
+        backup that the journal doesn't name yet."""
         record = self._record(record_id)
         verification = record.verification
         assert verification is not None
@@ -1109,8 +1259,12 @@ class DeployService:
             assert record.last_at is not None
             self._move_overdue(record_id, verification.at + STANDING_BOUND)
             return
-        if self.history.holder is not None:
-            self._give_the_box_back(self.history.holder, "verified")
+        if self.history.holder == record_id:
+            self._give_the_box_back(record_id, "verified")
+        history = self.history
+        good = history.known_good
+        if good is None or good.record_id != record_id or history.running() or history.unsettled:
+            return
         try:
             self._host.forget_images(self.history.revisions_kept())
             self._host.forget_backups(self.history.backups_needed())
@@ -1150,6 +1304,12 @@ class DeployService:
             self.history.unsettled or self.history.holder,
             found="the login was allowed, and no deploy holds the box: it was recovered by hand",
         )
+        restore = self._restore_in_service()
+        if restore is not None:
+            by_hand = "dropped: the database was opened by hand"
+            for duty in (RestoreDuty.ROWS, RestoreDuty.WRITERS):
+                self._did(restore.record_id, duty, by_hand)
+            self._empty_what_a_recovery_by_hand_left()
 
     def _interrupted(self, running: DeployRecord) -> None:
         record_id = running.record_id
@@ -1163,9 +1323,13 @@ class DeployService:
             held = self._host.held_by()
             found["box_held_by"] = held.deploy_id if held else None
             if held and held.deploy_id == record_id and self.history.holder != record_id:
-                # It stopped between the runtime's answer and the line that says so.
-                how = "found at the service's start"
-                self._say(Line.HOLD_TAKEN, record_id, how=how, confirmed=True)
+                # It stopped between the runtime's answer and the line that says so. A hold that
+                # isn't confirmed was never the record's to act under.
+                if held.confirmed:
+                    how = "found at the service's start"
+                    self._say(Line.HOLD_TAKEN, record_id, how=how, confirmed=True)
+                else:
+                    self._give_the_box_back(record_id, "the runs weren't read again")
         except DeployHostError as failure:
             found["unreadable"] = str(failure)
         self._say(

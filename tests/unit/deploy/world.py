@@ -67,6 +67,8 @@ class World(DeployHostPort):
         self.kept: dict[str, dict[str, Any]] = {}
         self.lease: HeldBy | None = None
         self.overdue_at: datetime | None = None
+        #: The runtime takes the hold and goes away before it has read the runs again.
+        self.cut_short = False
         self.login, self.password = True, 0
         self.other_sessions: list[str] = []
         self.unlisted: list[str] = []
@@ -87,6 +89,8 @@ class World(DeployHostPort):
         self.before: Callable[[str], None] = lambda name: None
         #: What wrote to the database, in order, and whether it held the password in force.
         self.writes: list[str] = []
+        #: Each time writers were let into a restored database that wasn't finished.
+        self.broken: list[str] = []
         self.log: list[str] = []
 
     def _do(self, name: str) -> None:
@@ -205,13 +209,17 @@ class World(DeployHostPort):
                 return HoldAnswer(False, self.live, (f"{self.live} said why",))
             if self.lease is not None:
                 return HoldAnswer(False, "box_held", (self.lease.holder,))
-        self.lease, self.overdue_at = HeldBy("deploy", record_id), overdue_at
+        confirmed = holds is not None and self.lease is not None and self.lease.confirmed
+        self.lease = HeldBy("deploy", record_id, confirmed or not self.cut_short)
+        self.overdue_at = overdue_at
+        if not self.lease.confirmed:
+            raise RuntimeUnreachable("the runtime answered 500")
         return HoldAnswer(True)
 
     def release_hold(self, record_id: str, *, reason: str) -> HoldAnswer:
         self._do("release_hold")
         self._runtime()
-        if self.lease != HeldBy("deploy", record_id):
+        if self.lease is None or self.lease.deploy_id != record_id:
             return HoldAnswer(False, "not_hold_holder")
         self.lease = None
         return HoldAnswer(True)
@@ -283,16 +291,25 @@ class World(DeployHostPort):
         self._do("restore")
         self.kept[kept_as] = self.db
         held = self.backups[backup.name]
-        self.db = {"migrations": list(held["migrations"]), "rows": dict(held["rows"])}
+        self.db = {
+            "migrations": list(held["migrations"]),
+            "rows": dict(held["rows"]),
+            "withheld": 8,
+            "restored_from": backup.name,
+        }
         self.lease = None
+
+    def has_database(self, name: str) -> bool:
+        return name in self.kept
 
     def empty_withheld_plays(self) -> int:
         self._do("empty_withheld_plays")
-        return 8
+        emptied, self.db["withheld"] = self.db.get("withheld", 0), 0
+        return emptied
 
     def write_hold(self, record_id: str, *, overdue_at: datetime, reason: str) -> None:
         self._do("write_hold")
-        self.lease, self.overdue_at = HeldBy("deploy", record_id), overdue_at
+        self.lease, self.overdue_at = HeldBy("deploy", record_id, True), overdue_at
 
     def change_password(self) -> None:
         assert not self.login, "a new password goes on a role that can't log in"
@@ -301,6 +318,11 @@ class World(DeployHostPort):
 
     def allow_login(self) -> None:
         self._do("allow_login")
+        restored_from = self.backups.get(self.db.pop("restored_from", ""))
+        if self.db.get("withheld"):
+            self.broken.append("writers came in to the withheld plays")
+        if restored_from is not None and self.db["rows"] != restored_from["rows"]:
+            self.broken.append("writers came in to a database that lost a row")
         self.login = True
 
     def strangers(self) -> tuple[str, ...]:
