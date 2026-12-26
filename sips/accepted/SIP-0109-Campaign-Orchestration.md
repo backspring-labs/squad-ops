@@ -9443,6 +9443,8 @@ window was kept by a lane asking.
    restart of the engine, and when the engine is given back or taken again. A row holds the engine's counts since it
    started: replies to the squad, to the supervisor and to anybody else, and requests refused, with how many of those were
    the runtime's own questions. The digest adds them up (**The engine**).
+   - **A rollback over migration 2307 puts the backup back** (`-- rollback: restore`, SIP-0119 §3.7), by the owner's word. The
+     older code reads neither the policy nor the log of a Campaign that asked for the engine.
    - **Whether a Campaign has the engine is read from its own log:** its last reading says so, and nothing has stopped the
      Campaign since. There is no second store, and a restart changes nothing.
    - **No client's label is on a record.** Records are published, and a label can name somebody's private role. A reason
