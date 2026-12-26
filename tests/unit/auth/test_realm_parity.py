@@ -156,6 +156,20 @@ class TestDeployRoleScopes:
         ]
         assert scopes_for_roles((Role.DEPLOY_SERVICE,)) == {"box:deploy"}
 
+    def test_whoever_prepares_a_release_has_its_file_scanned_and_the_reviewer_only_reads_it(self):
+        """SIP-0119 §6.4 (#3547). Bugs caught: the reviewer, or a deployer, able to put a file in the
+        scan's place; and a preparer that can read the held-out suites or anything of a deploy."""
+        holders = {
+            scope: {role for role, held in ROLE_SCOPES.items() if scope in held}
+            for scope in ("release-files:submit", "release-files:read")
+        }
+
+        assert holders == {
+            "release-files:submit": {Role.RELEASE_PREPARER},
+            "release-files:read": {Role.RELEASE_PREPARER, Role.OUTCOME_REVIEWER, Role.ADMIN},
+        }
+        assert scopes_for_roles((Role.RELEASE_PREPARER,)) == set(holders)
+
     @pytest.mark.parametrize("fname", _REALM_FILES)
     def test_the_deploy_service_is_a_client_the_runtime_accepts_with_one_role(self, fname):
         """Bugs caught: a client whose token lacks the runtime's audience, so the deploy service can't
@@ -214,6 +228,8 @@ class TestReviewerRoleScopes:
         assert ROLE_SCOPES[Role.OUTCOME_REVIEWER] == {
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_REVIEW,
+            # SIP-0119 §6.4: it scans a release's file, which it fetches by its digest.
+            Scope.RELEASE_FILES_READ,
         }
 
     @pytest.mark.parametrize("fname", _REALM_FILES)
@@ -268,7 +284,7 @@ def test_a_description_names_a_roles_scopes_or_the_ones_it_lacks():
     # which are the two service-only scopes.
     assert role_description(Role.WORKER).endswith("Scopes: workers: serve")
     assert role_description(Role.ADMIN).endswith(
-        "Scopes: all but deploys: execute, verify; operations: request; workers: serve"
+        "Scopes: all but deploys: execute, verify; operations: request; release-files: submit; workers: serve"
     )
     assert "campaigns: manage, read, supervise" in role_description(Role.CAMPAIGN_SUPERVISOR)
 

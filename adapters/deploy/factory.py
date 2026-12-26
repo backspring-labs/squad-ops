@@ -11,11 +11,12 @@ from adapters.deploy.database import Database
 from adapters.deploy.environment import CLIENT_SECRET, Environment
 from adapters.deploy.journal_file import FileJournal
 from adapters.deploy.rehearsal import Rehearsal
+from adapters.deploy.release_files import KeptReleaseFiles
 from adapters.deploy.revisions import Revisions
 from adapters.deploy.runtime import RuntimeClient
 from adapters.deploy.shell import Shell
 from squadops.config.schema import DeployServiceConfig
-from squadops.ports.deploy import DeployHostPort, DeployJournalPort
+from squadops.ports.deploy import DeployHostPort, DeployJournalPort, ReleaseFilesPort
 
 
 def own_directory(path: Path) -> None:
@@ -29,6 +30,15 @@ def own_directory(path: Path) -> None:
 
 def create_deploy_journal(config: DeployServiceConfig) -> DeployJournalPort:
     return FileJournal(config.state_dir / "journal.jsonl")
+
+
+def create_release_files(config: DeployServiceConfig) -> ReleaseFilesPort:
+    environment = Environment(config.deploy_dir)
+    return KeptReleaseFiles(
+        environment,
+        Revisions(Shell(environment.secrets), clone=config.clone_dir, deploy=config.deploy_dir),
+        directory=config.state_dir / "release-files",
+    )
 
 
 def create_deploy_host(config: DeployServiceConfig) -> DeployHostPort:

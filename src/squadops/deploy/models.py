@@ -282,3 +282,49 @@ class DeployRefused(Exception):
         self.said = said
         self.details = dict(details or {})
         self.record_id: str | None = None
+
+
+# A release's records file (#3547).
+
+
+@dataclass(frozen=True)
+class Secret:
+    #: What holds it: a variable of the environment file, or a file. Never the value.
+    source: str
+    value: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Finding:
+    file: str
+    #: ``0`` is the file's own name, or the file as a whole.
+    line: int
+    kind: str
+
+
+@dataclass(frozen=True)
+class Scanned:
+    """What a kept file was scanned for."""
+
+    secret_values: int
+    shapes: tuple[str, ...]
+    #: Each value left out of the scan, by its source, with why.
+    not_scanned: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class ReleaseFile:
+    sha256: str
+    bytes: int
+    files: tuple[str, ...]
+    scanned: Scanned
+    by: Caller
+    at: datetime
+
+
+class ReleaseFileRefused(Exception):
+    """The file isn't kept. ``findings`` is empty when it couldn't be read as a records file."""
+
+    def __init__(self, said: str, findings: tuple[Finding, ...] = ()) -> None:
+        super().__init__(said)
+        self.said, self.findings = said, findings

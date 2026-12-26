@@ -60,6 +60,10 @@ class Role:
     DEPLOYER = "deployer"
     DEPLOY_VERIFIER = "deploy-verifier"
     DEPLOY_SERVICE = "deploy-service"
+    # SIP-0119 §6.4 (#3547): whoever prepares a release. It hands the release's records file to the
+    # deploy service to be scanned, and fetches the file that was. It reads what the records are made
+    # from as a viewer, and can't publish.
+    RELEASE_PREPARER = "release-preparer"
 
 
 class Scope:
@@ -133,6 +137,10 @@ class Scope:
     DEPLOYS_EXECUTE = "deploys:execute"
     DEPLOYS_VERIFY = "deploys:verify"
     DEPLOYS_AUTHORIZE = "deploys:authorize"
+    # SIP-0119 §6.4 (#3547), the deploy service's too: have a release's records file scanned for the
+    # deploy's secrets; read what a scanned file is, and fetch it. Neither reads anything of a deploy.
+    RELEASE_FILES_SUBMIT = "release-files:submit"
+    RELEASE_FILES_READ = "release-files:read"
 
 
 # Role → implied scopes (#270). Keycloak is role-centric — it issues realm roles
@@ -171,6 +179,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.BOX_DEPLOY,
             Scope.DEPLOYS_READ,
             Scope.DEPLOYS_AUTHORIZE,
+            Scope.RELEASE_FILES_READ,
         }
     ),
     Role.OPERATOR: frozenset(
@@ -233,6 +242,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
         {
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_REVIEW,
+            Scope.RELEASE_FILES_READ,
         }
     ),
     Role.DEPLOYER: frozenset(
@@ -250,6 +260,12 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
     Role.DEPLOY_SERVICE: frozenset(
         {
             Scope.BOX_DEPLOY,
+        }
+    ),
+    Role.RELEASE_PREPARER: frozenset(
+        {
+            Scope.RELEASE_FILES_SUBMIT,
+            Scope.RELEASE_FILES_READ,
         }
     ),
 }
