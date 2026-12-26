@@ -1,0 +1,284 @@
+"""The deploy service's vocabulary (SIP-0119 §3.2 to §3.8)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from enum import StrEnum
+from typing import Any
+
+
+class Action(StrEnum):
+    """What a request may ask for (§3.2)."""
+
+    REHEARSE = "rehearse"
+    DEPLOY = "deploy"
+    ROLLBACK = "rollback"
+
+
+class RecordKind(StrEnum):
+    """What a journal record is of: a requested action, or what the service found in service that it
+    never put there (§3.7)."""
+
+    REHEARSE = "rehearse"
+    DEPLOY = "deploy"
+    ROLLBACK = "rollback"
+    FOUND = "found"
+
+
+class Covers(StrEnum):
+    """What an authorization covers (§3.4). ``DEPLOY`` covers a rehearsal of the revision too."""
+
+    REHEARSE = "rehearse"
+    DEPLOY = "deploy"
+    RESTORE = "restore"
+
+
+class RecordState(StrEnum):
+    RUNNING = "running"
+    WAITING = "waiting_for_verification"
+    VERIFIED = "verified"
+    NOT_MATCHED = "not_matched"
+    FAILED = "failed"
+    #: Refused before anything in service changed.
+    REFUSED = "refused"
+    INTERRUPTED = "interrupted"
+    #: A rehearsal that ended, whatever it found. Its result is on the record.
+    REHEARSED = "rehearsed"
+
+
+class Refusal(StrEnum):
+    """Why a request, a step or a verification was refused."""
+
+    MALFORMED = "malformed"
+    CONFLICTING_KEY = "conflicting_idempotency_key"
+    DEPLOY_IN_PROGRESS = "deploy_in_progress"
+    HOST_UNREADABLE = "host_unreadable"
+    NOT_ON_MAIN = "not_on_main"
+    NOT_AUTHORIZED = "not_authorized"
+    IN_SERVICE_UNVERIFIED = "in_service_unverified"
+    RUNTIME_UNREACHABLE = "runtime_unreachable"
+    CAMPAIGN_LIVE = "campaign_live"
+    RUN_IN_FLIGHT = "run_in_flight"
+    BOX_HELD = "box_held"
+    MODEL_MISSING = "model_missing"
+    BACKUP_UNVERIFIED = "backup_unverified"
+    TREE_DIRTY = "tree_dirty"
+    BUILD_FAILED = "build_failed"
+    START_FAILED = "start_failed"
+    CHECKS_FAILED = "checks_failed"
+    WRITERS_ACTIVE = "writers_active"
+    WRITER_UNLISTED = "writer_unlisted"
+    NO_ROLLBACK_TARGET = "no_rollback_target"
+    NOT_THE_ROLLBACK_TARGET = "not_the_rollback_target"
+    IMAGE_CHANGED = "image_changed"
+    RESTORE_NOT_AUTHORIZED = "restore_not_authorized"
+    BACKUP_MISSING = "backup_missing"
+    VERIFIER_IS_DEPLOYER = "verifier_is_deployer"
+    NOT_WAITING = "not_waiting_for_verification"
+
+
+class Step(StrEnum):
+    """A step the service works through after it has answered the request. Each is written to the
+    journal before it starts (§3.5)."""
+
+    MODELS = "models"
+    BACKUP = "backup"
+    TREE = "tree"
+    DEPLOY = "deploy"
+    QUIESCE = "quiesce"
+    DATABASE = "database"
+    RELEASE = "release"
+    START = "start"
+    CHECKS = "checks"
+    REHEARSE = "rehearse"
+
+
+#: How long each step may run before it reads overdue (§3.5). Provisional (§5, row 10): set from the
+#: rehearsal's own timings before the route's first use.
+STEP_BOUNDS: Mapping[Step, timedelta] = {
+    Step.MODELS: timedelta(minutes=2),
+    Step.BACKUP: timedelta(minutes=20),
+    Step.TREE: timedelta(minutes=3),
+    Step.DEPLOY: timedelta(minutes=60),
+    Step.QUIESCE: timedelta(minutes=5),
+    Step.DATABASE: timedelta(minutes=30),
+    Step.RELEASE: timedelta(minutes=5),
+    Step.START: timedelta(minutes=15),
+    Step.CHECKS: timedelta(minutes=15),
+    Step.REHEARSE: timedelta(minutes=60),
+}
+
+#: How long a failed, unverified or not-matched record may stand before it reads overdue (§3.5).
+STANDING_BOUND = timedelta(minutes=30)
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Who asked: the token's subject, and the client that holds it. Separation is per client (§3.3)."""
+
+    subject: str
+    client: str
+    name: str
+    role: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "subject": self.subject,
+            "client": self.client,
+            "name": self.name,
+            "role": self.role,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, str]) -> Caller:
+        return cls(value["subject"], value["client"], value["name"], value["role"])
+
+    def same_holder_as(self, other: Caller) -> bool:
+        return self.client == other.client or self.subject == other.subject
+
+
+@dataclass(frozen=True)
+class Backup:
+    """The service's own copy of the database, proven by its restore into a scratch database."""
+
+    name: str
+    taken_at: datetime
+    sha256: str
+    #: Rows by table, read from the restored copy.
+    rows: Mapping[str, int]
+    #: Whether every writer was kept out while it was taken, as a ``restore`` migration needs.
+    nothing_writing: bool
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "taken_at": self.taken_at.isoformat(),
+            "sha256": self.sha256,
+            "rows": dict(self.rows),
+            "nothing_writing": self.nothing_writing,
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> Backup:
+        return cls(
+            name=value["name"],
+            taken_at=datetime.fromisoformat(value["taken_at"]),
+            sha256=value["sha256"],
+            rows=dict(value["rows"]),
+            nothing_writing=value["nothing_writing"],
+        )
+
+
+@dataclass(frozen=True)
+class Authorization:
+    """The owner's word for one revision (§3.4)."""
+
+    authorization_id: str
+    revision: str
+    covers: Covers
+    by: Caller
+    given_at: datetime
+    lapses_at: datetime
+    #: The one backup a ``restore`` authorization names, and what restoring it was read to lose.
+    backup: str | None = None
+    facts: Mapping[str, Any] = field(default_factory=dict)
+    used_by: str | None = None
+
+    def live(self, now: datetime) -> bool:
+        return self.used_by is None and now < self.lapses_at
+
+
+@dataclass(frozen=True)
+class StepRun:
+    step: Step
+    started_at: datetime
+    bound: timedelta
+    ended_at: datetime | None = None
+    result: str | None = None
+    facts: Mapping[str, Any] = field(default_factory=dict)
+
+    @property
+    def overdue_at(self) -> datetime:
+        return self.started_at + self.bound
+
+
+@dataclass(frozen=True)
+class Verification:
+    result: str
+    by: Caller
+    at: datetime
+    readings: tuple[Mapping[str, Any], ...]
+
+
+MATCHED = "matched"
+NOT_MATCHED = "not_matched"
+
+
+@dataclass(frozen=True)
+class DeployRecord:
+    """One request the service accepted or refused, or one finding, as the journal tells it."""
+
+    record_id: str
+    kind: RecordKind
+    revision: str
+    requested_by: Caller
+    requested_at: datetime
+    idempotency_key: str
+    state: RecordState = RecordState.RUNNING
+    #: The time of the record's last line.
+    last_at: datetime | None = None
+    refusal: Refusal | None = None
+    said: str = ""
+    authorization_id: str | None = None
+    steps: tuple[StepRun, ...] = ()
+    #: Whether a step that changes what is in service has begun.
+    touched_service: bool = False
+    #: The earlier try this one repeats: its backup is the one a rollback restores (§3.5).
+    retry_of: str | None = None
+    backup: Backup | None = None
+    #: Each service's image id, as step 10 or a rollback left it.
+    images: Mapping[str, str] = field(default_factory=dict)
+    runtime_deploy_id: str | None = None
+    #: The migrations the database listed before this record changed anything.
+    migrations_before: tuple[str, ...] = ()
+    #: The migrations a rollback left behind, which its target doesn't know.
+    migrations_left: tuple[str, ...] = ()
+    #: The revision a rollback takes out of service, and whether it had been verified (§3.7).
+    leaves: str | None = None
+    left_verified: bool = False
+    #: Whether this record closed the database to its writers.
+    fenced: bool = False
+    facts: Mapping[str, Any] = field(default_factory=dict)
+    verification: Verification | None = None
+
+    @property
+    def running_step(self) -> StepRun | None:
+        if self.state is RecordState.RUNNING and self.steps and self.steps[-1].ended_at is None:
+            return self.steps[-1]
+        return None
+
+
+@dataclass(frozen=True)
+class VerifiedRevision:
+    """A revision a rollback may return to: what was in service when it was verified (§3.7)."""
+
+    revision: str
+    record_id: str
+    images: Mapping[str, str]
+    #: The migrations the database listed when it was verified.
+    migrations: tuple[str, ...]
+    #: The backup taken before it was put over the revision verified before it.
+    backup: Backup | None = None
+
+
+class DeployRefused(Exception):
+    """A request or a step the service refuses, with what the refusal read."""
+
+    def __init__(self, refusal: Refusal, said: str, details: Mapping[str, Any] | None = None):
+        super().__init__(said)
+        self.refusal = refusal
+        self.said = said
+        self.details = dict(details or {})
+        self.record_id: str | None = None
