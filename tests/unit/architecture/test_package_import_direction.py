@@ -41,6 +41,7 @@ KNOWN_MUTUAL: dict[tuple[str, str], str] = {
     ("campaigns", "capabilities"): f"increment evaluation and the proposal handler; {_TWO_D}",
     ("campaigns", "ports"): "the campaign registry port names campaign models",
     ("capabilities", "ports"): "the capability ports name capability models",
+    ("deploy", "ports"): "the deploy host's port names what the deploy service reads and records",
     ("cycles", "events"): "cycle events name cycle models; the bus reads event types",
     ("outcomes", "ports"): (
         "the outcomes port names outcome models, and the proposal's evidence reader implements it "

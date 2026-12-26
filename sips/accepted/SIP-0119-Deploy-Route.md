@@ -84,15 +84,15 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 
 | part | status | where |
 |---|---|---|
-| The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **placed** | 2.11, #3532 |
-| Rollback, with the rule for a migrated database (§3.7) | **placed** | 2.11, #3532 |
-| The rehearsal: a revision tried outside production (§3.8) | **placed** | 2.11, #3532 |
-| The demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
+| The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **shipped** | 2.11: the runtime's side #3840, the service #3841 (its installation is the demonstration's first step) |
+| Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
+| The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
+| The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
 | A standing delegation that authorizes routine revisions without the owner's word on each (§3.4) | **unplaced**: the owner sets it at graduation, and it isn't built before then | none |
 
-**What closes this SIP:** the four placed rows shipped, and the three unplaced rows shipped or dropped by a numbered
+**What closes this SIP:** the placed row shipped, and the three unplaced rows shipped or dropped by a numbered
 amendment.
 
 ## 1. Summary
@@ -675,3 +675,90 @@ A second scope would be held by the same two, the service and admin, and would s
 `tests/unit/api/test_deploy_verification_routes.py`, for the refusals.
 
 **Who ruled.** The implementer, for the owner's review.
+
+### 6.3 What building and trying the service changed (2026-12-25)
+
+**Tried for real before this was written,** with nothing put in service:
+- **The readings,** on the running deploy, without changing it.
+- **A rehearsal** of this pull request's own revision, on the last nightly backup, in 191 seconds with most of the build
+  cached. 102 tables read as the backup has them, its migration applied, and each of the 272 rows that a runtime can answer
+  alone was as expected. From inside, 154 addresses of the deploy, the box and the internet were tried and none was reached.
+  Nothing of it was left.
+- **A deploy, and a rollback that restores,** on a small deploy of its own with real Git, Compose and Postgres
+  (`tests/integration/deploy/`). Two writers never stopped trying, the server was restarted, and the service was killed twice
+  in the middle. Nobody but the target's runtime wrote. Released onto the old password, the same writer gets in.
+
+**Changed, each because the design as written didn't hold:**
+
+| section | said | now | the evidence |
+|---|---|---|---|
+| §3.8 | The build has "no route to its services" | It has the network every build has, so it can reach the ports the box publishes. Each asks for a credential, and the build is given none | The package registries are reached over the same network. Closing it needs a builder and a firewall rule of their own |
+| §3.8 | The scratch database has a volume | Its data is in memory (12 GB at most), so nothing of the copy is on the disk when it ends, however it ends | #3775: a test's copy of the database was left on a disk for nine days |
+| §3.8 | "the loaded checks that need no agent" | Each row of a runtime, less those that name another service they ask (`asks:`). The result lists the rows left out | The first trial: 268 of 270 rows were as expected. One of the other two asks Prefect and Redis, which a rehearsal doesn't start |
+| §3.8 | Tags `rehearsal-<revision>` | A project name, `squadops-rehearsal-<revision>`, on every image. The build's cache stays | A name of the project's own is what keeps them out of the deploy's images |
+| §3.5, how the fence comes down | A stopped container that is started by hand is refused by the server | The writers' stopped containers are removed before the new password is written | The runtime's container reads the password from a file as it starts, so an old one started after that line would have got in |
+| §3.5, the service's restart | The fence goes up again | It does while a deploy holds the box. Where the login is open and no deploy holds the box, somebody recovered by hand and the owner released it, so the service writes that down and leaves the login | Read in writing the procedure: the service's next start would have shut the running deploy out of its own database |
+| §4, step 2 | The row that can't pass is placed in the box's directory | It is placed while the deploy builds, after the directory has moved, and taken out before the rollback | A directory that differs from its commit refuses both (§3.1) |
+
+**Settled, where the design left a choice:**
+- **The service's client secret has one copy,** in the deploy's own `.env`. It is read at each use, so a rotation needs no
+  second step. The signing key isn't made until §3.9 is built.
+- **The recovery role is `squadops_recovery`,** a superuser with no password. The service makes it at its first use.
+- **Separation refuses a verifier with the deployer's client, and one with the deployer's subject.**
+- **A refused request frees its idempotency key,** and one that began no step is kept as a record that reads `refused`.
+- **An authorization can be previewed,** names its hours, and stands for a week at most.
+- **After the owner's own release, the record stays unsettled:** a rollback, or a verified deploy, is still what ends it. The
+  command is `squadops box deploy-hold release`.
+- **The service listens on the box alone** (`127.0.0.1:8010`).
+- **The scratch runtime keeps its sign-in on,** at a realm it can't reach, so another account on the box can't read the copy
+  through it. Its scheduler and its remote execution are off, so it launches nothing that the copy has waiting.
+
+**Not settled here:** nothing says whether the previous revision can read a stored document that the newer one wrote
+in a shape of its own. A migration's declaration covers the schema and not that. §6.4 says what is asked of it.
+
+**Not yet shown,** and said so that nobody reads the above as more: the build and start of the whole deploy through the
+service, and everything of §4 that needs the running deploy.
+
+**Who ruled.** The implementer, for the owner's review.
+
+### 6.4 What the outside review of the service changed (2026-12-26)
+
+The review read #3840 at `3a1950b25` and #3841 at `977bc0acd`, and each finding below was reproduced against that code before
+it was fixed.
+
+**Changed:**
+
+| section | what was wrong | now | what shows it |
+|---|---|---|---|
+| §3.5, the hold | A request that was cut short between taking the box and reading the runs again was answered as held when it was sent again | The hold is provisional until a reading made after it is confirmed (SIP-0109 §24fu). The service counts only a confirmed hold. One found at its start that nobody confirmed is given back, because nothing was changed under it | `test_deploy_hold_routes.py`; `test_deploy_service.py` |
+| §3.6, a verification | An old record's verification, sent again, gave back the box that a newer deploy held | A verification settles its own record, and gives back its own record's hold. A record that something came after isn't verified at all (`not_waiting_for_verification`). A backup or an image is let go only by the known-good revision's own verification, with nothing running and nothing unsettled | `test_deploy_service.py`, over a newer deploy, a newer rollback and a newer failure |
+| §3.7, a restore | A rollback asked for again after a failed restore worked out afresh what to do. The migration was gone with the restored database, so the retry skipped what the first one still owed, and let writers in | **A restore is open in the journal from before its first act until its last, with what it owes** (below) | `test_stopped_anywhere.py`, which stops or fails a restore at every step, and then its retry at every step |
+
+**What an unfinished restore owes,** each a line of its own in the journal, written once it is done:
+1. **The exchange of the databases,** which uses the owner's authorization. When the line is missing, the service reads from the
+   server whether the exchange was made: the database it replaced is there under its kept name, or it isn't.
+2. **The withheld plays emptied** in the restored database.
+3. **Every table's rows read against the backup.**
+4. **Leave for writers to return.**
+
+- **The next rollback goes on from what is owed,** after a restart of the service too. It repeats what is safe to repeat, and
+  restores nothing a second time, so it needs no second word of the owner's.
+- **Nothing lets the login back while the first three are owed** (`restore_unfinished`), whatever step asks. `current` names
+  the restore and what it still owes.
+- **A restored database whose rows don't read as the backup's stays shut,** however often the rollback is asked for. The way out
+  is the owner's: a new authorization for the same backup, given since that restore began, restores it again. That second
+  restore takes the first one's place only when its database does. One that ends before the exchange leaves the first one's
+  database in service, with everything it owes (the review's second reading, 2026-12-26).
+- **A recovery by hand** that opened the database and released the box ends the open restore, since the owner took it over. If the
+  withheld plays were still owed, the service empties them before it deploys or verifies anything.
+
+**The limit of a rehearsal, said plainly.** Its build has the network that every build has (§6.3), and runs what the revision's
+own build files say. **So a rehearsal is for a revision that somebody trusted has reviewed.** It isn't a place to try a stranger's
+code. The authorization that a rehearsal needs is where that is decided.
+
+**Stored documents.** An older runtime can fail to read a document that a newer one wrote, on a schema that stayed compatible. A
+sentence in a pull request isn't enough for that. **Before this service is installed on a box,** a change to the shape of a stored
+document declares its disposition as a migration does, a machine reads it, and a rollback over one that isn't declared, or that
+says `restore`, is refused without the owner's word. It is a pull request of its own.
+
+**Who ruled.** The owner's independent outside review asked for each. The implementer chose how, for the review's second reading.
