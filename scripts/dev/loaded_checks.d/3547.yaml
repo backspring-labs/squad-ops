@@ -1,0 +1,14 @@
+# #3547: a release's records file has two scopes of its own (SIP-0119 §6.4).
+checks:
+  - id: "3547-a-release-is-prepared-with-two-scopes-of-its-own"
+    what: the runtime's roles let whoever prepares a release submit and fetch a records file and nothing else, and let the reviewer and the owner fetch it (SIP-0119 §6.4)
+    container: squadops-runtime-api
+    code: |
+      from squadops.auth.models import ROLE_SCOPES, Role
+      def holders(scope):
+          return sorted(str(role) for role, held in ROLE_SCOPES.items() if scope in held)
+      print(
+          sorted(ROLE_SCOPES[Role.RELEASE_PREPARER]),
+          holders("release-files:submit"), holders("release-files:read"),
+      )
+    expect: "['release-files:read', 'release-files:submit'] ['release-preparer'] ['admin', 'outcome-reviewer', 'release-preparer']"
