@@ -116,6 +116,7 @@ async def _world():
         await cycles.create_run(dataclasses.replace(run, cycle_id=cycle.cycle_id))
     now = [OPENED + timedelta(seconds=BOUND)]
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=cycles,
         vault=AsyncMock(),

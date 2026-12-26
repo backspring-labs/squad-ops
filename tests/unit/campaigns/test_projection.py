@@ -107,6 +107,7 @@ async def test_every_row_a_non_route_writer_commits_is_projected_once(world):
     await projected.mark_launch_intent_launched(intent.launch_id, "cyc_cal", actor="launcher")
     await projected.mark_launch_intent_launched(intent.launch_id, "cyc_cal", actor="launcher")
     await CampaignProgress(
+        read_engine=None,
         campaigns=projected,
         cycles=cycles,
         vault=AsyncMock(list_artifacts=AsyncMock(return_value=[])),

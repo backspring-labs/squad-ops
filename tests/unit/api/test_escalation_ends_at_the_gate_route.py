@@ -59,6 +59,7 @@ async def _the_run_fails_and_the_campaign_escalates(w: _World) -> None:
 def _restarted(w: _World, now: datetime) -> CampaignProgress:
     """The progress service a runtime builds at its start, over what the last one stored."""
     return CampaignProgress(
+        read_engine=None,
         campaigns=w.campaigns,
         cycles=w.cycles,
         vault=AsyncMock(),

@@ -79,6 +79,7 @@ class _Vault:
 async def closed():
     campaigns, cycles, vault = MemoryCampaignRegistry(), MemoryCycleRegistry(), _Vault()
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=cycles,
         vault=vault,
@@ -670,6 +671,7 @@ async def test_the_package_and_digest_carry_the_campaigns_outcome_readings(close
         replace(_record("cyc_cal", "a" * 64, None, ScenarioResult.PASSED), campaign_id=CID)
     )
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=MemoryCycleRegistry(),
         vault=vault,
@@ -707,6 +709,7 @@ async def test_the_package_carries_its_interventions_and_the_digest_aors_four_in
 
     _, campaigns, vault = closed
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=MemoryCycleRegistry(),
         vault=vault,
@@ -772,6 +775,7 @@ async def test_the_package_reads_the_goals_each_cycle_named_and_the_digest_lists
 
     monkeypatch.setattr("squadops.campaigns.progress.built_change_request", built)
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=progress_before._cycles,
         vault=vault,
@@ -838,6 +842,7 @@ async def test_the_package_and_digest_carry_each_expected_results_latest_assessm
             idempotency_key=f"a{n}", request_hash=str(n),
         )  # fmt: skip
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns, cycles=MemoryCycleRegistry(), vault=vault,
         assess=AsyncMock(side_effect=_assessment), launch=AsyncMock(), evaluate_outcome=None,
         evaluate_baseline=None, outcome_section=None, intervention_section=None,
