@@ -38,6 +38,7 @@ from squadops.cli.commands.meta import app as meta_app
 from squadops.cli.commands.models import app as models_app
 from squadops.cli.commands.profiles import app as profiles_app
 from squadops.cli.commands.projects import app as projects_app
+from squadops.cli.commands.release_files import app as release_files_app
 from squadops.cli.commands.request_profiles import app as request_profiles_app
 from squadops.cli.commands.runs import app as runs_app
 from squadops.cli.commands.scenarios import app as scenarios_app
@@ -120,6 +121,9 @@ app.add_typer(scenarios_app, name="scenarios")  # SIP-0113 §4.1: held-out scena
 app.add_typer(workers_app, name="workers")  # #3047: the worker registry, read
 app.add_typer(box_app, name="box")  # SIP-0109 §24dw (#2287): the operator's lease on the box
 app.add_typer(deploys_app, name="deploys")  # SIP-0119: the deploy service, apart from the API
+app.add_typer(
+    release_files_app, name="release-files"
+)  # SIP-0119 §6.4: a release's records, scanned
 
 
 if __name__ == "__main__":
