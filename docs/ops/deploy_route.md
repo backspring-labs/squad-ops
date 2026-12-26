@@ -46,7 +46,9 @@ with no request running.
 |---|---|---|
 | The deployer | `deployer` | Ask for a rehearsal, a deploy or a rollback |
 | The verifier | `deploy-verifier` | Have a record read against its commit. Never one it asked for: not the same person, and not the same client |
-| The owner | `admin` | Authorize a revision, or a restore |
+| The owner | `admin` | Authorize a revision, or a restore. Fetch a release's records file |
+| Whoever prepares a release | `release-preparer` | Have a release's records file scanned, and fetch it. Nothing of a deploy |
+| The reviewer | `outcome-reviewer` | Fetch that file, to read it for held-out text |
 
 ## 3. Asking
 
@@ -70,6 +72,16 @@ squadops deploys request rollback <revision>                   # the revision `c
 - **The box stays the deploy's until a verification reads `matched`.** No cycle starts before that.
 - **A deploy whose migration says `-- rollback: restore`** stops everything that writes, before its backup.
 
+**A release's records file** (SIP-0119 §6.4) is scanned here for the deploy's secrets:
+
+```bash
+squadops release-files submit records.tar.gz    # each finding by file and line, or the kept file's sha256
+squadops release-files show <sha256>            # what it holds, and what it was scanned for
+squadops release-files fetch <sha256> --out records.tar.gz
+```
+
+The release's own steps are `ENGINEERING_RUNBOOK.md` section 8.
+
 ## 4. What it keeps, and where
 
 Everything is in the state directory, which only the service's account may enter.
@@ -80,6 +92,7 @@ Everything is in the state directory, which only the service's account may enter
 | Each script's own output | `logs/<record>/` |
 | The backups a rollback could need | `backups/` |
 | The realm's public keys, for a start while the realm is down | `realm-keys.json` |
+| The last 20 release files that held no secret | `release-files/` |
 
 The images of the two verified revisions are kept under the tags `squadops-kept/<service>:known-good-<revision>`.
 A database that a restore replaced is kept as `squadops_before_restore_<time>`. Nothing removes one by

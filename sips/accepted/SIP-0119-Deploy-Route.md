@@ -15,6 +15,7 @@ original_filename: SIP-Deploy-Route.md
 2.11 gap assessment's gate, with one correction (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
 **Amended on 2026-12-25** (§6.1): the signed decision of §3.9 is built with its reader, and not with the service.
+**And the same day** (§6.4): the service also scans a release's records file for the deploy's secrets.
 
 **Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
 `/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
@@ -87,6 +88,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **shipped** | 2.11: the runtime's side #3840, the service #3841 (its installation is the demonstration's first step) |
 | Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
+| The scan of a release's records file (§6.4) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
@@ -721,3 +723,40 @@ shape says it, as a migration does.
 service, and everything of §4 that needs the running deploy.
 
 **Who ruled.** The implementer, for the owner's review.
+
+### 6.4 The service scans a release's records file (2026-12-25)
+
+**What changes.** The service has one interface more, which has nothing to do with a deploy. It looks for the deploy's
+secrets in a file that a release would publish, because it is the only program with an interface that already sits where
+the secrets are.
+
+| route | does | scope |
+|---|---|---|
+| `POST /api/v1/release-files` | Takes a records file (a gzipped tar), reads it in memory, and answers with each finding's file, line and kind. A file with no finding is kept | `release-files:submit` |
+| `GET /api/v1/release-files/{sha256}` | What a kept file holds, what it was scanned for, and who sent it | `release-files:read` |
+| `GET /api/v1/release-files/{sha256}/content` | The file | `release-files:read` |
+
+- **A kept file is named by its sha256, and nothing else is there to fetch.** The reviewer reads the file of that digest for
+  held-out text, the release's package names it, and the owner publishes it. A scan that was skipped stops the release.
+- **What is kept is packed again from the texts that were scanned,** so nothing travels in the archive's own fields: no
+  owner, no time, no comment. The digest is the packed file's, and packing the same records gives the same one.
+- **What it looks for:** every secret of the deploy's `.env` and `secrets/`, each key of the engine's key file, and five shapes
+  (a Langfuse key, an `sk-` key, a GitHub token, a JWT, a private key). Each value is looked for as it is, as JSON escapes it
+  and as an address encodes it. A file's name is read too.
+- **What it doesn't look for is named in its answer,** with the reason: a value shorter than six characters, and one that main
+  already publishes.
+- **It never gives a value,** and it refuses what it can't read: anything but plain files of text, and more than 64 MB unpacked.
+- **It keeps the last 20 files.** The oldest goes.
+
+**A role of its own, `release-preparer`,** holds both scopes and nothing else. The reviewer and the owner may fetch. No role
+that can deploy has either, and neither scope reads anything of a deploy.
+
+**The evidence.**
+- The runtime holds 8 of the deploy's 27 secret values, by the design's count of 2026-12-22. Giving it the rest, to look for
+  them, would be the larger risk.
+- **Tried on the box on 2026-12-25,** in a process of its own, with nothing installed. It read 25 secrets of the running
+  deploy and looks for 23. The other two are published by main already, and it says so. Each of the 23 was planted in a real
+  records file, one at a time, and was found at its file and line. A file with nothing planted was kept.
+- `tests/unit/deploy/test_release_files.py`.
+
+**Who ruled.** The owner, 2026-12-25: the design of #3547 and its three decisions, of which this is the second.

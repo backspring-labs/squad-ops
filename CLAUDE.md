@@ -303,7 +303,7 @@ run" reliably resolves to a clean one picked by somebody with an interest in the
 looking good.
 
 **Read step 7's preview before writing it.** The capture needs a running runtime API and the
-right `--project` (it obtains its own token: the CLI's refresh, then a non-interactive login);
+right `--project` (it reads with your own sign-in: the CLI's token, refreshed, and never the deploy's);
 when either is missing the package can still be written. At the 1.6.2 cut it reported `1 cycles` and wrote a roll-up of nulls —
 four silent defects behind a guard that treated `{"detail": "Not Found"}` as success,
 because valid JSON is valid JSON (#1076). A hollow capture is worse than none: it looks
