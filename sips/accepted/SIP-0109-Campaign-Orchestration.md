@@ -9446,7 +9446,7 @@ window was kept by a lane asking.
    - **A rollback over migration 2307 puts the backup back** (`-- rollback: restore`, SIP-0119 §3.7), by the owner's word. The
      older code reads neither the policy nor the log of a Campaign that asked for the engine.
    - **Whether a Campaign has the engine is read from its own log:** its last reading says so, and nothing has stopped the
-     Campaign since. There is no second store, and a restart changes nothing.
+     Campaign since. Each launch reads that again after its checks, one that repeats a launch too. There is no second store, and a restart changes nothing.
    - **No client's label is on a record.** Records are published, and a label can name somebody's private role. A reason
      names a line of the key file by its number.
    - **A reading the engine didn't give is a row that says why,** and so is a cycle that ended without the engine.
