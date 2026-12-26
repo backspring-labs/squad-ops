@@ -83,6 +83,8 @@ changes it. Read that change as a change of access.
 | POST | `/api/v1/campaigns/{campaign_id}/lease` | campaigns:supervise |  |
 | POST | `/api/v1/campaigns/{campaign_id}/lease/release` | campaigns:supervise |  |
 | GET | `/api/v1/campaigns/{campaign_id}/ledger` | campaigns:read |  |
+| GET | `/api/v1/campaigns/{campaign_id}/logs` | scenarios:review |  |
+| GET | `/api/v1/campaigns/{campaign_id}/logs/{cycle_id}/{service}` | scenarios:review |  |
 | GET | `/api/v1/campaigns/{campaign_id}/model-use` | campaigns:read |  |
 | GET | `/api/v1/campaigns/{campaign_id}/package` | campaigns:read |  |
 | POST | `/api/v1/campaigns/{campaign_id}/package` | campaigns:manage |  |

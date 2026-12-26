@@ -523,6 +523,31 @@ PROVIDER_OPTIONAL_SETTINGS: dict[str, tuple[str, ...]] = {
 }
 
 
+class DeployServiceConfig(BaseModel):
+    """The deploy service's own section (SIP-0119 §3.1). Everything it needs to know of the host it
+    runs on is named here, and nothing is guessed: it acts on whatever these point at."""
+
+    provider: Literal["compose"] = Field(
+        description="How the deploy is run (required, #1568): Docker Compose on this host"
+    )
+    deploy_dir: Path = Field(description="The deploy's directory, which is the service's (§3.1)")
+    clone_dir: Path = Field(description="The service's own clone, apart from the deploy's")
+    state_dir: Path = Field(
+        description="The journal, the backups, the logs and the realm's keys. Its account's alone"
+    )
+    compose_project: str = Field(description="The Compose project the deploy runs as")
+    runtime_url: str = Field(description="The runtime API, as this host reaches it")
+    issuer_url: str = Field(description="The deploy's realm, as this host reaches it")
+    issuer_public_url: str | None = Field(
+        default=None, description="The issuer its tokens name, when that is another address"
+    )
+    audience: str = Field(description="The audience its tokens carry, the runtime API's own")
+    client_id: str = Field(description="The service's client in the realm, for the box alone")
+    bootstrap_profile: str = Field(
+        description="The box's profile, whose models a revision must find on it (§3.5 step 7)"
+    )
+
+
 class SandboxConfig(BaseModel):
     """Ephemeral Application Sandbox configuration (SIP-0102).
 
@@ -831,6 +856,12 @@ class CyclesConfig(BaseModel):
     #: Required, so a deploy names which is authoritative rather than inheriting it.
     project_registry_provider: Literal["config", "postgres", "postgres_read_only"] = Field(
         description="Project registry provider (SIP-0112 FR-03; required, #1568)",
+    )
+    #: #3536: the host's archive of the Campaigns' container logs, which compose mounts read-only.
+    #: Unset, no log is served, and the route says so.
+    campaign_logs_dir: Path | None = Field(
+        default=None,
+        description="Where the Campaign log archive is mounted, read-only (SIP-0109 §24fi)",
     )
     inert_cycle_threshold: int = Field(
         default=3,

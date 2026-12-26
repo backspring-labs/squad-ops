@@ -16,12 +16,13 @@ It does three things:
    named for the line (``1-8-1`` or ``1-8-1-*``, never ``1-8-10``). With ``--archive-root``, it
    also takes the line's records preserved there by the worktree sweep (cut step 8).
 
-   **And its campaigns' outputs** (#1941 item 6): ``var/campaigns/<campaign>/`` (the log
-   windows, the recovery diagnostics' records, the live-lease proofs) and the campaign's
-   ``<campaign>.archive.log``. A campaign's id names no line, so the line's campaigns are the
-   ones a tracked ``examples/*/campaigns/provenance.yaml`` names (the campaigns SquadOps runs to
-   verify itself) created after the previous tag and up to this one. A campaign directory that
-   no provenance names is an operator's, or provenance is stale: it is named, never carried.
+   **And its campaigns' outputs** (#1941 item 6): ``var/campaigns/<campaign>/`` (the recovery
+   diagnostics' records, the live-lease proofs), the campaign's ``<campaign>.archive.log``, and
+   its log windows in ``var/campaign_logs/<campaign>/`` (#3536). A campaign's id names no line,
+   so the line's campaigns are the ones a tracked ``examples/*/campaigns/provenance.yaml`` names
+   (the campaigns SquadOps runs to verify itself) created after the previous tag and up to this
+   one. A campaign directory that no provenance names is an operator's, or provenance is stale: it
+   is named, never carried.
 
    **And its engine records** (SIP-0111, #2199): the replay harness's runs under
    ``var/engine_replay/`` (each arm's every request and stream event, the scores and the gates'
@@ -71,13 +72,12 @@ import argparse
 import gzip
 import hashlib
 import io
-import json
 import os
 import re
 import subprocess
 import sys
 import tarfile
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from fnmatch import fnmatch
@@ -89,13 +89,20 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev"))
 import heldout_text_scan  # noqa: E402
 from checkouts import main_checkout  # noqa: E402
-
-sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev" / "ops"))
-from engine_switch import KEY_FILE as TENSORFOLD_KEY  # noqa: E402
-from engine_switch import api_key as tensorfold_api_key  # noqa: E402
+from deploy_secrets import (  # noqa: E402
+    MIN_SECRET_LEN,
+    PATTERNS,
+    Container,
+    Secret,
+    deploy_containers,
+    known_secrets,
+    split_public,
+    tracked_files_with,
+)
 
 RECORDS = Path("var") / "verification_sets"
 CAMPAIGNS = Path("var") / "campaigns"
+CAMPAIGN_LOGS = Path("var") / "campaign_logs"  # campaign_log_archive.py's (#3536)
 PROVENANCE = "examples/*/campaigns/provenance.yaml"
 #: SIP-0111's engine records: the replay harness's runs and the engine switches (#2199).
 ENGINE_RECORDS = (Path("var") / "engine_replay", Path("var") / "engine_switch")
@@ -105,24 +112,6 @@ _DAY = re.compile(r"(\d{4})-?(\d{2})-?(\d{2})")
 RELEASES = Path("site") / "content" / "releases"
 #: The held-out suites the records are scanned against, as the pre-push hook names them (#2830).
 HELDOUT_SUITES_ENV = "SQUADOPS_HELDOUT_SUITES"
-#: A variable whose NAME says it holds a secret. The value of anything else (a model name, a
-#: URL) appears in records legitimately and would bury a real hit.
-SECRET_NAME = re.compile(r"PASSWORD|SECRET|TOKEN|API_KEY|PRIVATE|CREDENTIAL|DSN|SALT|_KEY$", re.I)
-#: Shorter literals are named as unscanned rather than searched for: "admin" or a 4-digit pin
-#: would match every record and hide the real finding.
-MIN_SECRET_LEN = 6
-PATTERNS: dict[str, re.Pattern[str]] = {
-    "langfuse key": re.compile(r"\b[ps]k-lf-[0-9A-Za-z-]{8,}"),
-    "api key (sk-)": re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}"),
-    "jwt": re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
-    "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-}
-
-
-@dataclass(frozen=True)
-class Secret:
-    source: str  # where it came from, e.g. "secrets/db_password.txt" or ".env DB_PASSWORD"
-    value: str
 
 
 @dataclass(frozen=True)
@@ -203,8 +192,8 @@ def collect_campaigns(main: Path, tag: str) -> CampaignRecords:
     for prov in sorted(main.glob(PROVENANCE)):
         for c in (yaml.safe_load(prov.read_text(encoding="utf-8")) or {}).get("campaigns") or []:
             named[str(c["campaign_id"])] = datetime.fromisoformat(str(c["created"]))
-    root = main / CAMPAIGNS
-    on_box = sorted(p.name for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    root, logs = main / CAMPAIGNS, main / CAMPAIGN_LOGS
+    on_box = sorted({p.name for r in (root, logs) if r.is_dir() for p in r.iterdir() if p.is_dir()})
     unnamed = [cid for cid in on_box if cid not in named]
     if not named:
         return CampaignRecords([], [], [], unnamed)
@@ -218,8 +207,9 @@ def collect_campaigns(main: Path, tag: str) -> CampaignRecords:
         files = sorted(p for p in (root / cid).rglob("*") if p.is_file())
         log = root / f"{cid}.archive.log"
         files += [log] if log.is_file() else []
+        files += sorted(p for p in (logs / cid).rglob("*") if p.is_file())
         (carried if files else no_outputs).append(cid)
-        members += [((CAMPAIGNS / f.relative_to(root)).as_posix(), f) for f in files]
+        members += [(f.relative_to(main).as_posix(), f) for f in files]
     return CampaignRecords(members, carried, no_outputs, unnamed)
 
 
@@ -262,85 +252,6 @@ def collect_engine_records(main: Path, tag: str) -> EngineRecords:
         carried.append(named)
         members += [((rel / f.relative_to(main / rel)).as_posix(), f) for f in files]
     return EngineRecords(members, carried, undated)
-
-
-def _env_secrets(pairs: Iterable[tuple[str, str]], source: str) -> list[Secret]:
-    return [
-        Secret(f"{source} {key}", value)
-        for key, value in pairs
-        if SECRET_NAME.search(key) and value and not value.startswith("secret://")
-    ]
-
-
-def dotenv_pairs(path: Path) -> list[tuple[str, str]]:
-    pairs = []
-    for raw in path.read_text().splitlines() if path.is_file() else []:
-        key, sep, value = raw.strip().partition("=")
-        if sep and not key.startswith("#"):
-            pairs.append((key.strip().removeprefix("export "), value.strip().strip("'\"")))
-    return pairs
-
-
-def deploy_env_pairs() -> list[tuple[str, str]]:
-    """``(name, value)`` from every running ``squadops-*`` container's environment. A deploy
-    that cannot be read refuses the scan: the attach runs at the cut, with the deploy up."""
-    names = subprocess.run(
-        ["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True
-    )
-    if names.returncode != 0:
-        raise SystemExit(f"cannot read the running deploy: {names.stderr.strip()}")
-    pairs: list[tuple[str, str]] = []
-    for name in (n for n in names.stdout.split() if n.startswith("squadops-")):
-        env = subprocess.run(
-            ["docker", "inspect", "-f", "{{json .Config.Env}}", name],
-            capture_output=True,
-            text=True,
-        )
-        for item in json.loads(env.stdout or "[]") if env.returncode == 0 else []:
-            key, _, value = item.partition("=")
-            if key.startswith("SQUADOPS__") or SECRET_NAME.search(key):
-                pairs.append((key, value))
-    return pairs
-
-
-def known_secrets(main: Path, deploy_pairs: Sequence[tuple[str, str]]) -> list[Secret]:
-    secrets = [
-        Secret(f"secrets/{p.name}", p.read_text().strip())
-        for p in sorted((main / "secrets").glob("*"))
-        if p.is_file()
-    ]
-    secrets += _env_secrets(dotenv_pairs(main / ".env"), ".env")
-    secrets += _env_secrets(deploy_pairs, "deploy env")
-    if TENSORFOLD_KEY.is_file():
-        secrets.append(Secret("TensorFold's API key", tensorfold_api_key(TENSORFOLD_KEY)))
-    return secrets
-
-
-def tracked_files_with(main: Path, value: str) -> list[str]:
-    """The repository's tracked files whose text holds ``value`` (``git grep -F``). A value
-    committed there is public already, so the tarball cannot leak it. An untracked file (the
-    deploy's ``.env``) never counts: only what the public repository already carries is public.
-    The value is a secret, so it goes in on git's input: an argument is readable by every account
-    on the box (#3770)."""
-    done = subprocess.run(
-        ["git", "-C", str(main), "grep", "-F", "-l", "-z", "-f", "-", "--"],
-        input=f"{value}\n",
-        capture_output=True,
-        text=True,
-    )
-    return [path for path in done.stdout.split("\0") if path] if done.returncode == 0 else []
-
-
-def split_public(
-    secrets: Sequence[Secret], find: Callable[[str], list[str]]
-) -> tuple[list[Secret], dict[str, str]]:
-    """The secrets to scan, and those whose value the public repository already carries, each
-    with the tracked file that carries it. The 2.0.0 cut's scan refused every campaign log: the
-    Keycloak database password, committed in docker-compose.yml, is also the auth provider's name
-    the runtime logs print. A public value cannot leak through the tarball; it is named, never
-    silently dropped."""
-    public = {s.source: paths[0] for s in secrets if (paths := find(s.value))}
-    return [s for s in secrets if s.source not in public], public
 
 
 def scan(members: Sequence[tuple[str, Path]], secrets: Sequence[Secret]) -> list[Hit]:
@@ -545,7 +456,7 @@ def _refused(hits: Sequence[Hit], heldout: Sequence[tuple[str, dict[str, str]]])
 def main(
     argv: Sequence[str] | None = None,
     *,
-    deploy_pairs: Sequence | None = None,
+    containers: Sequence[Container] | None = None,
     public_in: Callable[[str], list[str]] | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> int:
@@ -599,14 +510,18 @@ def main(
         )
         return 1
     secrets, public = split_public(
-        known_secrets(main_path, deploy_env_pairs() if deploy_pairs is None else deploy_pairs),
+        known_secrets(
+            main_path,
+            deploy_containers() if containers is None else containers,
+            to_publish=True,
+        ),
         public_in or (lambda value: tracked_files_with(main_path, value)),
     )
     short = [s.source for s in secrets if len(s.value) < MIN_SECRET_LEN]
     unscanned = [f"unscanned (shorter than {MIN_SECRET_LEN} chars): {source}" for source in short]
     unscanned += [
         f"not scanned, already public: the value of {source} is committed in {path}"
-        for source, path in public.items()
+        for source, path in public
     ]
     hits = scan(members, secrets)
     heldout = heldout_hits(members, markers)

@@ -6,6 +6,8 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 from adapters.remote_execution.memory_worker_registry_store import MemoryWorkerRegistryStore
 from squadops.remote_execution.registry import WorkerRegistry
 from tests.unit.remote_execution.registry_contract import (
@@ -74,3 +76,33 @@ async def test_one_play_that_cant_be_withheld_stops_them_all_before_any_is_chang
     assert await registry.operation(ids[0]) == before
     said = capsys.readouterr().err
     assert f"{ids[1]}: queued, not settled" in said and "rop-none: no such operation" in said
+
+
+async def test_after_a_restore_the_listed_plays_it_holds_are_emptied_and_the_rest_are_said(
+    tmp_path, capsys
+):
+    """Bug caught: a backup taken before one of the listed plays existed refuses the whole list,
+    and the plays it does hold keep their content."""
+    registry, ids = await _registry_with(settled=1, waiting=0)
+    names = tmp_path / "plays.txt"
+    names.write_text(f"# a note\n\n{ids[0]}  # why\nrop-later\n")
+
+    done = await script.withhold(registry, script.listed(names), apply=True, absent_is_fine=True)
+
+    assert done == 0
+    assert (await registry.operation(ids[0])).result.records == ()
+    assert "rop-later  isn't in this database" in capsys.readouterr().out
+
+
+async def test_a_listed_play_that_isnt_settled_still_stops_them_all(tmp_path):
+    registry, ids = await _registry_with(settled=1, waiting=1)
+    before = await registry.operation(ids[0])
+    assert await script.withhold(registry, ids, apply=True, absent_is_fine=True) == 1
+    assert await registry.operation(ids[0]) == before
+
+
+@pytest.mark.parametrize("asked", [[], ["rop-1", "--listed"]])
+def test_the_plays_are_named_or_the_lists_and_never_neither_or_both(asked, capsys):
+    with pytest.raises(SystemExit):
+        script.main(asked)
+    assert "name the operations, or give --listed" in capsys.readouterr().err

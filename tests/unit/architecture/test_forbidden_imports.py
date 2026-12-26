@@ -165,6 +165,10 @@ COMPOSITION_ROOTS: dict[str, str] = {
         "the worker launcher's wiring: its machine's files and processes, and the machine its "
         "provider's tool takes over (SIP-0117 R5.64)"
     ),
+    "squadops.deploy.main": (
+        "the deploy service's wiring: the host it deploys on, its journal's file and the realm's "
+        "keys (SIP-0119 §3.1)"
+    ),
     "squadops.bootstrap": "the bootstrap package: system composition, the doctor's checks, the secrets provider",
 }
 

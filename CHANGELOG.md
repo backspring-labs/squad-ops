@@ -6,6 +6,22 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A service puts a named revision in service, verifies it, and returns to the last one that was verified** (#3532,
+  SIP-0119). It runs on the deploy's host, apart from the runtime, and answers while the runtime is down. It takes a
+  revision and an action, and never a command. **It isn't installed on any box yet:** `docs/ops/deploy_route.md`.
+  - `squadops deploys`: `current`, `request rehearse|deploy|rollback`, `verify`, `authorize`, `show`, `list`, `procedure`. The
+    owner authorizes each revision, and whoever asked for a deploy can't verify it.
+  - The box is held until a verification matches: images, every framework file in the containers, migrations and health,
+    each read against the commit. No cycle starts on a revision nobody verified.
+  - A rollback builds nothing. It uses the images that were verified, kept by id. Where a migration needs it, it restores the
+    backup by the owner's word, with everything that writes stopped and refused by the database until the older runtime
+    starts.
+  - A rehearsal builds a revision and starts it on a copy of the last backup, on a network with no way out.
+  - A restore that stops or fails goes on from what it still owes when the rollback is asked for again. Until the withheld
+    plays are emptied and every table reads as the backup has it, the database lets no writer in.
+  - Every step is in a journal before it starts. How to recover: `docs/ops/deploy_recovery.md`, which the service serves too.
+  - `squadops box deploy-hold release` is the owner's own way to give the box back, after a recovery by hand.
+  - `withhold_stored_plays.py --listed` empties the plays that a restore of an older backup brings back.
 - **A counted Campaign can have the inference engine to itself** (#3541, SIP-0109 §24fv). A Campaign's policy may say
   `engine_reserved: true`. While it is live, TensorFold answers the squad and the Campaign's supervisor and refuses every
   other client with `401`, no other cycle is launched beside it, and its record carries the engine's own counts of whom it
@@ -18,7 +34,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - **To use it,** name the supervisor's label in `.env` (`SQUADOPS_ENGINE_SUPERVISOR_CLIENT`), and give each operator's
     line its new form once (`docs/ops/credential_rotation.md`, the `keep` word). A launch waits and says so until then.
 - **A deploy can hold the box, and the runtime says which deploy it is part of** (#3532, SIP-0109 §24fu, SIP-0119 §3.5).
-  The runtime's half of the deploy route: the deploy service itself isn't in this change, and nothing takes the hold yet.
+  The runtime's half of the deploy route.
   - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
     launches and no run starts. The hold has no expiry: a Campaign's launch waits without spending its attempts, and a
     queued run waits for as long as it lasts. It is refused while a run is in flight or a Campaign is live, a paused or an
@@ -108,6 +124,21 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   running now and since when are at the top. `GET /api/v1/campaigns/{campaign}/model-use` gives the calls and tokens of
   every cycle the Campaign launched, by task type and by cycle. It is the sum the Campaign's token budget acts on, and
   it names each run it has no record of.
+- **A Campaign's reviewer reads its container logs without a shell** (#3536, SIP-0109 §24fi).
+  `GET /api/v1/campaigns/{campaign}/logs` lists them by cycle, and `…/logs/{cycle}/{container}` gives one. They need
+  `scenarios:review`, and refuse whoever implements or acted in the Campaign.
+  - `campaign_log_archive.py` now writes `var/campaign_logs/<campaign>/<cycle>/`, which the runtime API mounts read-only.
+    It leaves out every entry that names other work or a held-out evaluation, and every one that names nothing if
+    another cycle ran just then. It takes every credential out.
+  - A window stays open until its last margin is over and every container's log was read. A log that couldn't be read is
+    named, never written as an empty one, and what was read of it before stays. A pass can be stopped at any point: a
+    log's file is never changed, and the manifest names the current one.
+  - The archive and the scan of a release's records refuse to go on when one container's credentials can't be read. They
+    class each value by itself, so a published value no longer hides a private one that has the same name.
+  - The scan of a release's records also looks for GitHub tokens.
+  - `--open --follow` keeps every Campaign's logs, and `squadops-campaign-logs` is its host unit
+    (`install_host_unit.sh`).
+  - A deploy that runs before this has no `var/campaign_logs`. `rebuild_and_deploy.sh` and the bootstrap make it.
 - **Time spent waiting is told from time spent working** (#3356, SIP-0109 §24fh).
   - *A Campaign:* the digest's scorecard gives how much of each increment's waiting was for a ruling. The evidence
     package is version 10, and holds how long each gate waited after its run ended.

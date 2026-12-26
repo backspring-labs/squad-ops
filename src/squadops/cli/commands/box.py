@@ -23,6 +23,8 @@ from squadops.cli.output import print_detail, print_error, print_json, print_suc
 app = typer.Typer(name="box", help="The box: who holds it (SIP-0109 §9.3, §24dw)")
 lease_app = typer.Typer(name="lease", help="The operator's lease on the box, outside campaigns")
 app.add_typer(lease_app, name="lease")
+hold_app = typer.Typer(name="deploy-hold", help="A deploy's hold on the box (SIP-0119 §3.5)")
+app.add_typer(hold_app, name="deploy-hold")
 
 _DURATION = re.compile(r"^(\d+)([smh]?)$")
 _UNIT_S = {"": 1, "s": 1, "m": 60, "h": 3600}
@@ -158,6 +160,20 @@ def release(
     key = idempotency_key or f"cli-{uuid.uuid4().hex}"
     body = {"reason": reason, "idempotency_key": key}
     _result(ctx, _call(ctx, "post", "/api/v1/box/lease/release", json=body), key)
+
+
+@hold_app.command("release")
+def release_deploy_hold(
+    ctx: typer.Context,
+    deploy_id: str = typer.Argument(..., help="The deploy that holds it, as `lease show` names it"),
+    reason: str = typer.Option(..., "--reason", help="Why: recorded on the hold's log"),
+    idempotency_key: str | None = typer.Option(None, "--idempotency-key"),
+):
+    """The owner's own release, for a deploy recovered by hand. The deploy service gives the box
+    back by itself, once a verification matches: what runs now was verified by nobody."""
+    key = idempotency_key or f"cli-{uuid.uuid4().hex}"
+    body = {"deploy_id": deploy_id, "reason": reason, "idempotency_key": key}
+    _result(ctx, _call(ctx, "post", "/api/v1/box/deploy-hold/release", json=body), key)
 
 
 def _result(ctx: typer.Context, data: dict, key: str) -> None:

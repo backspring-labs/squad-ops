@@ -1,0 +1,34 @@
+# TEMPLATE — not a valid unit as committed. __USER__ and __REPO_ROOT__ are substituted by
+# scripts/dev/ops/install_host_unit.sh, because the user and checkout path differ per machine and
+# a hardcoded one would be wrong everywhere but here.
+#
+# Keeps every open Campaign's container logs (#1710), as its reviewer reads them through the
+# runtime API (#3536, SIP-0109 §24fi). Without it, somebody with a shell on the box has to start
+# scripts/dev/campaign_log_archive.py beside each Campaign.
+#
+# It reads Docker's logs and Postgres as the deploy's own account, and its sandbox lets it write one
+# directory: var/campaign_logs, which the runtime API mounts read-only. That account can use Docker,
+# so the sandbox guards against a mistake in the script, not against somebody who controls it.
+# A long-running service, not a timer: a cycle still running is archived again on each pass.
+# Installed deliberately per machine, once: install_host_unit.sh squadops-campaign-logs
+[Unit]
+Description=SquadOps Campaign log archive: every open Campaign's container logs, for its reviewer
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__REPO_ROOT__
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=__REPO_ROOT__/.venv/bin/python __REPO_ROOT__/scripts/dev/campaign_log_archive.py --open --follow
+Restart=always
+# After a boot, Postgres's container takes a while to answer.
+RestartSec=60
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=__REPO_ROOT__/var/campaign_logs
+
+[Install]
+WantedBy=multi-user.target

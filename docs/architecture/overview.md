@@ -14,7 +14,8 @@ models and decisions around them, and `adapters/` implements the ports against r
 - **Only the composition roots import `adapters.*`** (#154, `test_forbidden_imports.py`): the runtime
   API's wiring (`squadops.api.runtime`), the agent container's (`squadops.agents.entrypoint`), the
   sandbox service's (`squadops.sandbox.main`), the remote worker's
-  and its launcher's (`squadops.remote_execution.worker_main`, `launcher_main`) and the bootstrap
+  and its launcher's (`squadops.remote_execution.worker_main`, `launcher_main`), the deploy
+  service's (`squadops.deploy.main`) and the bootstrap
   package (`squadops.bootstrap`). Every other domain module receives its ports by injection. `docs/architecture/composition-roots.md` is
   the full standard: a root delegates each binding to the adapter package's factory, with typed
   configuration and a required selector.
@@ -106,6 +107,13 @@ its collaborators: run admission, provisioning and completion, task dispatch and
 correction runner and repair, patch acceptance, the pulse-boundary runner, the framing and workload
 gates, cycle evidence and benchmark regrading. It reaches infrastructure only through ports, and sits
 above `cycles`, `campaigns`, `capabilities` and `stacks`: it imports them, and they don't import it.
+
+### `squadops.deploy`
+The deploy service (SIP-0119): a deploy, a rollback and a rehearsal as ordered steps, each written in
+a journal before it begins (`service`, `journal`), the rules that decide what may be deployed, what a
+rollback returns to and when a restore is needed (`rules`), the baseline a verifier's reading is
+judged by (`baseline`), its HTTP interface (`api`) and its entrypoint (`main`, a composition root). It
+runs on the host, apart from what it deploys. Its ports are in `squadops.ports.deploy`.
 
 ### `squadops.events`
 The cycle lifecycle event system: event types, payload models and the public emission API. The bus
@@ -222,6 +230,11 @@ Cycle infrastructure (SIP-0064, SIP-0066): the memory and Postgres cycle, campai
 profile registries, the filesystem artifact vault, the Prefect workflow tracker and log forwarder, the
 config-backed project registry, and the factory that composes the executor from `squadops.execution`
 with the ports a root has bound.
+
+### `adapters.deploy`
+The deploy service's host (SIP-0119): git for the service's clone and the deploy's directory, Docker
+Compose for its containers and images, Postgres reached from inside its own container for the fence,
+the backups and a restore, the runtime API's client, the rehearsal, and the journal's file.
 
 ### `adapters.events`
 Cycle event buses: in-process and NoOp, the runtime event publisher, and their factory.

@@ -39,6 +39,7 @@ _ENTRY_MODULE = {
     "squadops.sandbox.main": "squadops.sandbox.main",
     "squadops.remote_execution.worker_main": "squadops.remote_execution.worker_main",
     "squadops.remote_execution.launcher_main": "squadops.remote_execution.launcher_main",
+    "squadops.deploy.main": "squadops.deploy.main",
     "squadops.bootstrap": "squadops.bootstrap",
 }
 
@@ -261,6 +262,12 @@ _EXPECTED_FACTORY_CALLS: dict[str, dict[str, int]] = {
     },
     # SIP-0117 R5.64: the machine the worker's launcher runs on.
     "squadops.remote_execution.launcher_main": {"create_launcher_host": 1},
+    # SIP-0119 §3.1: the host, the journal's file, and the realm whose tokens it takes.
+    "squadops.deploy.main": {
+        "create_deploy_host": 1,
+        "create_deploy_journal": 1,
+        "create_auth_provider": 1,
+    },
     # secret_provider_for is DEFINED here and called by the other roots; the binding this
     # package performs is the secrets adapter, through adapters.secrets.factory.
     "squadops.bootstrap": {"create_provider": 1},
@@ -306,6 +313,10 @@ _SELECTORS = (
     ("RemoteExecutionConfig", "provider", "SQUADOPS__REMOTE_EXECUTION__PROVIDER"),  # SIP-0117 R5.3
 )
 
+#: The deploy service's own (SIP-0119 §3.1). It runs on the host and in no compose service, and
+#: ``DeployServiceConfig`` is read by nothing else.
+_HOST_SELECTORS = (("DeployServiceConfig", "provider", "SQUADOPS__DEPLOY__PROVIDER"),)
+
 #: Selectors one root reads, in a section no other loader carries, with the compose service that
 #: names them (#2451). The runtime API's sandbox client carries the sandbox service's token, so
 #: the seven agents never load it: the section is optional in ``AppConfig`` and required where it
@@ -313,7 +324,7 @@ _SELECTORS = (
 _ONE_ROOT_SELECTORS = (
     ("SandboxClientConfig", "provider", "SQUADOPS__SANDBOX_CLIENT__PROVIDER", "runtime-api"),
 )
-_ALL_SELECTORS = _SELECTORS + tuple(row[:3] for row in _ONE_ROOT_SELECTORS)
+_ALL_SELECTORS = _SELECTORS + _HOST_SELECTORS + tuple(row[:3] for row in _ONE_ROOT_SELECTORS)
 
 
 @pytest.mark.parametrize(("model", "field", "env_key"), _ALL_SELECTORS)

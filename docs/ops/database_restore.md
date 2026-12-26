@@ -103,16 +103,13 @@ restoring one brings it back into the database. Nobody works on the restored dep
 ```bash
 MAIN=<a checkout of main>
 docker compose run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/main/src:/main \
-  -v "$MAIN/src:/main/src:ro" -v "$MAIN/adapters:/main/adapters:ro" \
-  -v "$MAIN/scripts/dev/withhold_stored_plays.py:/main/withhold.py:ro" runtime-api /main/withhold.py --apply \
-  rop-7ac63fe96af14bc890a5596e6f53e75e rop-a7792f20bee14920ad4600a3df1690ef \
-  rop-4bb3e03b75d34f66bf1b56354debaa06 rop-afb8c9040f684951bd111f2f2f35ff29 \
-  rop-5f4922c8ff3448e58f23c0927f2deebf rop-039d2db3a6c947529308e9035d2a6517 \
-  rop-9bec3e19a19e48429868ec886f736ec8 rop-c8280a13605f486aba85d20565aea586
+  -v "$MAIN/src:/main/src:ro" -v "$MAIN/adapters:/main/adapters:ro" -v "$MAIN/scripts/dev:/main/scripts:ro" \
+  runtime-api /main/scripts/withhold_stored_plays.py --apply --listed
 ```
 
 - **It is done when it exits 0 and each of the eight reads `withheld` or `was withheld already`.** On a backup from after
-  the removal it changes nothing. It prints ids, and never what a play held.
+  the removal it changes nothing. It prints ids, and never what a play held. The eight are listed in
+  `scripts/dev/withheld_plays.txt`.
 - **It takes its code from main and not from the image,** because an older revision's image doesn't have the rule.
 - **Rehearsed on 2026-12-22** on a throwaway server, with the oldest backup there was (2026-12-20). All eight held their
   steps, checks and evidence after the restore, and none did after the command. The other 521 stored plays were unchanged.
