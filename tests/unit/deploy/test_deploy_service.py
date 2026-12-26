@@ -985,6 +985,35 @@ def test_withheld_plays_that_couldnt_be_emptied_keep_the_database_closed(migrate
     assert not d.world.broken
 
 
+def test_restores_that_never_replaced_the_database_add_nothing_to_what_it_owes(migrated):
+    """Bugs caught: a restore that never came taken for the one in service, whose exchange is then
+    owed for ever; and one that did come still shown as the one before it."""
+    d = migrated
+    backup = d.service.records()[0].backup.name
+    d.authorize(A, Covers.RESTORE, backup=backup)
+    d.world.before = _failing("empty_withheld_plays")
+    first = d.ask(ROLLBACK, A)
+    for _ in range(2):
+        d.authorize(A, Covers.RESTORE, backup=backup, hours=1)
+        d.world.before = _failing("restore")
+        assert d.ask(ROLLBACK, A).state is RecordState.FAILED
+        assert d.current["restore_unfinished"]["record_id"] == first.record_id
+    d.authorize(A, Covers.RESTORE, backup=backup, hours=1)
+    d.world.before = _failing("empty_withheld_plays")
+    replaced = d.ask(ROLLBACK, A)
+    assert len(d.world.kept) == 2
+    assert d.current["restore_unfinished"]["record_id"] == replaced.record_id
+    d.world.before = _failing("restore")
+    d.authorize(A, Covers.RESTORE, backup=backup, hours=1)
+    assert d.ask(ROLLBACK, A).state is RecordState.FAILED
+    d.world.before = lambda _: None
+    d.clock.now += timedelta(hours=2)
+
+    assert d.verify(d.ask(ROLLBACK, A).record_id).state is RecordState.VERIFIED
+    assert (d.world.db["withheld"], len(d.world.kept)) == (0, 2) and not d.world.broken
+    assert d.current["restore_unfinished"] is None
+
+
 def test_a_restore_whose_answer_was_lost_isnt_made_twice(migrated):
     """Bug caught: the exchange of the databases was made and its line never written, so the next
     rollback asks the owner for another restore, or owes nothing at all."""
@@ -1006,16 +1035,27 @@ def test_a_restore_whose_answer_was_lost_isnt_made_twice(migrated):
     assert not d.world.broken
 
 
-@pytest.mark.parametrize("restarted", [False, True], ids=["the same service", "after a restart"])
+@pytest.mark.parametrize(
+    ("restarted", "again"),
+    [(False, False), (True, False), (True, True)],
+    ids=["the same service", "after a restart", "after a restart, and a second restore"],
+)
 def test_a_restored_database_opened_by_hand_has_its_withheld_plays_emptied_all_the_same(
-    migrated, restarted
+    migrated, restarted, again
 ):
     """Bug caught: whoever recovers by hand never learns of the plays that the backup brought back,
-    and the next deploy or verification goes on over them."""
+    and the next deploy or verification goes on over them. So it is when a second restore began and
+    never replaced that database."""
     d = migrated
-    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    backup = d.service.records()[0].backup.name
+    d.authorize(A, Covers.RESTORE, backup=backup)
     d.world.before = _failing("empty_withheld_plays")
     d.ask(ROLLBACK, A)
+    if again:
+        d.authorize(A, Covers.RESTORE, backup=backup)
+        d.world.before = _failing("restore")
+        assert d.ask(ROLLBACK, A).state is RecordState.FAILED and len(d.world.kept) == 1
+        d.world.before = _failing("empty_withheld_plays")
     d.world.login, d.world.lease = True, None
     d.world.running = dict.fromkeys(d.world.running, True)
     d.authorize(B)
