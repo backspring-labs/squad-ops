@@ -12,6 +12,9 @@ from squadops.campaigns.box import OPERATOR_LEASE_MAX_S, OperatorLeaseEntry
 from squadops.campaigns.deploy_hold import DeployHoldEntry
 from squadops.runtime.models import FocusLease
 
+#: Something other than spaces.
+_WORDS = r"\S"
+
 
 class OperatorLeaseRequest(BaseModel):
     """Take the box: why, under which key, and for how long, at most an hour. Asking again
@@ -19,7 +22,7 @@ class OperatorLeaseRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(max_length=2000, pattern=_WORDS)
     idempotency_key: str = Field(min_length=1, max_length=200)
     expires_in_s: int = Field(gt=0, le=OPERATOR_LEASE_MAX_S)
 
@@ -29,7 +32,7 @@ class OperatorReleaseRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    reason: str = Field(min_length=1, max_length=2000)
+    reason: str = Field(max_length=2000, pattern=_WORDS)
     idempotency_key: str = Field(min_length=1, max_length=200)
 
 
@@ -63,10 +66,6 @@ class OperatorLeaseEntryResponse(BaseModel):
             refusal=e.refusal.value if e.refusal else None,
             reasons=list(e.reasons),
         )
-
-
-#: Something other than spaces.
-_WORDS = r"\S"
 
 
 class DeployHoldRequest(BaseModel):

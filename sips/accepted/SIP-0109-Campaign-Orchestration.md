@@ -9356,6 +9356,9 @@ operator's: that one ends by itself within the hour, and a deploy that failed wo
      operator's lease allows: it would go on afterwards on a framework it didn't start on. The two lists of states are
      two constants, `DEPLOYABLE_CAMPAIGN_STATES` and `QUIESCENT_CAMPAIGN_STATES`;
    - the supervisor, the operator or another deploy holds the box (`box_held`).
+
+   The runs are read again once the box is taken from the squad. A run that started in between is on the box, so the box
+   is given back and the request is refused with `run_in_flight`. The log keeps both rows.
 3. **Changing it while it holds.** The deploy that holds it asks again to move when it is overdue, and nothing refuses
    that. A rollback names the deploy it takes the hold over from (`supersedes`). No run and no campaign refuses it: what
    waits behind the hold is what the rollback is for. It is refused when the deploy named doesn't hold the box

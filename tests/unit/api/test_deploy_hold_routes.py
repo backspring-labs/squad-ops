@@ -228,3 +228,34 @@ def test_the_operator_cannot_take_or_give_back_a_deploys_box(world):
     )
     assert _refusal(taken)[2]["reasons"][0].startswith("the deploy deploy-7 holds the box, since")
     assert _refusal(given)[2]["refusal"] == "not_lease_holder"
+
+
+def test_a_run_that_starts_as_the_box_is_taken_gets_the_box_back(world):
+    """Bug caught: a run admitted between the reading of the runs and the hold, whose containers the
+    deploy then stops under it (#3532)."""
+    readings = [(), ("run_late",)]
+
+    async def read() -> tuple[str, ...]:
+        return readings.pop(0)
+
+    world.box.runs_running_or_queued = read
+    status, code, details = _refusal(_take(world, "deploy-7", "t1"))
+    assert (status, code) == (409, "DEPLOY_HOLD_REFUSED")
+    assert (details["refusal"], details["reasons"]) == ("run_in_flight", ["run run_late"])
+    world.identity = _identity(Role.ADMIN, user="ada")
+    held = world.client.get("/api/v1/box/lease").json()
+    assert held["lease"]["holder"] == "squad"
+    assert [(e["operation"], e["outcome"]) for e in held["deploy_hold_log"]] == [
+        ("release", "applied"),
+        ("acquire", "applied"),
+    ]
+
+
+def test_a_deploy_that_holds_the_box_moves_with_runs_waiting_behind_it(world):
+    """Bug caught: the second reading applied to a move, which gives the box to the very run that
+    waits for the deploy to end."""
+    assert _take(world, "deploy-7", "t1").status_code == 200
+    world.box.runs = ("run_waiting",)
+    assert _take(world, "deploy-7", "t2").json()["lease"]["holder"] == "deploy"
+    over = _take(world, "deploy-8", "t3", supersedes="deploy-7")
+    assert over.json()["lease"]["deploy_id"] == "deploy-8"

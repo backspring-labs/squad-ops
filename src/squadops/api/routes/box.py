@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from squadops.api.box_schemas import (
     BoxLeaseResponse,
@@ -60,6 +60,7 @@ from squadops.campaigns.deploy_hold import (
     DeployHoldChange,
     DeployHoldEntry,
     DeployHoldOperation,
+    DeployHoldRefusal,
     DeployHoldRefused,
 )
 from squadops.cycles.models import RunNotFoundError, RunStatus
@@ -168,7 +169,10 @@ async def take_deploy_hold(
     (``run_in_flight``), while a campaign has started and hasn't completed (``campaign_live``, a
     paused or an escalated one included), or while the supervisor, the operator or another deploy
     holds it (``box_held``). ``supersedes`` takes it over from the deploy it names, whatever runs,
-    and is refused when that one doesn't hold it (``not_hold_holder``)."""
+    and is refused when that one doesn't hold it (``not_hold_holder``).
+
+    The runs are read again once the box is taken from the squad. One that started between the first
+    reading and the hold is on the box, so the box is given back and the answer is the refusal."""
     actor, role = actor_from(identity)
     change = DeployHoldChange(
         operation=DeployHoldOperation.ACQUIRE,
@@ -180,8 +184,31 @@ async def take_deploy_hold(
         overdue_at=body.overdue_at,
         supersedes=body.supersedes,
     )
-    runs = await get_box_reader(request).runs_running_or_queued()
-    return await _change_deploy_hold(request, change, identity, runs)
+    reader = get_box_reader(request)
+    taken = await _change_deploy_hold(
+        request, change, identity, await reader.runs_running_or_queued()
+    )
+    now_held = taken.lease is not None and taken.lease.acquired_at == taken.entry.committed_at
+    if taken.replayed or body.supersedes is not None or not now_held:
+        return taken
+    started = await reader.runs_running_or_queued()
+    if not started:
+        return taken
+    given_back = DeployHoldChange(
+        operation=DeployHoldOperation.RELEASE,
+        deploy_id=body.deploy_id,
+        actor=actor,
+        actor_role=role,
+        reason="a run started as the box was taken",
+        idempotency_key=f"{body.idempotency_key}:given-back",
+    )
+    returned = await _change_deploy_hold(request, given_back, identity, ())
+    raise _hold_refused(
+        change.operation,
+        returned.entry.seq,
+        DeployHoldRefusal.RUN_IN_FLIGHT,
+        tuple(f"run {r}" for r in started),
+    )
 
 
 @router.post("/deploy-hold/release")
@@ -204,6 +231,21 @@ async def release_deploy_hold(
     return await _change_deploy_hold(request, change, identity, ())
 
 
+def _hold_refused(
+    operation: DeployHoldOperation,
+    seq: int,
+    refusal: DeployHoldRefusal | None,
+    reasons: tuple[str, ...],
+) -> HTTPException:
+    return http_error(
+        409,
+        "DEPLOY_HOLD_REFUSED",
+        f"the deploy's hold on the box can't {operation.value}: {refusal}"
+        + (f" ({'; '.join(reasons)})" if reasons else ""),
+        {"seq": seq, "refusal": str(refusal), "reasons": list(reasons)},
+    )
+
+
 async def _change_deploy_hold(
     request: Request,
     change: DeployHoldChange,
@@ -215,16 +257,8 @@ async def _change_deploy_hold(
         result = await registry.change_deploy_hold(change, runs_in_flight=runs)
     except DeployHoldRefused as refused:
         _audit(request, identity, refused.entry)
-        raise http_error(
-            409,
-            "DEPLOY_HOLD_REFUSED",
-            f"the deploy's hold on the box can't {change.operation.value}: {refused.entry.refusal}"
-            + (f" ({'; '.join(refused.entry.reasons)})" if refused.entry.reasons else ""),
-            {
-                "seq": refused.entry.seq,
-                "refusal": str(refused.entry.refusal),
-                "reasons": list(refused.entry.reasons),
-            },
+        raise _hold_refused(
+            change.operation, refused.entry.seq, refused.entry.refusal, refused.entry.reasons
         ) from refused
     if not result.replayed:
         _audit(request, identity, result.entry)

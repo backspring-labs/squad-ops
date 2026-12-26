@@ -360,6 +360,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
+  server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
   of a pause was answered 200 and held nothing, so the supervisor's resume set the Campaign running again. Any pause the
   owner makes now holds until the owner's own resume, and a pause that lands while a resume is being judged isn't
