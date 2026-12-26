@@ -18,6 +18,7 @@ import yaml
 from squadops.campaigns.models import ControlOperation, RefusalReason
 from squadops.cli.client import CLIError
 from squadops.cli.client import get_client as _get_client
+from squadops.cli.commands.box import deploy_hold_line
 from squadops.cli.forge_token import gh_token
 from squadops.cli.output import print_detail, print_error, print_json, print_success, print_table
 from squadops.cli.paging import limit_option, offset_option, say_when_full
@@ -624,7 +625,15 @@ def _show_lease(ctx: typer.Context, lease: dict | None) -> None:
     if lease is None:
         print_success("no lease recorded: the squad holds the box")
         return
-    holds = "holds the box" if lease["supervisor_holds"] else "does not hold the box"
+    deploys = deploy_hold_line(lease)
+    if deploys is not None:
+        print_success(deploys)
+        return
+    if lease["expires_at"] is None:
+        print_success(f"the squad holds the box, since {lease['acquired_at']}")
+        return
+    held = lease["supervisor_holds"] or lease.get("operator_holds")
+    holds = "holds the box" if held else "does not hold the box"
     print_success(
         f"{lease['holder']} ({lease['held_by']}) {holds}; campaign {lease['campaign_id']}, "
         f"acquired {lease['acquired_at']}, expires {lease['expires_at']}"

@@ -88,6 +88,12 @@ RUN set -e && \
     done && \
     rm -rf /tmp/plugins-src /tmp/plugins-built
 
+# The commit the image was built from (#80's source hash, `-dirty` from a modified tree), readable
+# with `docker inspect` as the other images' is (#3532). Last, so that a new commit rebuilds none of
+# the layers above. The deploy script passes it: the compose file's build has no such argument.
+ARG SOURCE_HASH=unknown
+LABEL org.opencontainers.image.revision="${SOURCE_HASH}"
+
 EXPOSE 4040
 
 HEALTHCHECK --interval=30s --timeout=10s --retries=3 \

@@ -169,6 +169,13 @@ class ProjectingCampaignRegistry(CampaignRegistryPort):
     async def operator_lease_log(self, *, limit: int = 50):
         return await self._inner.operator_lease_log(limit=limit)
 
+    async def change_deploy_hold(self, change, *, runs_in_flight: tuple[str, ...]):
+        """§24fu: a deploy's hold is no campaign's either, and its route audits it."""
+        return await self._inner.change_deploy_hold(change, runs_in_flight=runs_in_flight)
+
+    async def deploy_hold_log(self, *, limit: int = 50):
+        return await self._inner.deploy_hold_log(limit=limit)
+
     async def create_campaign(self, campaign: Campaign, **kwargs) -> TransitionResult:
         return await self._projected(self._inner.create_campaign(campaign, **kwargs))
 

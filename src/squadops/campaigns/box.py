@@ -1,10 +1,11 @@
 """The box: who holds it, and whether it is quiet (SIP-0109 §9.3; #1802).
 
-Pure decisions. One owner of the Spark at a time, held as a lease with an expiry: the squad, the
-supervisor at a campaign's increment gate, or, between campaigns, the operator (§24dw; #2287).
-Every cycle launch and run start refuses while the supervisor or the operator holds it, and every
-launch also needs a quiet box: every model an engine has loaded is a model the active deploy
-record declares (#1720). An engine that cannot be read is not quiet: the check fails closed.
+Pure decisions. One owner of the Spark at a time, held as a lease: the squad, the supervisor at a
+campaign's increment gate, the operator between campaigns (§24dw; #2287), or a deploy (§24fu;
+SIP-0119 §3.5). The supervisor's and the operator's end by themselves; a deploy's doesn't. Every
+cycle launch and run start refuses while anyone but the squad holds it, and every launch also needs
+a quiet box: every model an engine has loaded is a model the active deploy record declares (#1720).
+An engine that cannot be read is not quiet: the check fails closed.
 
 What is read, and by whom, is the caller's: the deploy record from the registry, each engine's
 loaded-model listing through its port. This module never reads anything.
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from squadops.campaigns.models import (
@@ -39,13 +40,21 @@ class LeaseHolder(StrEnum):
     SUPERVISOR = "supervisor"
     #: §24dw (#2287): the operator, for its own inference between campaigns, held by no campaign.
     OPERATOR = "operator"
+    #: §24fu (SIP-0119 §3.5): a deploy, from before it changes anything until its revision is
+    #: verified or rolled back. Its rules are ``deploy_hold``'s.
+    DEPLOY = "deploy"
+
+
+#: The holders whose lease ends by itself, so one that crashes can't hold the box forever.
+EXPIRING_HOLDERS = frozenset({LeaseHolder.SUPERVISOR, LeaseHolder.OPERATOR})
 
 
 @dataclass(frozen=True)
 class BoxLease:
-    """The box's one lease. The squad's holds no expiry; the supervisor's and the operator's
-    always do, so a holder that crashes cannot hold the box forever (§9.3, §24dw). Only the
-    supervisor's names a campaign."""
+    """The box's one lease. The supervisor's and the operator's always carry an expiry, so a holder
+    that crashes cannot hold the box forever (§9.3, §24dw). The squad's has none, and neither has a
+    deploy's: while nobody has verified what is in service, keeping the box is the safe side (§24fu).
+    Only the supervisor's names a campaign, and only a deploy's names a deploy."""
 
     holder: LeaseHolder
     held_by: str
@@ -53,22 +62,47 @@ class BoxLease:
     expires_at: datetime | None = None
     #: The campaign whose checkpoint the supervisor holds the box for.
     campaign_id: str | None = None
+    #: The deploy service's own id for the record that holds the box. SquadOps reads nothing in it.
+    deploy_id: str | None = None
+    #: When a deploy nobody has finished is overdue. The hold goes on past it.
+    overdue_at: datetime | None = None
+    #: When the runs were read again after a deploy took the box, and none was running. Until then
+    #: the hold is provisional: it keeps every launch out, and the deploy may change nothing yet.
+    confirmed_at: datetime | None = None
 
     def __post_init__(self) -> None:
-        if (self.holder is not LeaseHolder.SQUAD) != (self.expires_at is not None):
+        if (self.holder in EXPIRING_HOLDERS) != (self.expires_at is not None):
             raise ValueError("a supervisor's or operator's lease, and only one, carries an expiry")
         if self.holder is LeaseHolder.OPERATOR and self.campaign_id is not None:
             raise ValueError("the operator's lease is held outside every campaign")
+        deploys = self.holder is LeaseHolder.DEPLOY
+        if deploys != (self.deploy_id is not None) or deploys != (self.overdue_at is not None):
+            raise ValueError(
+                "a deploy's hold, and only one, names its deploy and when it is overdue"
+            )
+        if self.confirmed_at is not None and not deploys:
+            raise ValueError("only a deploy's hold is confirmed")
+        if deploys and self.campaign_id is not None:
+            raise ValueError("a deploy's hold is held outside every campaign")
 
     def holds(self, now: datetime) -> bool:
         """Whether someone other than the squad holds the box now."""
-        return self.expires_at is not None and now < self.expires_at
+        return self.deploy_holds() or (self.expires_at is not None and now < self.expires_at)
 
     def supervisor_holds(self, now: datetime) -> bool:
         return self.holder is LeaseHolder.SUPERVISOR and self.holds(now)
 
     def operator_holds(self, now: datetime) -> bool:
         return self.holder is LeaseHolder.OPERATOR and self.holds(now)
+
+    def deploy_holds(self) -> bool:
+        """Whether a deploy holds the box. It asks for no time: the hold ends only when it is given
+        back, however long it has been overdue."""
+        return self.holder is LeaseHolder.DEPLOY
+
+    def overdue(self, now: datetime) -> bool:
+        """Whether a deploy holds the box and nobody has finished it in its time."""
+        return self.overdue_at is not None and now >= self.overdue_at
 
     def expired(self, now: datetime) -> bool:
         return self.expires_at is not None and now >= self.expires_at
@@ -134,6 +168,9 @@ class LaunchRefusal(StrEnum):
     #: §24dw (#2287): the operator holds the box between campaigns. A campaign's launch waits for
     #: the release or the expiry without spending its attempts (``launch_blocking``).
     OPERATOR_HOLDS_THE_BOX = "operator_holds_the_box"
+    #: §24fu: a deploy holds the box. A campaign's launch waits for it as it does for the
+    #: operator's lease, and a queued run waits for as long as the hold lasts.
+    DEPLOY_HOLDS_THE_BOX = "deploy_holds_the_box"
     BOX_NOT_QUIET = "box_not_quiet"
     #: #3045: the cycle-create path refused the launch only because no worker is available for
     #: a tool its work requires. Not the box's own refusal: its attempts are counted on the
@@ -152,19 +189,16 @@ class LaunchVerdict:
 
 
 def launch_verdict(lease: BoxLease | None, quietness: Quietness, now: datetime) -> LaunchVerdict:
-    """Whether a cycle may launch on the box (§9.3). The lease is read first: a supervisor or
-    operator holding the box refuses whatever the box reads. An expired lease no longer holds
-    it, but the launch still needs a quiet box, so an operator model left resident refuses it."""
+    """Whether a cycle may launch on the box (§9.3). The lease is read first: a supervisor, an
+    operator or a deploy holding the box refuses whatever the box reads. An expired lease no longer
+    holds it, but the launch still needs a quiet box, so an operator model left resident refuses
+    it."""
     if lease is not None and lease.supervisor_holds(now):
-        return LaunchVerdict(
-            LaunchRefusal.SUPERVISOR_HOLDS_THE_BOX,
-            (f"the supervisor ({lease.held_by}) holds the box until {lease.expires_at:%H:%M:%SZ}",),
-        )
+        return LaunchVerdict(LaunchRefusal.SUPERVISOR_HOLDS_THE_BOX, (holder_line(lease, now),))
     if lease is not None and lease.operator_holds(now):
-        return LaunchVerdict(
-            LaunchRefusal.OPERATOR_HOLDS_THE_BOX,
-            (f"the operator ({lease.held_by}) holds the box until {lease.expires_at:%H:%M:%SZ}",),
-        )
+        return LaunchVerdict(LaunchRefusal.OPERATOR_HOLDS_THE_BOX, (holder_line(lease, now),))
+    if lease is not None and lease.deploy_holds():
+        return LaunchVerdict(LaunchRefusal.DEPLOY_HOLDS_THE_BOX, (holder_line(lease, now),))
     if not quietness.quiet:
         return LaunchVerdict(LaunchRefusal.BOX_NOT_QUIET, quietness.reasons)
     return LaunchVerdict(None)
@@ -178,6 +212,27 @@ def launch_verdict(lease: BoxLease | None, quietness: Quietness, now: datetime) 
 SQUAD_HOLDER_ID = "squadops"
 
 
+def holder_line(lease: BoxLease, now: datetime) -> str:
+    """Who holds the box and until when, as a refusal says it. A deploy's hold has no end to give:
+    it names the deploy's record, since when it holds, and whether its recovery is overdue."""
+    if lease.deploy_holds():
+        return (
+            f"the deploy {lease.deploy_id} holds the box, since {_moment(lease.acquired_at)} and "
+            "until the deploy service gives it back"
+            + (
+                f"; its recovery is overdue since {_moment(lease.overdue_at)}"
+                if lease.overdue_at is not None and lease.overdue(now)
+                else ""
+            )
+        )
+    return f"the {lease.holder} ({lease.held_by}) holds the box until {lease.expires_at:%H:%M:%SZ}"
+
+
+def _moment(at: datetime) -> str:
+    """The day as well as the time: a hold can last past midnight."""
+    return f"{at.astimezone(UTC):%Y-%m-%d %H:%M:%SZ}"
+
+
 def lease_refusal(
     operation: ControlOperation,
     current: BoxLease | None,
@@ -189,8 +244,8 @@ def lease_refusal(
     """Whether the lease may change as asked, read against the committed lease.
 
     - **Acquire:** only at the campaign's increment gate (its proposal run has ended); only
-      while no run is in flight on the box; and only when no other supervisor, and not the
-      operator, holds it. The same holder for the same campaign renews.
+      while no run is in flight on the box; and only when no other supervisor, no operator and
+      no deploy holds it. The same holder for the same campaign renews.
     - **Release:** only the holder of a live supervisor lease gives it back. A lease that has
       expired, or the squad's own, is released by anyone: it holds nothing.
     """
@@ -258,6 +313,11 @@ QUIESCENT_CAMPAIGN_STATES = frozenset(
     {CampaignState.DRAFT, CampaignState.PAUSED, CampaignState.ESCALATED, CampaignState.COMPLETED}
 )
 
+#: The states a deploy may take the box beside (SIP-0119 §3.5, §24fu): not yet started, or ended. A
+#: paused or an escalated campaign launches nothing by itself, but it goes on afterwards, on a
+#: framework it didn't start on, so a deploy waits until it is finished or aborted.
+DEPLOYABLE_CAMPAIGN_STATES = frozenset({CampaignState.DRAFT, CampaignState.COMPLETED})
+
 
 class OperatorLeaseOperation(StrEnum):
     ACQUIRE = "acquire"
@@ -269,7 +329,7 @@ class OperatorLeaseRefusal(StrEnum):
     RUN_IN_FLIGHT = "run_in_flight"
     #: A campaign is live: it could launch while the operator holds the box.
     CAMPAIGN_LIVE = "campaign_live"
-    #: The supervisor, or another operator, holds it.
+    #: The supervisor, another operator or a deploy holds it.
     BOX_HELD = "box_held"
     #: A release by someone who doesn't hold the box.
     NOT_LEASE_HOLDER = "not_lease_holder"
@@ -339,22 +399,18 @@ def operator_lease_refusal(
     mine = held is not None and held.holder is LeaseHolder.OPERATOR and held.held_by == change.actor
     if change.operation is OperatorLeaseOperation.RELEASE:
         if held is not None and not mine:
-            return OperatorLeaseRefusal.NOT_LEASE_HOLDER, (_holder_line(held),)
+            return OperatorLeaseRefusal.NOT_LEASE_HOLDER, (holder_line(held, now),)
         return None, ()
     if mine:
         return None, ()
     if held is not None:
-        return OperatorLeaseRefusal.BOX_HELD, (_holder_line(held),)
+        return OperatorLeaseRefusal.BOX_HELD, (holder_line(held, now),)
     if runs_in_flight:
         return OperatorLeaseRefusal.RUN_IN_FLIGHT, tuple(f"run {r}" for r in runs_in_flight)
     live = [(c, state) for c, state in live_campaigns if state not in QUIESCENT_CAMPAIGN_STATES]
     if live:
         return OperatorLeaseRefusal.CAMPAIGN_LIVE, tuple(f"campaign {c} is {s}" for c, s in live)
     return None, ()
-
-
-def _holder_line(lease: BoxLease) -> str:
-    return f"the {lease.holder} ({lease.held_by}) holds the box until {lease.expires_at:%H:%M:%SZ}"
 
 
 def operator_leased(

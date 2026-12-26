@@ -25,6 +25,9 @@ ROLE_PURPOSE: dict[str, str] = {
     Role.CAMPAIGN_SUPERVISOR: "A Campaign's supervisor (SIP-0109 §13).",
     Role.CAMPAIGN_TRIAGE: "A Campaign's triage reader (#1719).",
     Role.OUTCOME_REVIEWER: "A held-out evaluation's reviewer (SIP-0113 §10ag).",
+    Role.DEPLOYER: "Whoever asks the deploy service for a deploy (SIP-0119 §3.3).",
+    Role.DEPLOY_VERIFIER: "Whoever verifies a deploy, never its deployer (SIP-0119 §3.3).",
+    Role.DEPLOY_SERVICE: "The deploy service's own service identity (SIP-0119 §3.5).",
 }
 
 

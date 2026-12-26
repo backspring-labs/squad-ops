@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 
 import asyncpg
 
-from squadops.campaigns import box, lifecycle
+from squadops.campaigns import box, deploy_hold, lifecycle
 from squadops.campaigns.box import BoxLease, LeaseHolder
 from squadops.campaigns.close_contribution import closing_binding
 from squadops.campaigns.models import (
@@ -339,6 +339,66 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
             raise box.OperatorLeaseRefused(entry)
         return box.OperatorLeaseResult(entry, False, lease)
 
+    async def deploy_hold_log(self, *, limit: int = 50) -> list[deploy_hold.DeployHoldEntry]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_DEPLOY_HOLD_COLUMNS} FROM box_deploy_hold_log "
+                "ORDER BY seq DESC LIMIT $1",
+                limit,
+            )
+        return [_row_to_deploy_hold_entry(r) for r in rows]
+
+    async def change_deploy_hold(
+        self, change: deploy_hold.DeployHoldChange, *, runs_in_flight: tuple[str, ...]
+    ) -> deploy_hold.DeployHoldResult:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                # The lease's lock first, as every change of the lease takes it: the key, the lease
+                # and the log's next number are read under it.
+                row = await conn.fetchrow(
+                    f"SELECT {_LEASE_COLUMNS} FROM box_lease WHERE box_id = 'box' FOR UPDATE"
+                )
+                current = _row_to_lease(row) if row else None
+                now = _now()
+                prior = await conn.fetchrow(
+                    f"SELECT {_DEPLOY_HOLD_COLUMNS} FROM box_deploy_hold_log "
+                    "WHERE idempotency_key = $1",
+                    change.idempotency_key,
+                )
+                replay = deploy_hold.replayed(
+                    _row_to_deploy_hold_entry(prior) if prior else None, change, current, now
+                )
+                if replay is not None:
+                    return replay
+                live = tuple(
+                    (r["campaign_id"], CampaignState(r["state"]))
+                    for r in await conn.fetch(
+                        "SELECT campaign_id, state FROM campaigns WHERE state <> ALL($1::text[])",
+                        [s.value for s in box.DEPLOYABLE_CAMPAIGN_STATES],
+                    )
+                )
+                refusal, reasons = deploy_hold.deploy_hold_refusal(
+                    change, current, now, runs_in_flight=runs_in_flight, live_campaigns=live
+                )
+                seq = await conn.fetchval(
+                    "SELECT coalesce(max(seq), 0) + 1 FROM box_deploy_hold_log"
+                )
+                lease = deploy_hold.deploy_held(change, current, now, refusal)
+                entry = deploy_hold.deploy_hold_entry(
+                    change, seq, now, refusal, reasons, lease=lease
+                )
+                await conn.execute(
+                    f"INSERT INTO box_deploy_hold_log ({_DEPLOY_HOLD_COLUMNS}) "
+                    f"VALUES ({_placeholders(_DEPLOY_HOLD_COLUMNS)})",
+                    *_deploy_hold_entry_args(entry),
+                )
+                if lease is not None:
+                    await _write_lease(conn, lease)
+        # A refusal is raised only after its row's transaction has committed.
+        if refusal is not None:
+            raise deploy_hold.DeployHoldRefused(entry)
+        return deploy_hold.DeployHoldResult(entry, False, lease)
+
     async def mark_launch_intent_launched(
         self, launch_id: str, cycle_id: str, *, actor: str
     ) -> TransitionResult:
@@ -559,23 +619,29 @@ async def _mark_superseded(conn: asyncpg.Connection, superseded: LaunchIntent | 
     )
 
 
-_LEASE_COLUMNS = "holder, held_by, campaign_id, acquired_at, expires_at"
+_LEASE_COLUMNS = (
+    "holder, held_by, campaign_id, acquired_at, expires_at, deploy_id, overdue_at, confirmed_at"
+)
 
 
 async def _write_lease(conn: asyncpg.Connection, lease: BoxLease) -> None:
     # An upsert, not an update: a lease row that went missing (a truncated campaigns table
     # cascades to it) must not turn a committed change into one that wrote nothing.
     await conn.execute(
-        "INSERT INTO box_lease (box_id, holder, held_by, campaign_id, acquired_at, expires_at) "
-        "VALUES ('box', $1, $2, $3, $4, $5) ON CONFLICT (box_id) DO UPDATE SET "
+        f"INSERT INTO box_lease (box_id, {_LEASE_COLUMNS}) "
+        "VALUES ('box', $1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (box_id) DO UPDATE SET "
         "holder = EXCLUDED.holder, held_by = EXCLUDED.held_by, "
         "campaign_id = EXCLUDED.campaign_id, acquired_at = EXCLUDED.acquired_at, "
-        "expires_at = EXCLUDED.expires_at",
+        "expires_at = EXCLUDED.expires_at, deploy_id = EXCLUDED.deploy_id, "
+        "overdue_at = EXCLUDED.overdue_at, confirmed_at = EXCLUDED.confirmed_at",
         lease.holder.value,
         lease.held_by,
         lease.campaign_id,
         lease.acquired_at,
         lease.expires_at,
+        lease.deploy_id,
+        lease.overdue_at,
+        lease.confirmed_at,
     )
 
 
@@ -618,6 +684,50 @@ def _row_to_operator_entry(row: asyncpg.Record) -> box.OperatorLeaseEntry:
     )
 
 
+_DEPLOY_HOLD_COLUMNS = (
+    "seq, operation, outcome, deploy_id, actor, actor_role, reason, idempotency_key, "
+    "committed_at, overdue_at, supersedes, held_since, refusal, reasons"
+)
+
+
+def _deploy_hold_entry_args(e: deploy_hold.DeployHoldEntry) -> tuple:
+    return (
+        e.seq,
+        e.operation.value,
+        e.outcome.value,
+        e.deploy_id,
+        e.actor,
+        e.actor_role,
+        e.reason,
+        e.idempotency_key,
+        e.committed_at,
+        e.overdue_at,
+        e.supersedes,
+        e.held_since,
+        e.refusal.value if e.refusal else None,
+        list(e.reasons),  # the pool's codec encodes it (never a json.dumps, #3346)
+    )
+
+
+def _row_to_deploy_hold_entry(row: asyncpg.Record) -> deploy_hold.DeployHoldEntry:
+    return deploy_hold.DeployHoldEntry(
+        seq=row["seq"],
+        operation=deploy_hold.DeployHoldOperation(row["operation"]),
+        outcome=ControlOutcome(row["outcome"]),
+        deploy_id=row["deploy_id"],
+        actor=row["actor"],
+        actor_role=row["actor_role"],
+        reason=row["reason"],
+        idempotency_key=row["idempotency_key"],
+        committed_at=row["committed_at"],
+        overdue_at=row["overdue_at"],
+        supersedes=row["supersedes"],
+        held_since=row["held_since"],
+        refusal=deploy_hold.DeployHoldRefusal(row["refusal"]) if row["refusal"] else None,
+        reasons=tuple(row["reasons"]),
+    )
+
+
 def _row_to_lease(row: asyncpg.Record) -> BoxLease:
     return BoxLease(
         holder=LeaseHolder(row["holder"]),
@@ -625,6 +735,9 @@ def _row_to_lease(row: asyncpg.Record) -> BoxLease:
         acquired_at=row["acquired_at"],
         expires_at=row["expires_at"],
         campaign_id=row["campaign_id"],
+        deploy_id=row["deploy_id"],
+        overdue_at=row["overdue_at"],
+        confirmed_at=row["confirmed_at"],
     )
 
 

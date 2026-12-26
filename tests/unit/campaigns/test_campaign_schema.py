@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from squadops.campaigns.box import LeaseHolder, OperatorLeaseOperation, OperatorLeaseRefusal
+from squadops.campaigns.deploy_hold import DeployHoldOperation, DeployHoldRefusal
 from squadops.campaigns.models import (
     CampaignOutcome,
     CampaignState,
@@ -23,6 +24,7 @@ from squadops.campaigns.models import (
     LaunchIntentState,
     RefusalReason,
 )
+from squadops.cycles.deploy_record import VerificationResult
 
 _MIGRATIONS = Path(__file__).resolve().parents[3] / "infra" / "migrations"
 
@@ -54,8 +56,13 @@ def _check_values(sql: str, column: str) -> set[str]:
         ("2000_campaign_branch_rebased.sql", "state", LaunchIntentState),
         # Replaced whole by 2002 (a resume not delegated to the operator's supervisor, §24da).
         ("2002_campaign_resume_not_delegated.sql", "refusal", RefusalReason),
-        # Replaced by 2005 (the operator's lease outside every campaign, §24dw).
-        ("2005_box_operator_lease.sql", "holder", LeaseHolder),
+        # Replaced by 2005 (the operator's lease outside every campaign, §24dw), and again by 2306
+        # (a deploy's hold, §24fu).
+        ("2306_box_deploy_hold.sql", "holder", LeaseHolder),
+        ("2306_box_deploy_hold.sql", "operation", DeployHoldOperation),
+        ("2306_box_deploy_hold.sql", "outcome", ControlOutcome),
+        ("2306_box_deploy_hold.sql", "refusal", DeployHoldRefusal),
+        ("2306_box_deploy_hold.sql", "result", VerificationResult),
         ("2005_box_operator_lease.sql", "operation", OperatorLeaseOperation),
         ("2005_box_operator_lease.sql", "outcome", ControlOutcome),
         ("2005_box_operator_lease.sql", "refusal", OperatorLeaseRefusal),

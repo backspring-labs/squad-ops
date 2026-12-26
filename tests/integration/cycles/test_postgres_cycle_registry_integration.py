@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -952,6 +952,36 @@ class TestFullRunLifecycle:
         completed = await registry.update_run_status(created.run_id, RunStatus.COMPLETED)
         assert completed.status == RunStatus.COMPLETED
         assert completed.finished_at is not None
+
+    async def test_the_runs_on_the_box_are_read_in_every_project_with_their_campaign(
+        self, registry
+    ):
+        """#3532. Bugs caught: a reading that leaves out a project, or a run in a cycle outside every
+        campaign, so the box is given away beside it; and one that fails to read a status as the
+        table holds it, which finds nothing and reads as a quiet box."""
+        older = _NOW - timedelta(days=40)
+        found = {}
+        for name, project, campaign, created_at in (
+            ("running", "app-a", "cmp_box00000001", older),
+            ("queued", "app-b", None, _NOW),
+            ("paused", "app-a", None, _NOW),
+        ):
+            cycle = _make_cycle(project_id=project, campaign_id=campaign, created_at=created_at)
+            await registry.create_cycle(cycle)
+            found[name] = (await registry.create_run(_make_run(cycle.cycle_id))).run_id
+        await registry.update_run_status(found["running"], RunStatus.RUNNING)
+        await registry.update_run_status(found["paused"], RunStatus.RUNNING)
+        await registry.update_run_status(found["paused"], RunStatus.PAUSED)
+        ours = set(found.values())
+
+        async def read(*statuses: RunStatus) -> list[tuple[str, str | None]]:
+            return [x for x in await registry.runs_in_status(statuses) if x[0] in ours]
+
+        assert await read(RunStatus.RUNNING) == [(found["running"], "cmp_box00000001")]
+        assert await read(RunStatus.RUNNING, RunStatus.QUEUED) == [
+            (found["running"], "cmp_box00000001"),
+            (found["queued"], None),
+        ]
 
 
 class TestGateDecisionFlow:

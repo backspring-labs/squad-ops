@@ -728,9 +728,13 @@ def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wai
             "operator (ada) until 10:30:00Z",
             ["the operator (ada) until 10:30:00Z holds the box's lease"],
         ),
+        (
+            "deploy (svc), until it is given back,",
+            ["the deploy (svc), until it is given back, holds the box's lease"],
+        ),
         ("", []),
     ],
-    ids=["the operator holds the box", "the squad holds it"],
+    ids=["the operator holds the box", "a deploy holds it", "the squad holds it"],
 )
 def test_the_switch_reads_a_held_lease_as_work_on_the_box(monkeypatch, lease, held):
     """SIP-0109 §24dw (#2287). Bug caught: a switch moving the engine an operator's lease holds

@@ -1,4 +1,5 @@
-"""#1720 against real Postgres: migration 1050's table takes a deploy record and gives it back.
+"""#1720 against real Postgres: migration 1050's table takes a deploy record and gives it back, and
+2306's takes its verifications (#3532).
 
 The unit tests run the memory twin; only this proves the adapter's column list, the JSONB round
 trip of the services and models, the newest-first read and the write-once key agree with the
@@ -7,15 +8,25 @@ table the migration creates.
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
 
 from adapters.cycles.postgres_deploy_registry import PostgresDeployRegistry
 from adapters.persistence.pool import create_pool
-from squadops.cycles.deploy_record import DeployRecord, ModelWeights, ServiceImage
+from squadops.cycles.deploy_record import (
+    DeployRecord,
+    DeployVerification,
+    ModelWeights,
+    ServiceImage,
+    VerificationKeyReusedError,
+    VerificationResult,
+)
+from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
 
 pytestmark = [pytest.mark.docker, pytest.mark.domain_orchestration]
@@ -28,15 +39,16 @@ asyncpg = pytest.importorskip("asyncpg")
 def _pg_available() -> bool:
     import socket
 
+    url = urlparse(POSTGRES_URL)
     try:
-        with socket.create_connection(("localhost", 5432), timeout=2):
+        with socket.create_connection((url.hostname or "localhost", url.port or 5432), timeout=2):
             return True
     except OSError:
         return False
 
 
 if not _pg_available():
-    pytest.skip("Postgres not reachable on localhost:5432", allow_module_level=True)
+    pytest.skip("Postgres not reachable at the integration DSN", allow_module_level=True)
 
 _NOW = datetime(2026, 9, 29, 23, 0, tzinfo=UTC)
 
@@ -48,7 +60,7 @@ async def registry():
     pool = await create_pool(POSTGRES_URL, min_size=1, max_size=4)
     await apply_migrations(pool, Path(__file__).parents[3] / "infra" / "migrations")
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE TABLE deploy_records")
+        await conn.execute("TRUNCATE TABLE deploy_records, deploy_verifications")
     yield PostgresDeployRegistry(pool=pool)
     await pool.close()
 
@@ -138,3 +150,51 @@ async def test_the_engine_reads_back_whole_and_a_record_without_one_reads_none(r
             )
             == "object"
         )
+
+
+def _verified(key: str, result: str, *, hours: int = 0, deploy_id: str = "dep_verified0000"):
+    return DeployVerification(
+        deploy_id=deploy_id,
+        result=VerificationResult(result),
+        verifier="grace",
+        verifier_role="deploy-verifier",
+        verified_at=_NOW + timedelta(hours=hours),
+        record="deploy-7",
+        idempotency_key=key,
+        recorded_by="svc",
+        recorded_at=_NOW + timedelta(hours=hours, minutes=1),
+    )
+
+
+async def test_the_newest_verification_is_the_last_one_recorded(registry):
+    """Bugs caught: the newest read by the verifier's own clock; another record's verification served
+    for this one; a retry's later arrival read as another reading; and a reused key overwriting what
+    was recorded."""
+    first, second = _verified("a", "not_matched", hours=5), _verified("b", "matched")
+    other = _verified("c", "not_matched", deploy_id="dep_another00000")
+    assert await registry.record_verification(first) == (first, False)
+    assert await registry.record_verification(second) == (second, False)
+    assert await registry.record_verification(other) == (other, False)
+
+    later = dataclasses.replace(second, recorded_at=_NOW + timedelta(hours=9))
+    assert await registry.record_verification(later) == (second, True)
+    with pytest.raises(VerificationKeyReusedError):
+        await registry.record_verification(_verified("b", "not_matched"))
+
+    assert await registry.latest_verification("dep_verified0000") == second
+    assert await registry.latest_verification("dep_absent0000000") is None
+
+
+async def test_one_verification_sent_twice_at_once_is_recorded_once(registry):
+    """Bug caught: a retry that overlaps its first send failing at the key's constraint, so the deploy
+    service reads a recorded verification as a failure."""
+    one = _verified("a", "matched")
+
+    answers = await at_once(
+        registry._pool,
+        "deploy_verifications",
+        registry.record_verification(one),
+        registry.record_verification(one),
+    )
+
+    assert sorted(answers, key=lambda a: a[1]) == [(one, False), (one, True)]

@@ -206,8 +206,12 @@ def test_a_service_account_missing_its_declared_role_is_granted_it_and_nothing_e
     )
 
     # Every service account the export declares, each with its one role (the worker's is
-    # SIP-0117 R5.3's): the sync grants exactly these.
-    assert declared == {"squadops-agent": ["agent"], "squadops-worker": ["worker"]}
+    # SIP-0117 R5.3's, the deploy service's SIP-0119 §3.3's): the sync grants exactly these.
+    assert declared == {
+        "squadops-agent": ["agent"],
+        "squadops-worker": ["worker"],
+        "squadops-deploy-service": ["deploy-service"],
+    }
     assert "granted ['agent']" in line
     [post] = [c for c in realm.calls if c[0] != "GET"]
     assert post == (
@@ -541,6 +545,7 @@ def test_the_sync_brings_a_realm_behind_to_the_export_and_to_env(monkeypatch, ca
         "squadops-agent": "own-SQUADOPS_AGENT_CLIENT_SECRET",
         "squadops-runtime": "own-SQUADOPS_RUNTIME_CLIENT_SECRET",
         "squadops-worker": "own-SQUADOPS_WORKER_CLIENT_SECRET",
+        "squadops-deploy-service": "own-SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET",
     }
     assert held["passwords"] == {
         "squadops-admin": "own-SQUADOPS_ADMIN_PASSWORD",
@@ -551,6 +556,7 @@ def test_the_sync_brings_a_realm_behind_to_the_export_and_to_env(monkeypatch, ca
         "squadops-supervisor": {"campaign-supervisor"},
         "service-account-squadops-agent": {"agent"},
         "service-account-squadops-worker": {"worker"},
+        "service-account-squadops-deploy-service": {"deploy-service"},
     }
     assert "an older one" not in held["descriptions"].values()
 

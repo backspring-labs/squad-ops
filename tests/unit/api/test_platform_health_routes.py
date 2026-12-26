@@ -285,10 +285,14 @@ class TestHealthHost:
         if getattr(self, "_patcher", None):
             self._patcher.stop()
 
-    def test_the_payload_carries_states_and_numbers_and_no_identity(self, mock_health_checker):
+    @pytest.mark.parametrize("holder", ["supervisor", "deploy"])
+    def test_the_payload_carries_states_and_numbers_and_no_identity(
+        self, mock_health_checker, holder
+    ):
         """Entered at the route the console calls. Bugs caught: the lease holder's name, a
-        campaign id or a model digest leaking onto the unauthenticated lane; an unreadable
-        engine reported as holding nothing."""
+        campaign id, a deploy's record or a model digest leaking onto the unauthenticated lane; an
+        unreadable engine reported as holding nothing; and a deploy's hold, which has no expiry
+        (§24fu), served as if nobody said when it should have ended."""
         from datetime import UTC, datetime
 
         from squadops.campaigns.box import (
@@ -301,16 +305,15 @@ class TestHealthHost:
         from squadops.campaigns.box_reading import BoxSnapshot
 
         expires = datetime(2026, 10, 11, 22, 0, tzinfo=UTC)
+        ends = (
+            {"expires_at": expires, "campaign_id": "cmp_secret0000001"}
+            if holder == "supervisor"
+            else {"overdue_at": expires, "deploy_id": "deploy-secret-7"}
+        )
         reader = MagicMock()
         reader.snapshot = AsyncMock(
             return_value=BoxSnapshot(
-                BoxLease(
-                    LeaseHolder.SUPERVISOR,
-                    "ripley-the-supervisor",
-                    expires,
-                    expires_at=expires,
-                    campaign_id="cmp_secret0000001",
-                ),
+                BoxLease(LeaseHolder(holder), "ripley-the-supervisor", expires, **ends),
                 (
                     EngineReading("ollama", (Model("qwen3.8:27b", "sha256deadbeefcafe"),)),
                     EngineReading("tensorfold", None, "ConnectError: refused"),
@@ -331,7 +334,21 @@ class TestHealthHost:
         ]
         assert body["box"] == {
             "quiet": False,
-            "lease": {"holder": "supervisor", "expires_at": expires.isoformat()},
+            "lease": (
+                {
+                    "holder": "supervisor",
+                    "expires_at": expires.isoformat(),
+                    "overdue_at": None,
+                    "overdue": False,
+                }
+                if holder == "supervisor"
+                else {
+                    "holder": "deploy",
+                    "expires_at": None,
+                    "overdue_at": expires.isoformat(),
+                    "overdue": True,
+                }
+            ),
         }
         # #2204b: the states the console colours. One engine unread, so the after-load floor
         # holds; a reading the host did not return is unknown, never ok.
@@ -344,7 +361,7 @@ class TestHealthHost:
             "board_temperature_warn_celsius": 98.0,
             "board_temperature_critical_celsius": 104.0,
         }
-        for leaked in ("ripley", "cmp_secret", "deadbeef", "ConnectError"):
+        for leaked in ("ripley", "cmp_secret", "deploy-secret", "deadbeef", "ConnectError"):
             assert leaked not in resp.text
 
     def test_an_unreadable_box_is_unknown_never_quiet(self, mock_health_checker):

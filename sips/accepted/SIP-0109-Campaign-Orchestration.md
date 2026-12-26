@@ -180,6 +180,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a Campaign's hold is lifted by its resume alone: a ruling, a submission, a decision or a second resume that meets a pause or lands beside one is refused, a pending launch is the only one a resume leaves, and a resume sent again replays (§24fp, §24fq, §24fr) | **shipped** | 2.11, PR #3827, closes #3816, #3824 and #3826 |
 | a cycle taken up after a restart goes on as it would have: a run that ended is heard and never run again, its evidence is written before its status, and a revision carries what it revises (§24fs) | **shipped** | 2.11, PR #3832, closes #3828 |
 | a ruling whose decision was never recorded is finished by the gate it answers (§24ft) | **shipped** | 2.11, PR #3834, closes #3830 |
+| a deploy's hold on the box: the box's one lease held with no expiry until the deploy gives it back, waited out by a launch and by a queued run (§24fu; SIP-0119 §3.5) | **shipped** | 2.11, refs #3532 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9338,3 +9339,75 @@ Campaign, in two scenarios with five rulings between them, stopped right after e
 again: each of the five left it waiting for good, and with this each ends as undisturbed, twice over.
 
 **Who ruled it.** The implementer, for the owner's review.
+
+### 24fu. A deploy holds the box, and its hold has no expiry (2026-12-25, §9.3, §24dw, §24an; SIP-0119 §3.5; #3532)
+
+**Why.** A deploy replaces the squad's services. Nothing told the squad that one was under way, so a Campaign could
+launch on a revision that nobody had verified. SIP-0119 §3.5 gives a deploy the box's one lease. It couldn't use the
+operator's: that one ends by itself within the hour, and a deploy that failed would then let the squad launch on it.
+
+**What changes.**
+1. **The lease has a fourth holder, `deploy`** (`LeaseHolder`). Its lease names the deploy service's record and says when
+   it is overdue. It has no expiry and no campaign. It holds until it is given back, however long it has been overdue.
+2. **Taking it.** `POST /api/v1/box/deploy-hold`, under the new scope `box:deploy`, which the deploy service's client and
+   admin hold. It is refused while:
+   - a run is running or queued (`run_in_flight`);
+   - a campaign has started and hasn't completed (`campaign_live`). A paused or an escalated one refuses it, which the
+     operator's lease allows: it would go on afterwards on a framework it didn't start on. The two lists of states are
+     two constants, `DEPLOYABLE_CAMPAIGN_STATES` and `QUIESCENT_CAMPAIGN_STATES`;
+   - the supervisor, the operator or another deploy holds the box (`box_held`).
+
+   **The hold is provisional until the runs have been read again with the box taken.** A run that started in between is on
+   the box.
+   - None is left: the hold is confirmed (`confirmed_at` on the lease), and only then does the request succeed.
+   - One is found: the box is given back and the request is refused with `run_in_flight`, in one transaction. The
+     refusal has a row, so the same request sent again is refused again.
+   - The reading fails, or the request is cut short: the hold stays provisional. No cycle launches under it. The next
+     request for that deploy makes the missing reading before it is answered, whether it repeats the key or brings a new
+     one, and so does a request that takes the hold over.
+   - Two requests for one deploy at the same moment: whichever settles the acquisition first settles it for both. A hold
+     that one of them gave back is refused to the other.
+   - A hold that ended before anybody confirmed it is refused to a request that comes back for it (`not_hold_holder`).
+
+   The outside review of #3840 (2026-12-26) found the first design wrong here. It remembered nothing of the second
+   reading, so a request that was sent again was answered with success although that reading had never been made.
+3. **Changing it while it holds.** The deploy that holds it asks again to move when it is overdue, and nothing refuses
+   that. A rollback names the deploy it takes the hold over from (`supersedes`). No run and no campaign refuses it: what
+   waits behind the hold is what the rollback is for. It is refused when the deploy named doesn't hold the box
+   (`not_hold_holder`).
+4. **Giving it back.** `POST /api/v1/box/deploy-hold/release`, for the deploy that holds it and no other. The owner can,
+   through admin's scope, by naming it.
+5. **The record.** Every change is a row of the hold's own log (`box_deploy_hold_log`, migration 2306) and one event of the
+   security audit, refusals included: `acquire`, `confirm` and `release`. A confirm's row and the row of the acquire that
+   it settles name the acquisition by when the box was taken (`held_since`). A key replays its row. `GET /api/v1/box/lease` and `squadops box lease show` give
+   the lease and the latest rows.
+6. **While a deploy holds the box:**
+   - a launch is refused `deploy_holds_the_box`. The reason names the deploy, since when, and that its recovery is
+     overdue once it is;
+   - a Campaign's launch waits in `launch_blocked` and spends no attempt, as under the operator's lease. A launch that
+     waited on one of the two and now meets the other writes a row again;
+   - a queued run waits for as long as the hold lasts, a run outside every campaign included. Its own bound (§24an) counts
+     from the hold's end, and not from when it first waited;
+   - the supervisor's and the operator's acquire are refused `box_held`, and the engine switch refuses to move an engine.
+
+**What is running or queued is read from the runs themselves,** in every project, by one query with no page
+(`CycleRegistryPort.runs_in_status`). The reading before listed each project's active cycles and stopped at the 500 newest,
+so a run in an older one was not seen (the same review). The operator's lease and a launch read the box the same way now.
+
+**What stays.** The supervisor's lease and the operator's, with their routes, expiries and refusals. A launch still needs a
+quiet box once the hold ends.
+
+**What the log can miss.** The deploy service writes the lease row itself when a rollback finds the runtime down (SIP-0119
+§3.5). That row has no row in the log. The table's constraints refuse one that names no deploy, no overdue time, or an
+expiry.
+
+**Tests.** `test_deploy_hold_routes.py`, entered at the route with the deploy service's identity: a request cut short once
+and twice, sent again with its key and with a new one, two at the same moment, and a refusal that outlives its run.
+`test_box_reading.py`, for a run behind 600 cycles. `test_launch_blocking.py`,
+at the launcher, for a wait of days that writes one row. `test_dispatched_flow_executor.py`, at `execute_run`, for a run in
+a campaign and one outside, and for the bound that starts at the hold's end.
+`test_postgres_campaign_registry_integration.py`, for two changes racing, one request sent twice at once, two confirming one
+hold at once, and the constraints.
+
+**Who ruled it.** The owner accepted the design (SIP-0119 §3.5, 2026-12-25). The rows' shape and the refusals' names are the
+implementer's, for the owner's review.

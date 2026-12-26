@@ -438,10 +438,13 @@ if [ "$REBUILD_CONSOLE" = true ] || [ "$REBUILD_ALL" = true ]; then
     fi
 
     if [ "$CONSOLE_FAILED" != "1" ]; then
+        # The image's revision label (#3532). Compose passes the others theirs from the file.
         if [ "${FORCE_REBUILD:-0}" = "1" ]; then
-            BUILD_OK=true; docker compose build --no-cache squadops-console || BUILD_OK=false
+            BUILD_OK=true
+            docker compose build --no-cache --build-arg "SOURCE_HASH=$SOURCE_HASH" squadops-console || BUILD_OK=false
         else
-            BUILD_OK=true; docker compose build squadops-console || BUILD_OK=false
+            BUILD_OK=true
+            docker compose build --build-arg "SOURCE_HASH=$SOURCE_HASH" squadops-console || BUILD_OK=false
         fi
         if [ "$BUILD_OK" = true ]; then
             start_rebuilt squadops-console

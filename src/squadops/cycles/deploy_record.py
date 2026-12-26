@@ -19,8 +19,9 @@ reports without a digest, record ``None``, never a guess.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 
@@ -102,6 +103,42 @@ class DeployRecord:
 
     def service(self, name: str) -> ServiceImage | None:
         return next((s for s in self.services if s.service == name), None)
+
+
+class VerificationResult(StrEnum):
+    """Whether what runs is what the record says, as a deploy verifier read it (SIP-0119 §3.6)."""
+
+    MATCHED = "matched"
+    NOT_MATCHED = "not_matched"
+
+
+@dataclass(frozen=True)
+class DeployVerification:
+    """One verification of a deploy record (#3532). A deploy that read ``not_matched`` may be
+    verified again, so a record can have several, and the newest is what stands. The record itself is
+    never rewritten."""
+
+    #: The deploy record's own id, as the runtime keeps it.
+    deploy_id: str
+    result: VerificationResult
+    #: Who verified it, and the role it acted under. ``/health/deploy`` gives the role only.
+    verifier: str
+    verifier_role: str
+    verified_at: datetime
+    #: The deploy service's own record of the deploy.
+    record: str
+    idempotency_key: str
+    #: The identity that sent it, which is the deploy service's and not the verifier's.
+    recorded_by: str
+    recorded_at: datetime
+
+    def repeats(self, other: DeployVerification) -> bool:
+        """Whether both say the same, whenever each was received: a retry of the same request."""
+        return replace(self, recorded_at=other.recorded_at) == other
+
+
+class VerificationKeyReusedError(ValueError):
+    """The idempotency key was used for another verification."""
 
 
 def services_from_facts(facts: Mapping[str, Any]) -> tuple[ServiceImage, ...]:

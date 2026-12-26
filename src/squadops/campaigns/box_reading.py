@@ -26,7 +26,7 @@ from squadops.campaigns.box import (
     box_quietness,
     launch_verdict,
 )
-from squadops.cycles.models import CycleStatus, RunStatus
+from squadops.cycles.models import RunStatus
 from squadops.ports.llm.provider import LLMCapability
 
 
@@ -85,13 +85,11 @@ class BoxReader:
         campaigns: Any,
         deploy_registry: Any,
         engines: Mapping[str, Any],
-        project_registry: Any,
         cycle_registry: Any,
     ) -> None:
         self._campaigns = campaigns
         self._deploy_registry = deploy_registry
         self._engines = dict(engines)
-        self._projects = project_registry
         self._cycles = cycle_registry
 
     async def snapshot(self) -> BoxSnapshot:
@@ -109,23 +107,14 @@ class BoxReader:
     async def runs_in_flight(self) -> tuple[str, ...]:
         """Every run executing on the box now, by id. A run waiting at a gate or queued to start
         is not in flight: a queued run's start waits on the lease."""
-        return await self._runs((RunStatus.RUNNING.value,))
+        return await self._runs(RunStatus.RUNNING)
 
     async def runs_running_or_queued(self) -> tuple[str, ...]:
         """§24dw (#2287): every run executing or queued to start, by id. The operator's lease is
         taken only with none: a queued run would start the moment the lease ended, and the
-        operator's acquire says the box is free now."""
-        return await self._runs((RunStatus.RUNNING.value, RunStatus.QUEUED.value))
+        operator's acquire says the box is free now. So is a deploy's hold (§24fu)."""
+        return await self._runs(RunStatus.RUNNING, RunStatus.QUEUED)
 
-    async def _runs(self, statuses: tuple[str, ...]) -> tuple[str, ...]:
-        running: list[str] = []
-        for project in await self._projects.list_projects():
-            for cycle in await self._cycles.list_cycles(
-                project.project_id, status=CycleStatus.ACTIVE, limit=500
-            ):
-                running.extend(
-                    r.run_id
-                    for r in await self._cycles.list_runs(cycle.cycle_id)
-                    if r.status in statuses
-                )
-        return tuple(running)
+    async def _runs(self, *statuses: RunStatus) -> tuple[str, ...]:
+        """The registry's one answer, so none is missed for where its cycle stands in a list."""
+        return tuple(run for run, _ in await self._cycles.runs_in_status(statuses))

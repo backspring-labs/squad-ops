@@ -648,3 +648,30 @@ hung and answered 503 or 404: the 401s are 503s, the worker asks again, and thre
 timeout instead of three.
 
 **Who ruled it.** The implementer. It is authentication code, so it merges only with the owner's yes.
+
+## 14.3 The deploy route's roles and scopes (2026-12-25; #3532; SIP-0119 §3.3, §6.2)
+
+**What is new.**
+
+| role | scopes | who holds it |
+|---|---|---|
+| `deployer` | `deploys:read`, `deploys:execute` | whoever asks for a deploy |
+| `deploy-verifier` | `deploys:read`, `deploys:verify` | whoever verifies one |
+| `deploy-service` | `box:deploy` | the service account of a new client, `squadops-deploy-service` |
+| `admin` | adds `deploys:read`, `deploys:authorize`, `box:deploy` | the owner |
+
+- **Admin doesn't hold every scope that a person could.** It lacks `deploys:execute` and `deploys:verify`, so the account
+  that authorizes a deploy neither asks for it nor verifies it.
+- **No route of the runtime asks for a `deploys:*` scope.** They belong to the deploy service, a process of its own that
+  reads the same realm's tokens. They are declared here because the realm's roles and their descriptions are built from
+  one list (`src/squadops/auth/models.py`).
+- **`squadops-deploy-service` is a confidential client, as `squadops-worker` is.** Its token carries the runtime's
+  audience. No secret is committed: the credential registry makes one in `.env`
+  (`SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET`), and the realm sync sets it on every deploy.
+- **No export gives `deployer` or `deploy-verifier` to anyone.** The owner's provisioning does, one to each client.
+
+**Tests.** `test_realm_parity.py`, over the four exports: who holds each scope, the client's audience, and that its
+account holds one role.
+
+**Who ruled it.** The owner accepted the roles with SIP-0119 (2026-12-25). `admin`'s `deploys:read` and the role's name
+`deploy-service` are the implementer's, for the owner's review.

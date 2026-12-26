@@ -2552,7 +2552,7 @@ checks:
       from squadops.auth.models import ROLE_SCOPES, Role, Scope
       from squadops.campaigns.box import LaunchRefusal, OPERATOR_LEASE_MAX_S
       print(sorted({r.path for r in router.routes}), Scope.BOX_OPERATE in ROLE_SCOPES[Role.ADMIN], LaunchRefusal.OPERATOR_HOLDS_THE_BOX.value, OPERATOR_LEASE_MAX_S)
-    expect: "['/api/v1/box/lease', '/api/v1/box/lease/release'] True operator_holds_the_box 3600"
+    expect: "['/api/v1/box/deploy-hold', '/api/v1/box/deploy-hold/release', '/api/v1/box/lease', '/api/v1/box/lease/release'] True operator_holds_the_box 3600"
   - id: "3089"
     what: acceptance's runs are given what names their passes, and a criterion's test is credited by its id among them (SIP-0109 §24dy)
     container: squadops-runtime-api

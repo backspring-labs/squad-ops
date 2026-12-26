@@ -187,6 +187,7 @@ _ROLE_ORDER = (
     Role.CAMPAIGN_SUPERVISOR,
     Role.CAMPAIGN_TRIAGE,
     Role.OPERATOR,
+    Role.DEPLOY_SERVICE,
     Role.VIEWER,
 )
 _TERMINAL_CYCLE = frozenset({CycleStatus.COMPLETED, CycleStatus.FAILED, CycleStatus.CANCELLED})

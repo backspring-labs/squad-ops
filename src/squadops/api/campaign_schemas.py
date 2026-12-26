@@ -167,7 +167,8 @@ class LeaseRequest(ControlRequest):
 
 
 class LeaseResponse(BaseModel):
-    """The box's lease: who holds it, for which campaign, until when."""
+    """The box's lease: who holds it, for which campaign, until when. A deploy's (§24fu) has no
+    ``expires_at``: it ends when the deploy service gives it back."""
 
     holder: str
     held_by: str
@@ -178,6 +179,15 @@ class LeaseResponse(BaseModel):
     supervisor_holds: bool
     #: §24dw: whether the operator holds it now, outside every campaign.
     operator_holds: bool
+    #: §24fu: whether a deploy holds it, and which: the deploy service's own record id.
+    deploy_holds: bool
+    deploy_id: str | None
+    #: When the deploy is overdue, and whether it is now. The hold goes on past it.
+    overdue_at: datetime | None
+    overdue: bool
+    #: When the runs were read again after the deploy took the box and none was left. ``null`` while
+    #: the hold is provisional, and for every other holder.
+    confirmed_at: datetime | None
 
     @classmethod
     def of(cls, lease: Any, now: datetime) -> LeaseResponse:
@@ -189,6 +199,11 @@ class LeaseResponse(BaseModel):
             expires_at=lease.expires_at,
             supervisor_holds=lease.supervisor_holds(now),
             operator_holds=lease.operator_holds(now),
+            deploy_holds=lease.deploy_holds(),
+            deploy_id=lease.deploy_id,
+            overdue_at=lease.overdue_at,
+            overdue=lease.overdue(now),
+            confirmed_at=lease.confirmed_at,
         )
 
 

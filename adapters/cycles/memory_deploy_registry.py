@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from squadops.cycles.deploy_record import DeployRecord
+from squadops.cycles.deploy_record import (
+    DeployRecord,
+    DeployVerification,
+    VerificationKeyReusedError,
+)
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
 
 
 class MemoryDeployRegistry(DeployRegistryPort):
     def __init__(self) -> None:
         self._records: dict[str, DeployRecord] = {}
+        self._verifications: list[DeployVerification] = []
 
     async def record(self, record: DeployRecord) -> None:
         if record.deploy_id in self._records:
@@ -20,3 +25,17 @@ class MemoryDeployRegistry(DeployRegistryPort):
 
     async def get(self, deploy_id: str) -> DeployRecord | None:
         return self._records.get(deploy_id)
+
+    async def record_verification(
+        self, verification: DeployVerification
+    ) -> tuple[DeployVerification, bool]:
+        for prior in self._verifications:
+            if prior.idempotency_key == verification.idempotency_key:
+                if not verification.repeats(prior):
+                    raise VerificationKeyReusedError(verification.idempotency_key)
+                return prior, True
+        self._verifications.append(verification)
+        return verification, False
+
+    async def latest_verification(self, deploy_id: str) -> DeployVerification | None:
+        return next((v for v in reversed(self._verifications) if v.deploy_id == deploy_id), None)

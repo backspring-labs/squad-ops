@@ -30,6 +30,8 @@ MODULES = (
     "squadops.campaigns.continuation",
     # SIP-0109 §9.3: the lease and the box's quietness; the caller reads the engines.
     "squadops.campaigns.box",
+    # SIP-0109 §24fu: a deploy's hold on it.
+    "squadops.campaigns.deploy_hold",
     # #1802: a refused launch, its retries and its escalation; the launcher reads the box.
     "squadops.campaigns.launch_blocking",
 )

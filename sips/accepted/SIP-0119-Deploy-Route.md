@@ -653,3 +653,25 @@ key would be stored and served that no worker checks, and nothing could try it o
 for each window, onto the deploy's commit.
 
 **Who ruled.** The owner, 2026-12-25, in the Spark session, on the lane's recommendation.
+
+### 6.2 `box:deploy` also records a deploy record's verification (2026-12-25)
+
+**What changes.** §3.3 gives the service's client on the runtime one scope, `box:deploy`, "to take and give back the
+deploy's hold on the box. Nothing else". It also lets the client record what a verifier read, on the runtime's deploy
+record (`POST /api/v1/deploy-records/{id}/verifications`). `/health/deploy` serves the newest one.
+
+**Why one scope.** §3.6 has the verification recorded on the runtime's deploy record, and named no way to write it there.
+The service is the only client that writes either, and a verification that reads `matched` is what gives the box back.
+A second scope would be held by the same two, the service and admin, and would separate nobody.
+
+**What stays.**
+- **The verifier's identity reaches the service and not the runtime.** Neither a deployer's token nor a verifier's can
+  write a verification at the runtime: both get a 403. The service refuses the deployer's own (§3.3).
+- **The runtime takes the service's word for who verified.** Its record keeps the name and the role, and beside them the
+  client that sent it.
+- **Verifications are appended,** and the deploy record is never rewritten.
+
+**The evidence.** `src/squadops/auth/models.py`: `box:deploy` is held by `deploy-service` and `admin`.
+`tests/unit/api/test_deploy_verification_routes.py`, for the refusals.
+
+**Who ruled.** The implementer, for the owner's review.

@@ -269,3 +269,12 @@ async def test_a_change_without_box_operate_or_past_an_hour_is_refused_before_an
     assert (await world.campaigns.operator_lease_log(), await world.campaigns.box_lease()) == (
         [], None
     )  # fmt: skip
+
+
+@pytest.mark.parametrize("path", ["/api/v1/box/lease", "/api/v1/box/lease/release"])
+def test_the_operators_lease_refuses_a_reason_of_spaces(world, path):
+    """Bug caught: a reason of spaces passed the request's model and raised in the change: a 500."""
+    world.identity = _identity(Role.ADMIN, user="ada")
+    body = {"reason": "  ", "idempotency_key": "k"}
+    body |= {} if path.endswith("release") else {"expires_in_s": 60}
+    assert world.client.post(path, json=body).status_code == 422

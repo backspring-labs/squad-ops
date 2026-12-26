@@ -10,6 +10,7 @@ leaves exactly one cycle per launch intent (SIP-0109 §18 step 1, criteria 1 and
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -89,7 +90,7 @@ async def pool():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE TABLE campaign_launch_intents, campaign_control_log, campaigns, "
-            "box_lease_log CASCADE"
+            "box_lease_log, box_deploy_hold_log CASCADE"
         )
         await conn.execute("DELETE FROM cycle_registry WHERE project_id = $1", PROJECT)
     yield pool
@@ -658,7 +659,7 @@ def _lease_change(op, held_by: str, key: str):
     )
 
 
-_LEASE_TABLES = "campaigns, campaign_control_log, box_lease, box_lease_log"
+_LEASE_TABLES = "campaigns, campaign_control_log, box_lease, box_lease_log, box_deploy_hold_log"
 
 
 async def _two_at_the_gate(pool) -> PostgresCampaignRegistry:
@@ -824,6 +825,229 @@ async def test_a_live_campaign_refuses_the_operator_and_a_release_returns_the_bo
         ("acquire", "applied"),
         ("acquire", "refused"),
     ]
+
+
+# --- a deploy's hold (SIP-0109 §24fu; #3532, migration 2306) -------------------------------------
+
+OVERDUE = datetime(2999, 1, 1, tzinfo=UTC)
+
+
+def _hold(op: str, deploy_id: str, key: str, *, supersedes: str | None = None, since=None):
+    from squadops.campaigns.deploy_hold import DeployHoldChange, DeployHoldOperation
+
+    return DeployHoldChange(
+        operation=DeployHoldOperation(op),
+        deploy_id=deploy_id,
+        actor="svc",
+        actor_role="deploy-service",
+        reason="a deploy",
+        idempotency_key=key,
+        overdue_at=OVERDUE if op == "acquire" else None,
+        supersedes=supersedes,
+        held_since=since,
+    )
+
+
+@pytest.mark.parametrize("rival", ["another deploy", "the operator"])
+async def test_a_deploy_racing_another_for_the_box_leaves_one_holding_it(pool, rival):
+    """Bugs caught: two acquires that both read a free box and both commit, so a deploy goes on under
+    an operator's inference or beside another deploy; a refused one leaving no row; and the hold
+    refused by the table's own constraints (no expiry, no campaign) with the memory twin green."""
+    from squadops.campaigns.box import LeaseHolder
+
+    reg = await _squad_holds(pool)
+    other = PostgresCampaignRegistry(pool=pool)
+    second = (
+        other.change_deploy_hold(_hold("acquire", "deploy-8", "b"), runs_in_flight=())
+        if rival == "another deploy"
+        else other.change_operator_lease(_operator_change("acquire", "ada", "b"), runs_in_flight=())
+    )
+
+    taken, refused = await at_once(
+        pool,
+        _LEASE_TABLES,
+        reg.change_deploy_hold(_hold("acquire", "deploy-7", "a"), runs_in_flight=()),
+        second,
+    )
+
+    assert (str(refused.entry.refusal), refused.entry.outcome.value) == ("box_held", "refused")
+    lease = await reg.box_lease()
+    assert lease == taken.lease
+    assert (lease.holder, lease.deploy_id, lease.overdue_at, lease.expires_at) == (
+        LeaseHolder.DEPLOY, "deploy-7", OVERDUE, None
+    )  # fmt: skip
+    rows = [(e.seq, e.deploy_id, e.outcome.value) for e in await reg.deploy_hold_log()]
+    operators = [(e.seq, e.actor, e.outcome.value) for e in await reg.operator_lease_log()]
+    if rival == "another deploy":
+        assert (rows, operators) == (
+            [(2, "deploy-8", "refused"), (1, "deploy-7", "applied")], []
+        )  # fmt: skip
+    else:
+        assert (rows, operators) == ([(1, "deploy-7", "applied")], [(1, "ada", "refused")])
+
+
+async def test_one_request_sent_twice_at_once_is_one_change(pool):
+    """Bug caught: the key read before the lease's lock, so a retry that overlaps its first send
+    writes a second row, or fails at the key's constraint."""
+    reg = await _squad_holds(pool)
+    change = _hold("acquire", "deploy-7", "a")
+
+    first, again = await at_once(
+        pool,
+        _LEASE_TABLES,
+        reg.change_deploy_hold(change, runs_in_flight=()),
+        PostgresCampaignRegistry(pool=pool).change_deploy_hold(change, runs_in_flight=()),
+    )
+
+    assert (first.replayed, again.replayed, again.entry) == (False, True, first.entry)
+    assert await reg.deploy_hold_log() == [first.entry]
+
+
+@pytest.mark.parametrize("found_by", ["the first", "the second"])
+async def test_two_requests_confirming_one_hold_at_once_get_one_answer(pool, found_by):
+    """Bugs caught: a hold given back by one request and confirmed by the other, so a deploy goes on
+    without the box; one confirmed for one request and given back under it by the other; the box still
+    the deploy's after its refusal was recorded; and an acquisition whose time comes back from the
+    database as another, so its own confirm is refused (the outside review of #3840)."""
+    from squadops.campaigns.box import LeaseHolder
+    from squadops.campaigns.deploy_hold import DeployHoldRefused
+
+    reg = await _squad_holds(pool)
+    acquire = _hold("acquire", "deploy-7", "a")
+    taken = await reg.change_deploy_hold(acquire, runs_in_flight=())
+    since = taken.lease.acquired_at
+    runs = {"the first": (("run_1",), ()), "the second": ((), ("run_1",))}[found_by]
+
+    first, second = await at_once(
+        pool,
+        _LEASE_TABLES,
+        reg.change_deploy_hold(
+            _hold("confirm", "deploy-7", "a:confirm", since=since), runs_in_flight=runs[0]
+        ),
+        PostgresCampaignRegistry(pool=pool).change_deploy_hold(
+            _hold("confirm", "deploy-7", "b:confirm", since=since), runs_in_flight=runs[1]
+        ),
+    )
+
+    afresh = PostgresCampaignRegistry(pool=pool)
+    lease = await afresh.box_lease()
+    if found_by == "the second":
+        assert first.lease == second.lease == lease
+        assert (lease.deploy_id, lease.acquired_at) == ("deploy-7", since)
+        assert lease.confirmed_at is not None
+        assert (await afresh.change_deploy_hold(acquire, runs_in_flight=())).lease == lease
+        return
+    assert (first.entry.reasons, str(second.entry.refusal)) == (("run run_1",), "not_hold_holder")
+    assert lease.holder is LeaseHolder.SQUAD
+    with pytest.raises(DeployHoldRefused) as retried:
+        await afresh.change_deploy_hold(
+            _hold("confirm", "deploy-7", "a:confirm", since=since), runs_in_flight=()
+        )
+    assert retried.value.entry == first.entry
+    assert await afresh.deploy_hold_log() == [second.entry, first.entry, taken.entry]
+
+
+async def test_a_paused_campaign_refuses_a_deploy_and_a_rollback_takes_its_hold_over(pool):
+    """Bugs caught: the campaigns read with the operator's list of quiet states; a refusal whose
+    reasons don't come back from the database as they were written; a rollback refused by a campaign
+    it can't finish; and a release that records its row and leaves the lease as it was."""
+    from squadops.campaigns.box import BoxLease, LeaseHolder
+    from squadops.campaigns.deploy_hold import DeployHoldRefused
+
+    reg = await _squad_holds(pool)
+    for key, cid in (("c1", CID), ("c2", "cmp_draft000001")):
+        await reg.create_campaign(
+            campaign(cid, project_id=PROJECT), actor="o", actor_role="o", reason="r",
+            idempotency_key=key,
+        )  # fmt: skip
+    await reg.transition(CID, move(S.CALIBRATING, "cal"))
+    await reg.transition(CID, move(S.PAUSED, "pause"))
+    with pytest.raises(DeployHoldRefused) as live:
+        await reg.change_deploy_hold(_hold("acquire", "deploy-7", "a1"), runs_in_flight=())
+    with pytest.raises(DeployHoldRefused) as live_again:
+        await reg.change_deploy_hold(_hold("acquire", "deploy-7", "a1"), runs_in_flight=())
+
+    # The deploy service's own write, when it finds the runtime down (SIP-0119 §3.5).
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE box_lease SET holder = 'deploy', held_by = 'svc', campaign_id = NULL, "
+            "expires_at = NULL, acquired_at = now(), deploy_id = 'deploy-7', overdue_at = $1",
+            OVERDUE,
+        )
+    taken = await reg.change_deploy_hold(
+        _hold("acquire", "rollback-8", "a2", supersedes="deploy-7"), runs_in_flight=("run_1",)
+    )
+    given = await reg.change_deploy_hold(_hold("release", "rollback-8", "r1"), runs_in_flight=())
+
+    assert (str(live.value.entry.refusal), live.value.entry.reasons) == (
+        "campaign_live", (f"campaign {CID} is paused",)
+    )  # fmt: skip
+    assert live_again.value.entry == live.value.entry
+    assert (taken.lease.deploy_id, taken.entry.supersedes) == ("rollback-8", "deploy-7")
+    lease = await PostgresCampaignRegistry(pool=pool).box_lease()
+    assert lease == given.lease == BoxLease(LeaseHolder.SQUAD, "squadops", lease.acquired_at)
+    assert await reg.deploy_hold_log() == [given.entry, taken.entry, live.value.entry]
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "'deploy', NULL, NULL, now(), NULL",
+        "'deploy', NULL, NULL, NULL, 'deploy-7'",
+        "'deploy', NULL, now(), now(), 'deploy-7'",
+        "'deploy', 'cmp_a', NULL, now(), 'deploy-7'",
+        "'operator', NULL, now(), now(), 'deploy-7'",
+        "'operator', NULL, NULL, NULL, NULL",
+        "'squad', NULL, NULL, NULL, 'deploy-7'",
+    ],
+    ids=[
+        "a hold that names no deploy",
+        "a hold that is never overdue",
+        "a hold that expires",
+        "a hold in a campaign",
+        "an operator's lease naming a deploy",
+        "an operator's lease with no expiry",
+        "the squad's naming a deploy",
+    ],
+)
+async def test_the_table_refuses_a_lease_no_reader_can_read(pool, row):
+    """Bug caught: a row the deploy service wrote wrongly with the runtime down (SIP-0119 §3.5),
+    accepted here and raised on by every reader, so the runtime comes up unable to read who holds the
+    box."""
+    await _squad_holds(pool)
+    async with pool.acquire() as conn:
+        with pytest.raises(asyncpg.CheckViolationError):
+            await conn.execute(
+                "UPDATE box_lease SET (holder, campaign_id, expires_at, overdue_at, deploy_id) = "
+                f"({row}), held_by = 'svc'"
+            )
+
+
+async def test_the_engine_switch_reads_a_deploys_hold_as_work_on_the_box(pool, monkeypatch):
+    """The query itself, which the script's own tests answer for. Bug caught: a hold with no expiry
+    compared with now, which is never true, so an engine is switched under a deploy."""
+    monkeypatch.syspath_prepend(Path(__file__).parents[3] / "scripts" / "dev" / "ops")
+    import engine_switch
+
+    asked: list[str] = []
+    monkeypatch.setattr(engine_switch, "psql", lambda sql: asked.append(sql) or "0")
+    engine_switch.box_work()
+    [query] = [sql for sql in asked if "from box_lease" in sql]
+    reg = await _squad_holds(pool)
+
+    async def read() -> str | None:
+        async with pool.acquire() as conn:
+            return await conn.fetchval(query)
+
+    free = await read()
+    await reg.change_deploy_hold(_hold("acquire", "deploy-7", "a"), runs_in_flight=())
+    deploys = await read()
+    await reg.change_deploy_hold(_hold("release", "deploy-7", "r"), runs_in_flight=())
+    await reg.change_operator_lease(_operator_change("acquire", "ada", "o"), runs_in_flight=())
+    operators = await read()
+
+    assert (free, deploys) == (None, "deploy (svc), until it is given back,")
+    assert operators.startswith("operator (ada) until ")
 
 
 async def test_a_page_of_campaigns_is_newest_first_on_postgres(pool):

@@ -38,7 +38,7 @@ checks:
           "await _agents_held(request)" in inspect.getsource(box.get_box_lease),
           "await agents.list_active_leases()" in inspect.getsource(box._agents_held),
       )
-    expect: "['lease', 'log', 'focus_leases'] ['project_id', 'cycle_id', 'status'] True True"
+    expect: "['lease', 'log', 'deploy_hold_log', 'focus_leases'] ['project_id', 'cycle_id', 'status'] True True"
 
   - id: "3536-prompts-served"
     what: the runtime serves the prompts a cycle's writing tasks were given, under the scope of its artifacts, looked up only under a cycle the runtime holds and without the inputs kept for a replay (SIP-0110 §5bb)

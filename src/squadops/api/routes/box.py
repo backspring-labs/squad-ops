@@ -1,5 +1,5 @@
-"""``/api/v1/box/lease``: the operator's lease on the box, outside every campaign (SIP-0109
-§24dw; #2287).
+"""``/api/v1/box``: who has the box. The operator's lease on it, outside every campaign (SIP-0109
+§24dw; #2287), and a deploy's hold on it (§24fu, SIP-0119 §3.5; #3532).
 
 §9.3 records one owner of the box at a time. Inside a campaign the supervisor takes it at an
 increment gate (``/api/v1/campaigns/{id}/lease``). Between campaigns the operator takes it here,
@@ -13,6 +13,10 @@ for its own inference, and every launch and run start waits while it holds it:
 Every change is a row of the operator lease's own log, refusals included, and goes to the
 security audit. Reading needs ``campaigns:read``; changing it needs ``box:operate``. The reading
 also names each agent held now and the run or duty that holds it (#3536).
+
+**A deploy's hold** (``/deploy-hold``, scope ``box:deploy``) is the same one lease with the deploy
+service as its holder. It has no expiry: it ends when the deploy that holds it gives it back. Its
+rows are in a log of its own, refusals included, and go to the security audit too.
 """
 
 from __future__ import annotations
@@ -23,6 +27,10 @@ from fastapi import APIRouter, Depends, Request
 
 from squadops.api.box_schemas import (
     BoxLeaseResponse,
+    DeployHoldEntryResponse,
+    DeployHoldReleaseRequest,
+    DeployHoldRequest,
+    DeployHoldResultResponse,
     FocusLeaseResponse,
     HoldingRunResponse,
     OperatorLeaseEntryResponse,
@@ -48,6 +56,12 @@ from squadops.campaigns.box import (
     OperatorLeaseOperation,
     OperatorLeaseRefused,
 )
+from squadops.campaigns.deploy_hold import (
+    DeployHoldChange,
+    DeployHoldEntry,
+    DeployHoldOperation,
+    DeployHoldRefused,
+)
 from squadops.cycles.models import RunNotFoundError, RunStatus
 
 router = APIRouter(prefix="/api/v1/box", tags=["box"])
@@ -61,14 +75,16 @@ async def get_box_lease(
     request: Request,
     identity: Identity | None = Depends(require_scopes(Scope.CAMPAIGNS_READ)),
 ) -> BoxLeaseResponse:
-    """The box's lease, whoever holds it, the operator lease's latest rows, and the agents held
-    now."""
+    """The box's lease, whoever holds it, the latest rows of the operator lease's log and of the
+    deploy hold's, and the agents held now."""
     registry = get_campaign_registry(request)
     lease = await registry.box_lease()
     log = await registry.operator_lease_log(limit=LOG_ROWS_SHOWN)
+    holds = await registry.deploy_hold_log(limit=LOG_ROWS_SHOWN)
     return BoxLeaseResponse(
         lease=LeaseResponse.of(lease, datetime.now(UTC)) if lease is not None else None,
         log=[OperatorLeaseEntryResponse.of(e) for e in log],
+        deploy_hold_log=[DeployHoldEntryResponse.of(e) for e in holds],
         focus_leases=await _agents_held(request),
     )
 
@@ -106,8 +122,8 @@ async def acquire_box_lease(
     body: OperatorLeaseRequest,
     identity: Identity | None = Depends(require_scopes(Scope.BOX_OPERATE)),
 ) -> OperatorLeaseResultResponse:
-    """The operator takes the box. Refused, and recorded, while the supervisor or another
-    operator holds it (``box_held``), a run is running or queued (``run_in_flight``), or a
+    """The operator takes the box. Refused, and recorded, while the supervisor, another operator
+    or a deploy holds it (``box_held``), a run is running or queued (``run_in_flight``), or a
     campaign is live (``campaign_live``)."""
     actor, role = actor_from(identity)
     change = OperatorLeaseChange(
@@ -141,6 +157,107 @@ async def release_box_lease(
     return await _change(request, change, identity, ())
 
 
+@router.post("/deploy-hold")
+async def take_deploy_hold(
+    request: Request,
+    body: DeployHoldRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.BOX_DEPLOY)),
+) -> DeployHoldResultResponse:
+    """A deploy takes the box, and nothing launches until it gives it back. The deploy that holds
+    it already moves when it is overdue. Refused, and recorded, while a run is running or queued
+    (``run_in_flight``), while a campaign has started and hasn't completed (``campaign_live``, a
+    paused or an escalated one included), or while the supervisor, the operator or another deploy
+    holds it (``box_held``). ``supersedes`` takes it over from the deploy it names, whatever runs,
+    and is refused when that one doesn't hold it (``not_hold_holder``).
+
+    The runs are read again once the box is taken, since one that started between the first reading
+    and the hold is on the box. Only then is the hold confirmed, and only a confirmed one is answered
+    with success. A run found gives the box back, and the refusal is that acquisition's answer from
+    then on. Whoever finds an acquisition that nobody confirmed, by the same key or another, makes
+    the reading that is missing. One that ended before anybody made it is refused
+    (``not_hold_holder``)."""
+    actor, role = actor_from(identity)
+    change = DeployHoldChange(
+        operation=DeployHoldOperation.ACQUIRE,
+        deploy_id=body.deploy_id,
+        actor=actor,
+        actor_role=role,
+        reason=body.reason,
+        idempotency_key=body.idempotency_key,
+        overdue_at=body.overdue_at,
+        supersedes=body.supersedes,
+    )
+    reader = get_box_reader(request)
+    taken = await _change_deploy_hold(
+        request, change, identity, await reader.runs_running_or_queued()
+    )
+    lease, since = taken.lease, taken.entry.held_since
+    stands = lease is not None and (lease.deploy_id, lease.acquired_at) == (body.deploy_id, since)
+    if stands and lease is not None and lease.confirmed_at is not None:
+        return taken
+    confirm = DeployHoldChange(
+        operation=DeployHoldOperation.CONFIRM,
+        deploy_id=body.deploy_id,
+        actor=actor,
+        actor_role=role,
+        reason="the runs read again, with the box taken",
+        idempotency_key=f"{body.idempotency_key}:confirm",
+        held_since=since,
+    )
+    confirmed = await _change_deploy_hold(
+        request, confirm, identity, await reader.runs_running_or_queued()
+    )
+    return taken.model_copy(update={"lease": confirmed.lease})
+
+
+@router.post("/deploy-hold/release")
+async def release_deploy_hold(
+    request: Request,
+    body: DeployHoldReleaseRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.BOX_DEPLOY)),
+) -> DeployHoldResultResponse:
+    """The box goes back to the squad. Refused unless the deploy named holds it
+    (``not_hold_holder``), the squad's own box included."""
+    actor, role = actor_from(identity)
+    change = DeployHoldChange(
+        operation=DeployHoldOperation.RELEASE,
+        deploy_id=body.deploy_id,
+        actor=actor,
+        actor_role=role,
+        reason=body.reason,
+        idempotency_key=body.idempotency_key,
+    )
+    return await _change_deploy_hold(request, change, identity, ())
+
+
+async def _change_deploy_hold(
+    request: Request,
+    change: DeployHoldChange,
+    identity: Identity | None,
+    runs: tuple[str, ...],
+) -> DeployHoldResultResponse:
+    registry = get_campaign_registry(request)
+    try:
+        result = await registry.change_deploy_hold(change, runs_in_flight=runs)
+    except DeployHoldRefused as refused:
+        _audit(request, identity, refused.entry)
+        entry = refused.entry
+        raise http_error(
+            409,
+            "DEPLOY_HOLD_REFUSED",
+            f"the deploy's hold on the box can't {change.operation.value}: {entry.refusal}"
+            + (f" ({'; '.join(entry.reasons)})" if entry.reasons else ""),
+            {"seq": entry.seq, "refusal": str(entry.refusal), "reasons": list(entry.reasons)},
+        ) from refused
+    if not result.replayed:
+        _audit(request, identity, result.entry)
+    return DeployHoldResultResponse(
+        entry=DeployHoldEntryResponse.of(result.entry),
+        replayed=result.replayed,
+        lease=LeaseResponse.of(result.lease, datetime.now(UTC)) if result.lease else None,
+    )
+
+
 async def _change(
     request: Request,
     change: OperatorLeaseChange,
@@ -172,16 +289,22 @@ async def _change(
     )
 
 
-def _audit(request: Request, identity: Identity | None, entry: OperatorLeaseEntry) -> None:
-    """A change of the operator's lease, to the security audit. Fail-open: the row is the
-    record, and it stands whether or not the audit takes it."""
+def _audit(
+    request: Request, identity: Identity | None, entry: OperatorLeaseEntry | DeployHoldEntry
+) -> None:
+    """A change of the operator's lease or of a deploy's hold, to the security audit. Fail-open:
+    the row is the record, and it stands whether or not the audit takes it."""
     audit = get_audit_port(request)
     if audit is None:
         return
+    change = "lease"
+    named: tuple[tuple[str, str], ...] = ()
+    if isinstance(entry, DeployHoldEntry):
+        change, named = "deploy_hold", (("deploy_id", entry.deploy_id),)
     try:
         audit.record(
             AuditEvent(
-                action=f"box.lease_{entry.operation.value}",
+                action=f"box.{change}_{entry.operation.value}",
                 actor_id=identity.user_id if identity is not None else "anonymous",
                 actor_type=identity.identity_type if identity is not None else "unknown",
                 resource_type="box",
@@ -189,6 +312,7 @@ def _audit(request: Request, identity: Identity | None, entry: OperatorLeaseEntr
                 result="denied" if entry.refusal else "success",
                 denial_reason=str(entry.refusal) if entry.refusal else None,
                 metadata=(("seq", str(entry.seq)), ("reason", entry.reason))
+                + named
                 + tuple(("read", r) for r in entry.reasons),
                 request_id=request.headers.get("X-Request-ID"),
             )

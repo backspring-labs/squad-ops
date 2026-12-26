@@ -53,6 +53,13 @@ class Role:
     # evidence, and builds, rules on, approves and purges nothing. ``scenarios.separation`` refuses
     # it beside a role that implements, and in a Campaign it acted in.
     OUTCOME_REVIEWER = "outcome-reviewer"
+    # SIP-0119 §3.3 (#3532): the deploy route's three. Whoever asks for a deploy, whoever verifies
+    # it, and the deploy service's own service account (squadops-deploy-service), which tells the
+    # runtime that a deploy holds the box and what a verifier read. One client never holds the first
+    # two together.
+    DEPLOYER = "deployer"
+    DEPLOY_VERIFIER = "deploy-verifier"
+    DEPLOY_SERVICE = "deploy-service"
 
 
 class Scope:
@@ -114,6 +121,18 @@ class Scope:
     # operator's own inference. Not campaigns:supervise, which is a campaign's: this lease is held
     # by none. Held by admin; grantable to a dedicated operator role.
     BOX_OPERATE = "box:operate"
+    # SIP-0109 §24fu, SIP-0119 §3.5 (#3532): take, move and give back a deploy's hold on the box,
+    # and record a deploy record's verification (SIP-0119 §6.2). The deploy service's; and admin's,
+    # so that the owner can release a hold that nothing else will.
+    BOX_DEPLOY = "box:deploy"
+    # SIP-0119 §3.2, §3.3: read the deploys; ask for one; verify one; authorize one. **No route of
+    # the runtime asks for any of the four.** They are the deploy service's own, which is a process
+    # of its own, and they are declared here because every role and scope of the realm is. The admin
+    # authorizes, and neither deploys nor verifies.
+    DEPLOYS_READ = "deploys:read"
+    DEPLOYS_EXECUTE = "deploys:execute"
+    DEPLOYS_VERIFY = "deploys:verify"
+    DEPLOYS_AUTHORIZE = "deploys:authorize"
 
 
 # Role → implied scopes (#270). Keycloak is role-centric — it issues realm roles
@@ -149,6 +168,9 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
             Scope.SCENARIOS_REVIEW,
             Scope.WORKERS_READ,
             Scope.BOX_OPERATE,
+            Scope.BOX_DEPLOY,
+            Scope.DEPLOYS_READ,
+            Scope.DEPLOYS_AUTHORIZE,
         }
     ),
     Role.OPERATOR: frozenset(
@@ -211,6 +233,23 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
         {
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_REVIEW,
+        }
+    ),
+    Role.DEPLOYER: frozenset(
+        {
+            Scope.DEPLOYS_READ,
+            Scope.DEPLOYS_EXECUTE,
+        }
+    ),
+    Role.DEPLOY_VERIFIER: frozenset(
+        {
+            Scope.DEPLOYS_READ,
+            Scope.DEPLOYS_VERIFY,
+        }
+    ),
+    Role.DEPLOY_SERVICE: frozenset(
+        {
+            Scope.BOX_DEPLOY,
         }
     ),
 }

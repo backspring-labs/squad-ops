@@ -28,7 +28,7 @@
     "realm": [
       {
         "name": "admin",
-        "description": "The administrator's role. Scopes: all but operations: request; workers: serve",
+        "description": "The administrator's role. Scopes: all but deploys: execute, verify; operations: request; workers: serve",
         "composite": false,
         "clientRole": false
       },
@@ -71,6 +71,24 @@
       {
         "name": "outcome-reviewer",
         "description": "A held-out evaluation's reviewer (SIP-0113 §10ag). Scopes: scenarios: read, review",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "deployer",
+        "description": "Whoever asks the deploy service for a deploy (SIP-0119 §3.3). Scopes: deploys: execute, read",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "deploy-verifier",
+        "description": "Whoever verifies a deploy, never its deployer (SIP-0119 §3.3). Scopes: deploys: read, verify",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "deploy-service",
+        "description": "The deploy service's own service identity (SIP-0119 §3.5). Scopes: box: deploy",
         "composite": false,
         "clientRole": false
       }
@@ -234,6 +252,36 @@
       ]
     },
     {
+      "clientId": "squadops-deploy-service",
+      "name": "SquadOps Deploy Service",
+      "description": "Confidential client for the deploy service — outward calls to /api/v1/box/deploy-hold and /api/v1/deploy-records on runtime-api (SIP-0119 §3.3). No secret is committed: the realm sync sets it from .env",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "protocolMappers": [
+        {
+          "name": "runtime-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "squadops-runtime",
+            "id.token.claim": "false",
+            "access.token.claim": "true"
+          }
+        }
+      ],
+      "defaultClientScopes": [
+        "openid",
+        "profile",
+        "email",
+        "roles"
+      ]
+    },
+    {
       "clientId": "squadops-cli",
       "name": "SquadOps CLI",
       "description": "Public client for CLI authentication (password grant + device flow)",
@@ -306,6 +354,14 @@
       "serviceAccountClientId": "squadops-worker",
       "realmRoles": [
         "worker"
+      ]
+    },
+    {
+      "username": "service-account-squadops-deploy-service",
+      "enabled": true,
+      "serviceAccountClientId": "squadops-deploy-service",
+      "realmRoles": [
+        "deploy-service"
       ]
     }
   ],
