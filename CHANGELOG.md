@@ -6,8 +6,22 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A service puts a named revision in service, verifies it, and returns to the last one that was verified** (#3532,
+  SIP-0119). It runs on the deploy's host, apart from the runtime, and answers while the runtime is down. It takes a
+  revision and an action, and never a command. **It isn't installed on any box yet:** `docs/ops/deploy_route.md`.
+  - `squadops deploys`: `current`, `request rehearse|deploy|rollback`, `verify`, `authorize`, `show`, `list`, `procedure`. The
+    owner authorizes each revision, and whoever asked for a deploy can't verify it.
+  - The box is held until a verification matches: images, every framework file in the containers, migrations and health,
+    each read against the commit. No cycle starts on a revision nobody verified.
+  - A rollback builds nothing. It uses the images that were verified, kept by id. Where a migration needs it, it restores the
+    backup by the owner's word, with everything that writes stopped and refused by the database until the older runtime
+    starts.
+  - A rehearsal builds a revision and starts it on a copy of the last backup, on a network with no way out.
+  - Every step is in a journal before it starts. How to recover: `docs/ops/deploy_recovery.md`, which the service serves too.
+  - `squadops box deploy-hold release` is the owner's own way to give the box back, after a recovery by hand.
+  - `withhold_stored_plays.py --listed` empties the plays that a restore of an older backup brings back.
 - **A deploy can hold the box, and the runtime says which deploy it is part of** (#3532, SIP-0109 §24fu, SIP-0119 §3.5).
-  The runtime's half of the deploy route: the deploy service itself isn't in this change, and nothing takes the hold yet.
+  The runtime's half of the deploy route.
   - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
     launches and no run starts. The hold has no expiry: a Campaign's launch waits without spending its attempts, and a
     queued run waits for as long as it lasts. It is refused while a run is in flight or a Campaign is live, a paused or an

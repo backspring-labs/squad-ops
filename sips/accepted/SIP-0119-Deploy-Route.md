@@ -675,3 +675,43 @@ A second scope would be held by the same two, the service and admin, and would s
 `tests/unit/api/test_deploy_verification_routes.py`, for the refusals.
 
 **Who ruled.** The implementer, for the owner's review.
+
+### 6.3 What building and trying the service changed (2026-12-25)
+
+**Tried for real before this was written:** the readings on the running deploy, without changing it; a rehearsal of main's
+revision (`6f67ee391`) on the last nightly backup; and a deploy, a rollback that restores and its release on a small deploy
+of its own, with real Git, Compose and Postgres (`tests/integration/deploy/`). Nothing was put in service.
+
+**Changed, each because the design as written didn't hold:**
+
+| section | said | now | the evidence |
+|---|---|---|---|
+| §3.8 | The build has "no route to its services" | It has the network every build has, so it can reach the ports the box publishes. Each asks for a credential, and the build is given none | The package registries are reached over the same network. Closing it needs a builder and a firewall rule of their own |
+| §3.8 | The scratch database has a volume | Its data is in memory (12 GB at most), so nothing of the copy is on the disk when it ends, however it ends | #3775: a test's copy of the database was left on a disk for nine days |
+| §3.8 | "the loaded checks that need no agent" | Each row of a runtime, less those that name another service they ask (`asks:`). The result lists the rows left out | The first trial: 268 of 270 rows were as expected. One of the other two asks Prefect and Redis, which a rehearsal doesn't start |
+| §3.8 | Tags `rehearsal-<revision>` | A project name, `squadops-rehearsal-<revision>`, on every image. The build's cache stays | A name of the project's own is what keeps them out of the deploy's images |
+| §3.5, how the fence comes down | A stopped container that is started by hand is refused by the server | The writers' stopped containers are removed before the new password is written | The runtime's container reads the password from a file as it starts, so an old one started after that line would have got in |
+| §3.5, the service's restart | The fence goes up again | It does while a deploy holds the box. Where the login is open and no deploy holds the box, somebody recovered by hand and the owner released it, so the service writes that down and leaves the login | Read in writing the procedure: the service's next start would have shut the running deploy out of its own database |
+| §4, step 2 | The row that can't pass is placed in the box's directory | It is placed while the deploy builds, after the directory has moved, and taken out before the rollback | A directory that differs from its commit refuses both (§3.1) |
+
+**Settled, where the design left a choice:**
+- **The service's client secret has one copy,** in the deploy's own `.env`. It is read at each use, so a rotation needs no
+  second step. The signing key isn't made until §3.9 is built.
+- **The recovery role is `squadops_recovery`,** a superuser with no password. The service makes it at its first use.
+- **Separation refuses a verifier with the deployer's client, and one with the deployer's subject.**
+- **A refused request frees its idempotency key,** and one that began no step is kept as a record that reads `refused`.
+- **An authorization can be previewed,** names its hours, and stands for a week at most.
+- **After the owner's own release, the record stays unsettled:** a rollback, or a verified deploy, is still what ends it. The
+  command is `squadops box deploy-hold release`.
+- **The service listens on the box alone** (`127.0.0.1:8010`).
+- **The scratch runtime keeps its sign-in on,** at a realm it can't reach, so another account on the box can't read the copy
+  through it. Its scheduler and its remote execution are off, so it launches nothing that the copy has waiting.
+
+**Not settled, for the owner:** nothing says whether the previous revision can read a stored document that the newer one wrote
+in a shape of its own. A migration's declaration covers the schema and not that. Recommended: a pull request that changes such a
+shape says it, as a migration does.
+
+**Not yet shown,** and said so that nobody reads the above as more: the build and start of the whole deploy through the
+service, and everything of §4 that needs the running deploy.
+
+**Who ruled.** The implementer, for the owner's review.
