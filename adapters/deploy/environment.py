@@ -17,7 +17,6 @@ from squadops.bootstrap.setup.credentials import (
     read_env,
     secret_file_content,
 )
-from squadops.deploy.models import Secret
 from squadops.ports.deploy import DeployHostError
 
 _REGISTRY = "infra/deploy_credentials.json"
@@ -25,8 +24,6 @@ DATABASE_PASSWORD = "POSTGRES_PASSWORD"
 CLIENT_SECRET = "SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET"
 
 _SAYS_SECRET = re.compile(r"PASSWORD|SECRET|TOKEN|KEY|SALT|DSN|CREDENTIAL")
-
-_A_KEY_SWITCHED_OFF = re.compile(r"#\s*[\w.-]{1,64}:\s*(\S{16,})\s*\Z")
 
 #: A shorter value than this is no secret worth hiding, and hiding it would garble what is shown.
 _SHORTEST_SECRET = 8
@@ -58,22 +55,6 @@ class Environment:
         """Each credential's value, to be taken out of whatever is shown."""
         held = read_env(self._path).items()
         return {v for k, v in held if len(v) >= _SHORTEST_SECRET and self._is_a_credential(k, v)}
-
-    def every_secret(self) -> tuple[Secret, ...]:
-        """Each credential of the deploy once, by what holds it, whatever its length: the
-        environment file's, and each one in a file under ``secrets/``, one a line. The engine's key
-        file holds its other clients' keys, which are nowhere else, and one that is switched off is
-        still a key."""
-        found = {v: k for k, v in read_env(self._path).items() if v and self._is_a_credential(k, v)}
-        for path in sorted((self._deploy / "secrets").glob("*")):
-            lines = path.read_text(errors="replace").splitlines() if path.is_file() else []
-            for number, line in enumerate(lines, start=1):
-                switched_off = _A_KEY_SWITCHED_OFF.match(line)
-                if switched_off or not line.lstrip().startswith("#"):
-                    held = switched_off.group(1) if switched_off else (line.split() or [""])[-1]
-                    if held:
-                        found.setdefault(held, f"secrets/{path.name}, line {number}")
-        return tuple(Secret(source, value) for value, source in found.items())
 
     def settings(self) -> dict[str, str]:
         """Every value that isn't a credential."""

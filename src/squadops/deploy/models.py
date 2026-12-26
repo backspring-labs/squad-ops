@@ -317,13 +317,17 @@ class DeployRefused(Exception):
 
 @dataclass(frozen=True)
 class Secret:
-    #: What holds it: a variable of the environment file, or a file. Never the value.
+    #: What holds it: a variable, a file's line, or a container's variable. Never the value.
     source: str
     value: str = field(repr=False)
+    #: The registry of the deploy's credentials lists the value as a default that the repository has
+    #: published. Any other published value of a deploy's is one somebody has to rotate.
+    known_default: bool = False
 
 
 @dataclass(frozen=True)
 class Finding:
+    #: The file's name, or its place in the archive when the name itself holds a finding.
     file: str
     #: ``0`` is the file's own name, or the file as a whole.
     line: int
@@ -348,6 +352,43 @@ class ReleaseFile:
     scanned: Scanned
     by: Caller
     at: datetime
+
+
+class SubmissionEvent(StrEnum):
+    SUBMITTED = "submitted"
+    KEPT = "kept"
+    KEPT_ALREADY = "kept already"
+    REFUSED = "refused"
+    NOT_SCANNED = "not scanned"
+
+
+@dataclass(frozen=True)
+class Submission:
+    """One line of the submissions' own record: a file was sent, or what came of it. It holds nothing
+    of what the file said."""
+
+    event: SubmissionEvent
+    at: datetime
+    by: Caller
+    #: The caller's submissions in the hour that ends with this one, itself included.
+    this_hour: int
+    bytes: int = 0
+    findings: int = 0
+    #: A kept file's alone.
+    sha256: str | None = None
+
+
+class SubmissionPutOff(Exception):
+    """Nothing was read of the file. It can be sent again after ``retry_after_s``."""
+
+    def __init__(self, said: str, *, retry_after_s: int) -> None:
+        super().__init__(said)
+        self.said, self.retry_after_s = said, retry_after_s
+
+
+class NotScannable(Exception):
+    """The deploy's credentials aren't all known, or one of them is public. So no file can be called
+    free of them, and nothing is kept. Names the source, never a value."""
 
 
 class ReleaseFileRefused(Exception):

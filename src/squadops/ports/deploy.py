@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
-from squadops.deploy.models import Backup, Caller, ReleaseFile, Secret
+from squadops.deploy.models import Backup, Caller, ReleaseFile, Secret, Submission
 from squadops.deploy.readings import (
     CheckRow,
     FileReading,
@@ -257,11 +257,13 @@ class DeployJournalPort(ABC):
 
 
 class ReleaseFilesPort(ABC):
-    """Every credential of the deploy, and the files that were found to hold none of them."""
+    """Every credential of the deploy, the files that were found to hold none of them, and who sent
+    which."""
 
     @abstractmethod
     def secrets(self) -> tuple[Secret, ...]:
-        """Each credential once, by what holds it."""
+        """Each credential once, by what holds it, whatever its length. All of them, or
+        :class:`~squadops.deploy.models.NotScannable`: a list that lacks one looks like a whole one."""
 
     @abstractmethod
     def public(self, secrets: Sequence[Secret]) -> Mapping[str, str]:
@@ -276,3 +278,11 @@ class ReleaseFilesPort(ABC):
 
     @abstractmethod
     def content(self, sha256: str) -> bytes: ...
+
+    @abstractmethod
+    def note(self, submission: Submission) -> None:
+        """Add it to the submissions' record, on the disk when this returns."""
+
+    @abstractmethod
+    def noted(self) -> Sequence[Submission]:
+        """The submissions' record, oldest first."""

@@ -34,6 +34,7 @@ import dataclasses
 import json
 import re
 import sys
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -82,6 +83,24 @@ def _all(client: Any, path: str, **params: str) -> list[dict]:
     return found
 
 
+def _source_of(project: Any, cited: str) -> str | None:
+    """The address of the Project's repository, or ``None`` for a sample application, which the runtime
+    says in so many words: ``source`` and ``ownership`` are both there, and both null
+    (``ProjectResponse``). An answer that says neither is no answer, and nothing is collected on it.
+    The refusal names what cites the Project, and not the Project, which may be a private product."""
+    if isinstance(project, dict) and {"source", "ownership"} <= project.keys():
+        source = project["source"]
+        if source is None and project["ownership"] is None:
+            return None
+        address = source.get("repo_uri") if isinstance(source, dict) else None
+        if isinstance(address, str) and address.strip():
+            return address
+    raise NotCollected(
+        f"the runtime's answer about the Project of {cited} doesn't say where its source is, so whether "
+        "the product is public isn't known"
+    )
+
+
 class Collector:
     def __init__(self, client: Any, *, public: Callable[[str], bool] = answers_anybody) -> None:
         self._client, self._public = client, public
@@ -90,10 +109,10 @@ class Collector:
         self.attached: dict[str, list[dict]] = {"campaigns": [], "cycles": []}
         self.cited: dict[str, list[dict]] = {"campaigns": [], "cycles": []}
 
-    def _is_public(self, project: str) -> bool:
+    def _is_public(self, project: str, cited: str) -> bool:
         if project not in self._projects:
-            source = self._client.get(f"/api/v1/projects/{project}").get("source")
-            self._projects[project] = source is None or self._public(source["repo_uri"])
+            address = _source_of(self._client.get(f"/api/v1/projects/{project}"), cited)
+            self._projects[project] = address is None or self._public(address)
         return self._projects[project]
 
     def _json(self, name: str, value: Any) -> None:
@@ -126,7 +145,7 @@ class Collector:
                 "launches": len({e["launch_id"] for e in log if e["launch_id"]}),
             },
         }
-        if not self._is_public(project):
+        if not self._is_public(project, f"campaign {campaign_id}"):
             self.cited["campaigns"].append(entry)
             return
         self.attached["campaigns"].append(entry)
@@ -146,7 +165,7 @@ class Collector:
             "status": held["status"],
             "verdict": (held.get("cycle_outcome") or {}).get("verdict"),
         }
-        if not self._is_public(project):
+        if not self._is_public(project, f"cycle {cycle_id}"):
             self.cited["cycles"].append(entry)
             return
         self.attached["cycles"].append(entry)
@@ -224,6 +243,8 @@ def record(args: argparse.Namespace, service: Any) -> int:
     release = json.loads(_member(service, args.sha256, "release.json"))
     if release["version"] != args.version:
         raise NotCollected(f"the file with that digest is {release['version']}'s records")
+    # The package is public, and which credential is a public default is the deploy's to know.
+    left_out = dict(Counter(kept["scanned"]["not_scanned"].values()))
     held: dict[str, Any] = yaml.safe_load(package.read_text(encoding="utf-8")) or {}
     held["records"] = {
         "asset": f"squadops-{args.version}-records.tar.gz",
@@ -233,7 +254,7 @@ def record(args: argparse.Namespace, service: Any) -> int:
         "campaigns": [c["campaign_id"] for c in release["attached"]["campaigns"]],
         "cited_not_attached": release["cited_not_attached"],
         "withheld": release["withheld"],
-        "scanned": kept["scanned"],
+        "scanned": {**kept["scanned"], "not_scanned": left_out},
     }
     package.write_text(yaml.safe_dump(held, sort_keys=False, allow_unicode=True), encoding="utf-8")
     print(f"{package}: its records are {kept['sha256']}")

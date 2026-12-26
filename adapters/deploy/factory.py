@@ -33,11 +33,12 @@ def create_deploy_journal(config: DeployServiceConfig) -> DeployJournalPort:
 
 
 def create_release_files(config: DeployServiceConfig) -> ReleaseFilesPort:
-    environment = Environment(config.deploy_dir)
+    shell = Shell(Environment(config.deploy_dir).secrets)
     return KeptReleaseFiles(
-        environment,
-        Revisions(Shell(environment.secrets), clone=config.clone_dir, deploy=config.deploy_dir),
-        directory=config.state_dir / "release-files",
+        Containers(shell, deploy=config.deploy_dir, project=config.compose_project),
+        Revisions(shell, clone=config.clone_dir, deploy=config.deploy_dir),
+        deploy=config.deploy_dir,
+        state=config.state_dir,
     )
 
 

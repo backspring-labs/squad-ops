@@ -329,7 +329,14 @@ deploy's secrets, so it has to be installed first (`deploy_route.md`).
   The owner accepted the drawing in its place on 2026-12-25, for the releases an operator prepares. It says
   that it was drawn from the runtime's own record, and how many tasks that holds.
 - **A private product is cited and never attached:** its Campaign's id, its package's digest and its counts. The
-  tool asks for the product's repository with no sign-in, and one that doesn't answer is private.
+  tool asks for the product's repository with no sign-in, and one that doesn't answer is private. When the
+  runtime's answer doesn't say where a product's source is, nothing is collected.
+- **A scan that couldn't be made stops the release too.** The answer names what is in the way: a source of the
+  deploy's credentials that is missing or can't be read, or a live credential that main publishes. That one is
+  rotated (`credential_rotation.md`), and how it came into the repository is found out.
+- **It finds a credential as it is, in a JSON string and in an address.** It isn't proof about a text that somebody
+  wrote by hand. Its answer names what it left out, and why. The
+  package, which is public, carries how many.
 - **A finding stops the release** until the file is collected again without it. A file inside the records is left
   out by name and with a reason (`--without '<file>=<reason>'`), which the package then carries.
 - **The delivered app's picture** still needs the box (`capture_delivered_app.py`).

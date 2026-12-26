@@ -74,6 +74,11 @@ class NoFiles(ReleaseFilesPort):
     def content(self, sha256):
         raise AssertionError("no file is kept here")
 
+    def note(self, submission): ...
+
+    def noted(self):
+        return ()
+
 
 def _as(role: str, *, client: str | None = None, subject: str | None = None) -> dict[str, str]:
     token = f"{client or f'{role}-client'}/{subject or f'{role}-subject'}/{role}"

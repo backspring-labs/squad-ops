@@ -15,9 +15,18 @@ from squadops.cli.commands import release_files
 from squadops.cli.config import CLIConfig
 from squadops.cli.main import app
 from squadops.deploy.release_files import pack
-from tests.unit.deploy.test_release_files import DATABASE, PREPARER, REVIEWER, http, state
+from tests.unit.deploy.test_release_files import (
+    DATABASE,
+    PREPARER,
+    REVIEWER,
+    clock,
+    deploy,
+    files,
+    http,
+    state,
+)
 
-__all__ = ["http", "state"]
+__all__ = ["clock", "deploy", "files", "http", "state"]
 
 
 @pytest.fixture

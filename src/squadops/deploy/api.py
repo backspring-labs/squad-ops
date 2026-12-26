@@ -7,6 +7,7 @@ resources, each under one scope, the standard error body, and a model for every 
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -36,11 +37,13 @@ from squadops.deploy.models import (
     Covers,
     DeployRecord,
     DeployRefused,
+    NotScannable,
     RecordKind,
     RecordState,
     Refusal,
     ReleaseFile,
     ReleaseFileRefused,
+    SubmissionPutOff,
 )
 from squadops.deploy.release_files import LONGEST_FILE_BYTES, ReleaseFiles
 from squadops.deploy.service import DeployService, UnknownRecord
@@ -50,6 +53,9 @@ logger = logging.getLogger(__name__)
 
 #: The longest an authorization may stand. Provisional: the owner names the hours each time.
 LONGEST_AUTHORIZATION_H = 7 * 24
+
+#: How long a records file may take to arrive. Nobody else can send one meanwhile.
+LONGEST_SENDING_S = 120
 
 #: The status each refusal answers with, where it isn't 409.
 _STATUS = {
@@ -359,15 +365,22 @@ def _release_files(request: Request) -> ReleaseFiles:
 Files = Annotated[ReleaseFiles, Depends(_release_files)]
 
 
-async def _sent(request: Request, _: Preparer) -> bytes:
-    """The body, for a caller who may send one, and no more of it than a file may have."""
-    sent = bytearray()
-    async for part in request.stream():
-        sent += part
-        if len(sent) > LONGEST_FILE_BYTES:
-            most = f"{LONGEST_FILE_BYTES // 2**20} MB"
-            raise http_error(413, "RELEASE_FILE_TOO_LARGE", f"A records file is {most} at most")
-    return bytes(sent)
+async def _sent(request: Request, caller: Preparer, files: Files) -> AsyncIterator[bytes]:
+    """The body, for a caller whose turn it is, and no more of it than a file may have. The turn lasts
+    until the file is answered."""
+    with files.turn(caller):
+        sent = bytearray()
+        try:
+            async with asyncio.timeout(LONGEST_SENDING_S):
+                async for part in request.stream():
+                    sent += part
+                    if len(sent) > LONGEST_FILE_BYTES:
+                        most = f"A records file is {LONGEST_FILE_BYTES // 2**20} MB at most"
+                        raise http_error(413, "RELEASE_FILE_TOO_LARGE", most)
+        except TimeoutError:
+            most = f"A records file arrives within {LONGEST_SENDING_S} s"
+            raise http_error(408, "RELEASE_FILE_TOO_SLOW", most) from None
+        yield bytes(sent)
 
 
 router = APIRouter()
@@ -454,7 +467,8 @@ def submit_release_file(
 ) -> ReleaseFileOut:
     """Scan a release's records file, a gzipped tar archive, for the deploy's secrets (§6.5). 201
     when it holds none and is kept; 200 when it was kept already. With a finding it is a 422 that
-    names each one's file, line and kind, never its value, and nothing is kept."""
+    names each one's file, line and kind, never its value, and nothing is kept. A 503 says that the
+    deploy's credentials aren't all known, so nothing could be scanned; a 429, when to send it again."""
     kept, already = files.submit(caller, sent)
     if already:
         response.status_code = 200
@@ -524,6 +538,17 @@ def create_app(
         logger.warning("a release file was refused: %s", failure.said)
         details = {"findings": [asdict(f) for f in failure.findings]}
         return _answer(http_error(422, "RELEASE_FILE_REFUSED", failure.said, details))
+
+    @app.exception_handler(NotScannable)
+    async def not_scanned(_request: Request, failure: NotScannable) -> JSONResponse:
+        logger.error("a release file wasn't scanned: %s", failure)
+        said = f"The file wasn't scanned, and isn't kept: {failure}"
+        return _answer(http_error(503, "RELEASE_FILE_NOT_SCANNED", said))
+
+    @app.exception_handler(SubmissionPutOff)
+    async def put_off(_request: Request, failure: SubmissionPutOff) -> JSONResponse:
+        after = {"Retry-After": str(failure.retry_after_s)}
+        return _answer(http_error(429, "RELEASE_FILES_BUSY", failure.said, headers=after))
 
     @app.exception_handler(UnknownRecord)
     async def unknown(_request: Request, failure: UnknownRecord) -> JSONResponse:

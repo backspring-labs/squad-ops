@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import httpx
@@ -46,7 +47,9 @@ def _package(campaign: str, identity: str, part: str, at: str) -> dict:
 class Runtime:
     """The runtime API's answers to one release's reads, in its own pages."""
 
-    def __init__(self) -> None:
+    def __init__(self, answers: Callable[[dict], object] = lambda answer: answer) -> None:
+        #: What becomes of an answer about a Project on its way.
+        self.answers = answers
         self.projects = {
             "sample": None,
             "open-app": {"repo_uri": _OPEN},
@@ -76,7 +79,10 @@ class Runtime:
             return self.lists[path][params["offset"] : params["offset"] + params["limit"]]
         *_, kind, name = path.split("/")
         if kind == "projects":
-            return {"project_id": name, "source": self.projects[name]}
+            source = self.projects[name]
+            owned = {"owner": "somebody", "delegated_actions": [], "acceptance_policy_ref": None}
+            answer = {"project_id": name, "source": source, "ownership": source and owned}
+            return self.answers(answer)
         if kind == "campaigns" and name in self.campaigns:
             return {
                 "campaign_id": name,
@@ -103,11 +109,11 @@ _EVERYTHING += ["--cycle", "sample/cyc_sample:counted", "--cycle", "hidden-thing
 
 @pytest.fixture
 def collect(tmp_path):
-    def run(*args: str, code: int = 0) -> bytes | None:
+    def run(*args: str, code: int = 0, runtime: Runtime | None = None) -> bytes | None:
         out = tmp_path / "records.tar.gz"
         said = records.main(
             ["collect", "2.11.1", "--out", str(out), *args],
-            client=Runtime(),
+            client=runtime or Runtime(),
             public=lambda uri: uri == _OPEN,
         )
         assert said == code
@@ -150,6 +156,44 @@ def test_a_public_record_is_attached_whole_and_a_private_products_is_only_cited(
     )
     assert b"hidden-thing" not in everywhere and _CLOSED.encode() not in everywhere
     assert collect(*_EVERYTHING) == packed
+
+
+def _without(key: str):
+    return lambda answer: {k: v for k, v in answer.items() if k != key}
+
+
+def _with(**changed):
+    return lambda answer: {**answer, **changed}
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        _without("source"),
+        _without("ownership"),
+        _with(source=None),
+        _with(source={}),
+        _with(source={"repo_uri": None}),
+        _with(source={"repo_uri": " "}),
+        _with(source=_OPEN),
+        lambda _: [],
+        lambda _: {"detail": "Not Found"},
+    ],
+    ids=["no-source", "no-owner-field", "an-owner-and-no-source", "an-empty-source", "no-address",
+         "a-blank-address", "not-an-object", "a-list", "an-error-with-a-200"],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    "cited", [["--campaign", "cmp_closed"], ["--cycle", "hidden-thing/cyc_closed"]]
+)
+def test_an_answer_that_doesnt_say_whose_code_it_is_collects_nothing(
+    collect, capsys, answers, cited
+):
+    """Bug caught: a missing ``source`` read as a sample application's null, and a private product's
+    evidence attached. Nobody asked whether its repository is public."""
+    assert collect(*cited, code=1, runtime=Runtime(answers)) is None
+    said = capsys.readouterr()
+    assert cited[1].rpartition("/")[2] in said.err and "isn't known" in said.err
+    assert "hidden-thing" not in said.out + said.err
 
 
 def test_a_file_is_left_out_by_name_with_its_reason(collect):
@@ -242,7 +286,8 @@ class Service:
         if sha256 not in self.kept:
             raise CLIError("Error: not found — no file with that sha256 is kept", 4)
         content = self.kept[sha256]
-        scanned = {"secret_values": 27, "shapes": ["jwt"], "not_scanned": {}}
+        left_out = {"ADMIN_PASSWORD": "a default", "SALT": "a default", "PIN": "too short"}
+        scanned = {"secret_values": 27, "shapes": ["jwt"], "not_scanned": left_out}
         return {
             "sha256": sha256,
             "bytes": len(content),
@@ -255,6 +300,8 @@ class Service:
 
 
 def test_the_package_names_the_file_that_was_scanned(collect, tmp_path):
+    """Bug caught beside the digest's: a public page that says which of the deploy's passwords is the
+    one that everybody can read."""
     content = collect(*_EVERYTHING)
     package = tmp_path / "v2.11.1" / "package.yaml"
     package.parent.mkdir()
@@ -269,7 +316,11 @@ def test_the_package_names_the_file_that_was_scanned(collect, tmp_path):
     assert held["records"]["campaigns"] == ["cmp_open"]
     cited = held["records"]["cited_not_attached"]["campaigns"]
     assert [c["campaign_id"] for c in cited] == ["cmp_closed"]
-    assert held["records"]["scanned"]["secret_values"] == 27
+    assert held["records"]["scanned"] == {
+        "secret_values": 27,
+        "shapes": ["jwt"],
+        "not_scanned": {"a default": 2, "too short": 1},
+    }
 
 
 @pytest.mark.parametrize("wrong", ["never scanned", "another release's", "no package"])

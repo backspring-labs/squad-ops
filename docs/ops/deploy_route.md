@@ -82,6 +82,12 @@ squadops release-files show <sha256>            # what it holds, and what it was
 squadops release-files fetch <sha256> --out records.tar.gz
 ```
 
+- **It scans nothing while a credential may be unknown** (503). The answer names the source to put right: `.env`, a file
+  under `secrets/`, the containers, or a live credential that main publishes.
+- **One file at a time, and 12 an hour for each caller** (429, with when to come back).
+- **Who sent what, and what came of it,** is in `release-file-submissions.jsonl`, for you to read. Many refusals from one
+  caller are worth a question.
+
 The release's own steps are `ENGINEERING_RUNBOOK.md` section 8.
 
 ## 4. What it keeps, and where
@@ -91,6 +97,7 @@ Everything is in the state directory, which only the service's account may enter
 | what | where |
 |---|---|
 | The journal: every request, refusal, step and verification, one line each | `journal.jsonl` |
+| Each submission of a records file, two lines each: it was sent, and what came of it | `release-file-submissions.jsonl` |
 | Each script's own output | `logs/<record>/` |
 | The backups a rollback could need | `backups/` |
 | The realm's public keys, for a start while the realm is down | `realm-keys.json` |
