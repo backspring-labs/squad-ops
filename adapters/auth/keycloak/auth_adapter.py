@@ -7,9 +7,11 @@ JWT validation with JWKS caching, key rotation handling, and stampede protection
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import jwt
@@ -61,6 +63,7 @@ class KeycloakAuthAdapter(AuthPort):
         clock_skew_seconds: int = 30,
         issuer_public_url: str | None = None,
         http_timeout_seconds: float = _DEFAULT_HTTP_TIMEOUT,
+        jwks_file: Path | None = None,
     ) -> None:
         self._issuer_url = issuer_url.rstrip("/")
         self._audience = audience
@@ -74,6 +77,9 @@ class KeycloakAuthAdapter(AuthPort):
         self._forced_refresh_min_interval = jwks_forced_refresh_min_interval_seconds
         self._clock_skew = clock_skew_seconds
         self._http_timeout = http_timeout_seconds
+        #: Where the realm's keys outlive this process. The deploy service gives one: it must take
+        #: the owner's token when the realm it would ask is what failed (SIP-0119 §3.3).
+        self._jwks_file = jwks_file
 
         self._jwks: dict | None = None
         self._jwks_fetched_at: float = 0.0
@@ -133,10 +139,25 @@ class KeycloakAuthAdapter(AuthPort):
             self._jwks_fetched_at = time.monotonic()
             if force:
                 self._last_forced_refresh = self._jwks_fetched_at
+            self._write_down(keys)
             logger.debug("JWKS fetched from %s", self._jwks_url)
             return keys
 
+    def _write_down(self, keys: dict) -> None:
+        """Keep the realm's public keys on disk, where a caller asked for it."""
+        if self._jwks_file is None:
+            return
+        whole = self._jwks_file.with_suffix(".new")
+        try:
+            whole.write_text(json.dumps(keys))
+            whole.replace(self._jwks_file)
+        except OSError as e:
+            logger.warning("jwks_not_kept %s (%s)", self._jwks_file, e)
+
     def _kept_keys(self, reason: str) -> dict:
+        if self._jwks is None and self._jwks_file is not None and self._jwks_file.exists():
+            # A process that started while the realm was down: the last keys it published.
+            self._jwks = json.loads(self._jwks_file.read_text())
         if self._jwks is None:
             raise AuthUnavailableError(f"The realm's keys couldn't be read: {reason}")
         return self._jwks
