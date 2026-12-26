@@ -1,20 +1,20 @@
 ---
 sip_uid: '17969119936491554'
-sip_number: null
-title: "Deploy Route"
-status: "proposed"
-author: "jladd"
+sip_number: 119
+title: Deploy Route
+status: accepted
+author: jladd
 approver: null
-created_at: "2026-12-10T00:00:00Z"
-updated_at: "2026-12-10T00:00:00Z"
-original_filename: "SIP-Deploy-Route.md"
+created_at: '2026-12-10T00:00:00Z'
+updated_at: '2026-12-26T00:59:42.250195Z'
+original_filename: SIP-Deploy-Route.md
 ---
+# SIP-0119: Deploy Route
 
-# SIP: Deploy Route
+**Status:** Accepted on 2026-12-25, by the owner's word that day. **The owner approved the design on 2026-12-21** at the
+2.11 gap assessment's gate, with one correction (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
-**Status:** Proposed, and **approved by the owner on 2026-12-21** at the 2.11 gap assessment's gate, with one correction
-(`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10). Its acceptance, which gives it a number, is the
-maintainer's step and hasn't been taken.
+**Amended on 2026-12-25** (§6.1): the signed decision of §3.9 is built with its reader, and not with the service.
 
 **Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
 `/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
@@ -80,18 +80,19 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
   - **The deploy record (#1720, #80).** Kept as it is, and referenced by the new journal.
 - **Conflicts:** none found.
 
-## Delivery ledger (current as of 2026-12-21)
+## Delivery ledger (current as of 2026-12-25)
 
 | part | status | where |
 |---|---|---|
-| The deploy service, its interface, its journal, its identities, its hold on the box, its verification and its signed decision (§3.1 to §3.6, §3.9) | **placed** | 2.11, #3532 |
+| The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **placed** | 2.11, #3532 |
 | Rollback, with the rule for a migrated database (§3.7) | **placed** | 2.11, #3532 |
 | The rehearsal: a revision tried outside production (§3.8) | **placed** | 2.11, #3532 |
 | The demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
+| The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
 | A standing delegation that authorizes routine revisions without the owner's word on each (§3.4) | **unplaced**: the owner sets it at graduation, and it isn't built before then | none |
 
-**What closes this SIP:** the four placed rows shipped, and the two unplaced rows shipped or dropped by a numbered
+**What closes this SIP:** the four placed rows shipped, and the three unplaced rows shipped or dropped by a numbered
 amendment.
 
 ## 1. Summary
@@ -537,9 +538,8 @@ A worker runs the framework's code on another machine, under a person's login. S
 run has to be the service's word, and has to be the latest one (the worker's design, §2.2).
 
 **Nothing in 2.11 reads it** (noted 2026-12-24). The worker's part that follows a deploy left 2.11 by the owner's ruling
-(SIP-0117 R5.65), and returns when the game development capability is built. The design of this section stands. Whether
-it is built with the service or with its reader is the owner's to say. The implementer recommends with its reader: until
-then nothing could try it on a real worker.
+(SIP-0117 R5.65), and returns when the game development capability is built. The design of this section stands, and it is
+built with its reader (§6.1).
 
 - **A decision is one small document:** the record's id; a sequence number; the action, `deploy` or `rollback`; the
   full commit; the verification, `pending`, `matched` or `not_matched`; what authorized it; and the time.
@@ -639,4 +639,17 @@ every such change does.
 
 ## 6. Post-acceptance amendments
 
-None yet.
+### 6.1 The signed decision is built with its reader (2026-12-25)
+
+**What changes.** The service is built without §3.9: no `GET /health/decision`, no signing key, and nothing to put on a
+worker's machine. So the service holds one stored secret, its client's, where §3.3 and §5's row 2 say two.
+
+**What stays.** §3.9's design, whole, for whoever builds the reader. The journal numbers its lines and the number never
+goes back, so a decision's sequence can be read from it when it is built.
+
+**The evidence.** Nothing in 2.11 reads a decision. The part of the worker's lifecycle that follows a deploy left 2.11 by
+the owner's ruling of 2026-12-24 (SIP-0117 R5.65), and returns when the game development capability is built. Until then a
+key would be stored and served that no worker checks, and nothing could try it on a real one. A person starts the worker
+for each window, onto the deploy's commit.
+
+**Who ruled.** The owner, 2026-12-25, in the Spark session, on the lane's recommendation.

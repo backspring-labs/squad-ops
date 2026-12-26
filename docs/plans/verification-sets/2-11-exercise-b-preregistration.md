@@ -168,7 +168,7 @@ next attempt says what changed.
 
 | Measured | Bound or use |
 |---|---|
-| Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.3 as approved, 1.1 as recommended (the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Seven are inside 1.3 hours each, eight inside 1.1 |
+| Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.1 (the owner, 2026-12-25; the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Eight are inside it |
 | The time from a submission to its ruling | Nine in ten inside 5 minutes, none overdue |
 | The squad's tokens and the operator's own consumption, for each accepted increment | The first bound can be set from this |
 | Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by `scripts/dev/chat_turns.py`, armed before the window | Every turn is answered. Each one's time is listed, with no bound yet. A turn that finds the runtime down, as the first interruption makes it, is asked again when it is back, and says so. On today's deploy no chat turn can be answered (#3680), and one that fails reads as an answer (#3737). B needs both fixes deployed |

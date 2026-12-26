@@ -2,7 +2,7 @@
 
 This covers putting a backup of the `squadops` database back in service on the deploy's box. That's needed after
 the database was lost or damaged, and for a rollback whose migration the older code can't run on (the deploy
-route's design, `sips/proposed/SIP-Deploy-Route.md` §3.7). It doesn't cover the artifact vault, which no backup copies
+route's design, `sips/accepted/SIP-0119-Deploy-Route.md` §3.7). It doesn't cover the artifact vault, which no backup copies
 (#3627).
 
 **Rehearsed, not yet run on the deploy.** Section 9 records two rehearsals against a scratch deploy, of 2026-12-16 and
@@ -118,7 +118,7 @@ docker compose run --rm --no-deps -T --entrypoint python -e PYTHONPATH=/main/src
   steps, checks and evidence after the restore, and none did after the command. The other 521 stored plays were unchanged.
 - **The backups themselves aren't edited.** They expire as section 2 says: the seven newest are kept.
 - **No other copy of the content is to be kept.** One was found on 2026-12-23, left behind by the rehearsal of
-  2026-12-16 (section 9). Its removal is the owner's word (#3775).
+  2026-12-16 (section 9), and deleted on 2026-12-25 with the owner's word (#3775).
 
 ## 6. What was written after the backup
 
@@ -238,6 +238,6 @@ added after it. The backup of 2026-12-21 was restored over it by this page's own
 
 - **The artifact vault's backup:** #3627.
 - **A copy off the box:** the backups are on the box's one disk (#3627). Where else they go is the owner's call.
-- **A rollback that crosses a migration, and the deploy route's own restore:** `sips/proposed/SIP-Deploy-Route.md`
+- **A rollback that crosses a migration, and the deploy route's own restore:** `sips/accepted/SIP-0119-Deploy-Route.md`
   §3.7, and #3532.
 - **A reboot of the whole host:** `host_reboot.md`.

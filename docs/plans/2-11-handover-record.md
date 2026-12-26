@@ -95,7 +95,7 @@ routine = [
 
 | not granted | what it is |
 |---|---|
-| `infra/`, `agents/`, `requirements/`, `ci-constraints.txt`, `pyproject.toml`, `scripts/bootstrap/` | Migrations, images, the realm, host units and dependencies. A revision's build runs on the box with the deploy account's rights (`sips/proposed/SIP-Deploy-Route.md` §5) |
+| `infra/`, `agents/`, `requirements/`, `ci-constraints.txt`, `pyproject.toml`, `scripts/bootstrap/` | Migrations, images, the realm, host units and dependencies. A revision's build runs on the box with the deploy account's rights (`sips/accepted/SIP-0119-Deploy-Route.md` §5) |
 | `config/` | The models and the squads |
 | `CLAUDE.md`, and all of `docs/` but the four named above | The architecture, the standards, and the pages that say who decides |
 | `README.md`, `site/` | What the project says in public, and where an official release is found. The site's build runs the code in `site/hooks/` |
@@ -178,7 +178,7 @@ No program holds either one today.
 | rule | from graduation |
 |---|---|
 | Nothing merges between opening a release's pull request and merging it (`CLAUDE.md`, the release cut) | **Recommended: the merge program refuses while a release pull request is open.** It is one more condition for its design's §2.8, and one more read of GitHub. The owner's own merges stay the owner's to hold |
-| Nothing merges and nothing is rebuilt during a counted set (`docs/ops/CAMPAIGN_RUNBOOK.md` §10) | The deploy service holds the second half: it refuses a deploy while a Campaign is live (`sips/proposed/SIP-Deploy-Route.md` §3.5). **Recommended: the first half ends at graduation.** A merge changes nothing that is running, and a set is judged on the revision it ran on. An exercise whose pre-registration forbids merges still does |
+| Nothing merges and nothing is rebuilt during a counted set (`docs/ops/CAMPAIGN_RUNBOOK.md` §10) | The deploy service holds the second half: it refuses a deploy while a Campaign is live (`sips/accepted/SIP-0119-Deploy-Route.md` §3.5). **Recommended: the first half ends at graduation.** A merge changes nothing that is running, and a set is judged on the revision it ran on. An exercise whose pre-registration forbids merges still does |
 
 ## 3. What only the owner can do, once the lanes are gone
 
@@ -231,8 +231,8 @@ which reading the operator takes, by which route, and which it asks the owner fo
 | Somebody with write access can put an unofficial release page in this repository. It is found and reported within a day, and not prevented | **Accepted by the owner,** 2026-12-22 | `2-11-change-control-design.md` §2.7 |
 | For up to ten seconds after a signed answer, a worker that was just superseded can still start. It can claim nothing | **Accepted by the owner,** 2026-12-22, for 2.11 | `2-11-worker-lifecycle-design.md` §2.2 |
 | One agent's container can reach the workflow server and Redis with the deploy's own credential, so it could read another agent's log lines | **Kept for 2.11 by the outside review of #3650,** which asks for the refusals and the search before exercise C | `2-11-held-out-evaluation-design.md` §5 |
-| The operator's accounts are on the deploy's box, and reach every port the deploy publishes there. So what those ports offer is held by its credential alone, a held-out answer included | In a design the owner approved, 2026-12-21 | `SIP-Deploy-Route.md` §5 |
-| The deploy service's account controls the box's container engine. A revision written to attack that service isn't caught by its verification | In a design the owner approved, 2026-12-21 | `SIP-Deploy-Route.md` §5 |
+| The operator's accounts are on the deploy's box, and reach every port the deploy publishes there. So what those ports offer is held by its credential alone, a held-out answer included | In a design the owner approved, 2026-12-21 | `SIP-0119-Deploy-Route.md` §5 |
+| The deploy service's account controls the box's container engine. A revision written to attack that service isn't caught by its verification | In a design the owner approved, 2026-12-21 | `SIP-0119-Deploy-Route.md` §5 |
 | The database's backups hold evaluation evidence. A held-out scenario passes through the worker's host while it is played | The same | `2-11-held-out-evaluation-design.md` §5 |
 | The key that signs a worker's decision is on the deploy's box, and the worker runs as the owner's user on the Mac | The same | `2-11-worker-lifecycle-design.md` §3 |
 | The merge program's key could also push a branch and write a release page here. The required checks run the change's own code. The owner's account is the root of all of it | In a design the owner approved, 2026-12-22 | `2-11-change-control-design.md` §6 |
@@ -284,7 +284,7 @@ Then it read the corrections, before they merged:
 
 | it said | checked | became |
 |---|---|---|
-| This page said no account of the operator's has a shell on the box. Several have | Yes. The page had misread the point above | §4, §5's row on the box's ports, and the same words in the pages under `docs/ops/` and in `SIP-Deploy-Route.md` §2 |
+| This page said no account of the operator's has a shell on the box. Several have | Yes. The page had misread the point above | §4, §5's row on the box's ports, and the same words in the pages under `docs/ops/` and in `SIP-0119-Deploy-Route.md` §2 |
 | Fourteen more rules, loosened: ten pass every protected test | Yes, all ten. Each fails in the file it named | Five more test files in §2.2, and what the nine can't say |
 | A pre-registration was routine, while `CAMPAIGN_RUNBOOK.md` §10 keeps one for the owner | Yes, 13 merges | §2.3's first line |
 | Whether the runbook's check that the box is idle can ever pass | It couldn't. 33 cycles from April to October still list as active, because a later stage of each never started | `CAMPAIGN_RUNBOOK.md` §1 |

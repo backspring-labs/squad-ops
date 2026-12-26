@@ -7,6 +7,10 @@ review, with corrections. On 2026-12-22, after another, the owner approved item 
 one open ruling, and that evening the design changes the day's rulings had asked for. **All six items are ruled, so the
 gate is passed and the assessment is over** (§7).
 
+- **The owner's rulings of 2026-12-25,** with no new revision (the plan's head has their words): the deploy route's SIP is
+  accepted as SIP-0119 and is built without the signed decision; the designs on #3541 (row 22) and #3547 (row 19) are
+  approved; the web product's bound is 1.1 hours (§7.2); and three more rules for the exercises are ruled, each in its draft.
+
 - **The owner's ruling of 2026-12-24 on the Studio worker** (SIP-0117 R5.65, PR #3831), with no new revision: parts 4 to 6
   of #3533 leave 2.11, and a person starts the worker for each window the owner names and stops it afterwards. So rows 14
   and 20 no longer ask that the worker come back by itself, and rows 4 and 8 rest on what is built. What a person starting
@@ -354,7 +358,7 @@ can be read by no operator role.
 | Identity | None exists for it |
 | Needs a lane today | **Yes, whole** |
 | Live reading | 317 deploy records, each written by a script run from a shell on the box (the record names the script) |
-| Remediation | #3532, to the plan's §6 requirements. The design is `sips/proposed/SIP-Deploy-Route.md` |
+| Remediation | #3532, to the plan's §6 requirements. The design is `sips/accepted/SIP-0119-Deploy-Route.md` |
 | Closed when | The plan's §6 demonstration: a deploy of an approved revision, a failed deploy, a rollback and a recovery, each by the crew's own route and each on the durable record |
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (the design, and each deploy's authorization) |
@@ -447,7 +451,7 @@ remediation, #3532.
 | Identity | Write access for the tag. The purge is `scenarios:approve` (admin). The scans read the deploy's secret values and the held-out suites |
 | Needs a lane today | **Yes,** for every step that needs the box, and for the procedure itself, which is written in one tool's file |
 | Live reading | The 2.10.0 cut, 2026-12-08: all eight steps run by a lane from a shell on the box |
-| Remediation | #3547 (the half that needs the box); #3537 (the procedure as a runbook). The scan and the purge move under the reviewing identity with #3534 |
+| Remediation | #3547 (the half that needs the box); #3537 (the procedure as a runbook). The scan and the purge move under the reviewing identity with #3534. **#3547's design is approved** (the owner, 2026-12-25): the package, the run's picture and the records are read through the runtime API from any clone, and the deploy service scans the records file. The purge stays the owner's |
 | Closed when | The crew prepares a 2.11.x candidate with its captures, package and records, and the owner authorizes its publication |
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (publication) |
@@ -497,11 +501,11 @@ remediation, #3532.
 | Identity | Reading the lease is `campaigns:read`. Taking it is `box:operate`, which admin alone holds (`auth/models.py`: "grantable to a dedicated operator role") |
 | Needs a lane today | **Yes.** A busy engine still counts as quiet (SIP-0109 §24cu), so nothing keeps another client off the engine while a counted Campaign runs. The window has been kept by a lane asking |
 | Live reading | 200 on the lease's reading as the supervisor. Taking it isn't probed |
-| Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant. The operator-repository lane proposes a new client for it, apart from its three. The crew's side has its own part under this row too: its admission and transition checks |
+| Remediation | #3541 (isolation enforced), #3530 (two runbooks say something enforces it). **Found here:** the crew's roles hold no scope that takes the lease, so "the lease is the interface both will use" needs a role granted `box:operate`, which is the owner's to grant. The operator-repository lane proposes a new client for it, apart from its three. The crew's side has its own part under this row too: its admission and transition checks. **#3541's design is approved** (the owner, 2026-12-25), and it needs no such grant: while a counted Campaign is live, the engine itself answers only the squad and the Campaign's supervisor |
 | The disk floor (#3581, closed 2026-12-22) | 150 GB free. `squadops doctor local-spark --check disk` fails under it and names what holds the space, and `/health/host` reports it. **Recommended: reported, not refused.** A launch under the floor goes ahead. The floor is a margin a Campaign's own writes don't cross, and what restores it (removing a model checkpoint) is the owner's, so a refusal would stop every Campaign on a decision no crew can make. The procedure is `docs/ops/host_disk.md` |
 | Closed when | During exercise C, a request to the engine from a client outside the counted Campaign is refused or held, and the record shows it |
 | Blocks | C |
-| Accountable | The Spark lane; the owner (the grant) |
+| Accountable | The Spark lane |
 | Stage | Foundation |
 | Operator side | **Partial.** A historical Campaign's lease was read: the squad holding it, no operator hold. No lease was taken and no contention made, and a status read can't show isolation. Gap: neither side enforces the counted window end to end, and the operator owes its own admission and transition checks. The operator side has no read of the box or its disk, so the disk floor is this side's reading until row 4's command exists, and the operator side then reads rows 4 and 22 again together |
 | Since revision 5 | #3576 (closing #3530): the runbooks say what the launch gate does with a busy engine. The disk: 614 GB free on 2026-12-20, after the owner's removal of 2026-12-18 (recorded on #3581). The weekly reclaim's cap on the build cache removed nothing (#3634), and #3636 fixed that on 2026-12-22 |
@@ -652,7 +656,7 @@ from the operator's second comment, §5 and §7.4); the operator side's reading 
 changes moved (2026-12-20): row 3 waits for the record's route (#3532), row 7's ruling client needs no change and
 #3626's added rulings go into A's scope, and row 22 is read with row 4 once its command exists; the model traces' baseline reading for held-out text (2026-12-11, the held-out design's §7: no
 identifying string; the acceptance sweep reads them again); the worker's host (read by the MacBook lane, in rows 4, 8, 10, 14 and 20); the deploy route's
-design (`sips/proposed/SIP-Deploy-Route.md`); the held-out design and the box's baseline sweep
+design (`sips/accepted/SIP-0119-Deploy-Route.md`); the held-out design and the box's baseline sweep
 (`docs/plans/2-11-held-out-evaluation-design.md`).
 
 ## 7. The gate
@@ -662,7 +666,7 @@ recommendation (the plan's §1).
 
 | # | decision | where the recommendation is | ready |
 |---|---|---|---|
-| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/proposed/SIP-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | **Approved** by the owner, 2026-12-21, each with one correction, made the same day |
+| 1 | The deploy route, the rollback, trying a change outside production, the worker's lifecycle | `sips/accepted/SIP-0119-Deploy-Route.md` §5, twelve rows, and `docs/plans/2-11-worker-lifecycle-design.md` §5, thirteen rows. Both revised 2026-12-21 | **Approved** by the owner, 2026-12-21, each with one correction, made the same day |
 | 2 | Held-out custody and the reviewer's play | `docs/plans/2-11-held-out-evaluation-design.md` §6, fifteen rows, revised 2026-12-21. It and the deploy route's design took the operator-repository lane's reading from the crew's side on 2026-12-10 | **Approved** by the owner, 2026-12-21, on two acceptance conditions |
 | 3 | The crew's identities on this repository, and main's protection | `docs/plans/2-11-change-control-design.md` §5, twelve rows, and §7.1 below | **Approved** by the owner, 2026-12-22: the release architecture, which was the one correction it waited for, and row 12, the crew's merges after graduation, as a design only |
 | 4 | The scorecard's bounds | §7.2 below | **Approved** by the owner, 2026-12-21. Three bounds have no baseline yet |
@@ -684,7 +688,7 @@ the packet at `be435471`):
 
 | the ruling | what follows |
 |---|---|
-| "Approve the revised deploy and rollback design", with quiescence kept through the whole of a recovery and writers kept from reconnecting | `sips/proposed/SIP-Deploy-Route.md` §3.5 |
+| "Approve the revised deploy and rollback design", with quiescence kept through the whole of a recovery and writers kept from reconnecting | `sips/accepted/SIP-0119-Deploy-Route.md` §3.5 |
 | "Approve the worker lifecycle", with a fresh signed decision read immediately before a prepared revision starts | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, tested in §2.5 |
 | "Approve held-out evaluation", with #3642 closed before exercise C's separation is accepted, and standalone evaluations shown to be no way round the limits | `docs/plans/2-11-held-out-evaluation-design.md` §4.6 and §5 |
 | "Change control remains pending one focused correction": who may tag, publish and manage releases | `docs/plans/2-11-change-control-design.md` §2.7. Ruled on 2026-12-22 (below) |
@@ -697,13 +701,13 @@ designs):
 
 | the ruling | what follows |
 |---|---|
-| Database recovery "accepted in principle, one correction required": no unauthorized write while the fence comes down, and every identity that can write accounted for | `sips/proposed/SIP-Deploy-Route.md` §3.5 and §4. **Made, and approved the same evening** |
+| Database recovery "accepted in principle, one correction required": no unauthorized write while the fence comes down, and every identity that can write accounted for | `sips/accepted/SIP-0119-Deploy-Route.md` §3.5 and §4. **Made, and approved the same evening** |
 | The prepared worker revision "accepted with a clarification": the ten seconds that are left are documented, and a superseded worker gets no Studio work and goes promptly | `docs/plans/2-11-worker-lifecycle-design.md` §2.2, §2.5 and §2.7. **Made, and approved the same evening** |
 | The protected commissioning set "approved at design level", with its tests and the live sweep kept as acceptance requirements, in the order already set | `docs/plans/2-11-held-out-evaluation-design.md` §5 |
 | Official releases from a separate repository the owner controls. Publishing stays the owner's alone, after graduation too | `docs/plans/2-11-change-control-design.md` §2.7 |
 | Merging and publishing stay separate decisions | That design's §2.8 and row 12. **Approved the same evening, as a design only:** built, tested and off until the owner's grant at graduation |
 | The full deployment of #3642's fix | Done the same day, with the readings on #3642 |
-| The removal of the eight stored held-out plays' content | Done the same day in the deploy's database (the held-out design's §7). A copy of that database from before was found on the box on 2026-12-23, and its removal waits for the owner (#3775) |
+| The removal of the eight stored held-out plays' content | Done the same day in the deploy's database (the held-out design's §7). A copy of that database from before was found on the box on 2026-12-23, and was deleted on 2026-12-25 with the owner's word (#3775) |
 | The read-only mount of the Campaign logs, with its conditions | #3536. Its pull request goes to an independent review before it merges |
 
 - **The approval that ended the gate** came that evening, on the final-review packet of #3664: "yes, approve the four
@@ -758,18 +762,18 @@ Each is set from §5's baseline, or it is named as having none.
 | measure | recommended bound | from |
 |---|---|---|
 | Supervision latency: a submission to its ruling | Nine in ten inside 5 minutes, and none overdue | Nine in ten inside 104 to 172 seconds in the record; overdue 5 times in 323 rulings |
-| Hours of the box per accepted increment | No more than twice the successful baseline for the product's kind: 1.1 hours played, 1.3 hours web | 0.55 and 0.67 hours in the record |
+| Hours of the box per accepted increment | No more than twice the successful baseline for the product's kind: 1.1 hours, played or web (web was 1.3 until 2026-12-25, below) | 0.55 and 0.54 hours in the record |
 | A play | Nine in ten inside 2 minutes | Nine in ten inside 98 seconds |
 | Review latency on an engineering change | **No bound yet.** Read on rungs 1 to 3, and set at the 2.11.0 floor | No such review has happened |
 | Model consumption per accepted outcome | **No bound yet.** Read in exercise A, once a Campaign's total is served (#3536) | Not in the registry. (It is: §5's model use, read 2026-12-21, after this was approved) |
 | The crew's spending | The owner's ceiling, read by the owner | The plan |
 
-**Revision 13 corrects the base of one bound, and the bound waits for the owner's word.** The web figure counted the
+**Revision 13 corrects the base of one bound, and the owner ruled the bound on 2026-12-25.** The web figure counted the
 scripted Campaigns. Without them it is 0.54 hours and not 0.67, so the rule as approved, twice the baseline, gives **1.1
-hours for a web product too**. Recommended: 1.1 for both kinds, read as the hours in which a run was going, because that
+hours for a web product too**. Ruled: 1.1 for both kinds, read as the hours in which a run was going, because that
 is what the box spends and a wait has its own bound. A Campaign's own digest gives them for each increment (`GET
-/api/v1/campaigns/{id}/package`, "Per increment"), so no exercise's record needs a query of its own. Until the owner
-rules, 1.3 stands. Exercise B is the first to be read against it.
+/api/v1/campaigns/{id}/package`, "Per increment"), so no exercise's record needs a query of its own. Exercise B
+is the first to be read against it.
 
 ### 7.3 Item 5, approved 2026-12-21: the exercises' scopes
 
@@ -797,7 +801,7 @@ reason stands. Two things follow for B's pre-registration:
   of a registered web product has 10 items. B's first draft asks for about 20
   (`verification-sets/2-11-exercise-b-preregistration.md` §2), and the lanes prepare them.
 - **B's pass line and the scorecard's bound ask for different things.** B passes with two accepted increments. Inside
-  §7.2's bound, eight hours needs seven at 1.3 hours each, or eight at 1.1.
+  §7.2's bound of 1.1 hours, eight hours needs eight.
 
 **C's first draft** is `verification-sets/2-11-exercise-c-preregistration.md`, written on 2026-12-23. What it needs from
 people takes longest to prepare: two goal sets, a held-out set for each by somebody who is no lane, and three play
@@ -887,11 +891,12 @@ price is entered. The other rows haven't been counted again:
   2026-10 and 2026-11.
 - **No Campaign of a real squad has succeeded at exercise B's length** (§5). The longest success is 5.4 hours, on a web
   product. The one that did reach it was scripted.
-- **A new owner's grant is needed for isolation:** a client of the crew's holding `box:operate` (row 22).
-- **Held-out material rests in three places it shouldn't:** a lane-readable directory on the box, a copy on the
-  worker's host, and a copy of the deploy's database from 2026-12-16, which a restore rehearsal left in a Docker volume
-  that nothing uses (#3775). The eight stored play requests were emptied in the deploy's database on 2026-12-22. In that
-  copy they are as they were.
+- **No new grant is needed for isolation** (corrected on 2026-12-25, when #3541's design was approved). This list had
+  said that a client of the crew's has to hold `box:operate` (row 22).
+- **Held-out material rests in two places it shouldn't:** a lane-readable directory on the box, and a copy on the
+  worker's host. A third is gone: a copy of the deploy's database from 2026-12-16, which a restore rehearsal had left in a
+  Docker volume, was deleted on 2026-12-25 with the owner's word (#3775). The eight stored play requests were emptied in
+  the deploy's database on 2026-12-22.
 - **Another account on the box could read two things it shouldn't,** both found on 2026-12-23: what a play makes a web
   application save (#3757), and the secrets that a deploy or a release gives to programs as arguments (#3770). Both
   fixes are deployed and shown there since 2026-12-24. Credentials were replaced right after it, those that open what
