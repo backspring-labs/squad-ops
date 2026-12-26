@@ -639,8 +639,10 @@ class TestACancelReachesTheAgentsHoldingTheRunsTasks:
 
         runtime = httpx.ASGITransport(app=client.app)
         async with httpx.AsyncClient(transport=runtime, base_url="http://runtime") as person:
+            # The faulted send never ends by itself, so any bound finds the bug. This one outlasts a
+            # runner that stands still for some seconds.
             resp = await asyncio.wait_for(
-                person.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel"), 2
+                person.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel"), 60
             )
         back.set()
         await asyncio.sleep(0.01)
