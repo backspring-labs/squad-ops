@@ -34,7 +34,7 @@ clarification the owner asked for on 2026-12-22, after the outside review, and w
 
 - **What it answers:** the worker's part of the owner's D7 on the 2.11 plan (`docs/plans/2-11-0-plan.md` §6), and
   #3533. It comes to the gate as part of item 1, beside the deploy route's design
-  (`sips/proposed/SIP-Deploy-Route.md`), and it is the commissioning matrix's remediation for rows 4, 8, 14 and 20
+  (`sips/accepted/SIP-0119-Deploy-Route.md`), and it is the commissioning matrix's remediation for rows 4, 8, 14 and 20
   (`docs/plans/2-11-commissioning-matrix.md`).
 - **Where it is recorded when approved:** as a numbered amendment to SIP-0117, in the pull request that builds its
   first part. The new rows go in SIP-0117's delivery ledger then. This document is the gate's copy, and it is

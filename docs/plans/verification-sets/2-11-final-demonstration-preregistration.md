@@ -86,7 +86,7 @@ over.
 | 3 | Who writes the goal? | The operator, and the owner promotes it | After the handover no lane will be there to write one |
 | 4 | If something that alters what runs has to change afterwards, does it run again? | Yes, on the new revision | Otherwise what is handed over is again a revision nobody ran |
 | 5 | How many attempts before the owner decides? | Three, as in A | Each costs about an hour of the box |
-| 6 | Is a person's start and stop of the Studio worker allowed, now that it doesn't come back by itself (added 2026-12-24)? | Yes: as the owner's act or a named person's, never a lane's. It is counted with the owner's own acts, and the record says that a played product still needs it | The alternative is a web product, which leaves the worker, the window and the play out of the last evidence. What the demonstration shows is unchanged for everything on the deploy's box. For the worker it shows that the operator reads its state right, not that it runs unattended |
+| 6 | Is a person's start and stop of the Studio worker allowed, now that it doesn't come back by itself (added 2026-12-24)? | **Ruled yes** by the owner, 2026-12-25: as the owner's act or a named person's, never a lane's. It is counted with the owner's own acts, and the record says that a played product still needs it | The alternative is a web product, which leaves the worker, the window and the play out of the last evidence. What the demonstration shows is unchanged for everything on the deploy's box. For the worker it shows that the operator reads its state right, not that it runs unattended |
 
 ## 7. Filled at registration
 

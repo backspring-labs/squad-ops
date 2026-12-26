@@ -33,7 +33,7 @@ ruleset each still need the owner's explicit word, and so does the grant of §2.
 - **What it isn't:** a release-management platform. It is one check, a few identities, six settings and a place to
   publish.
 - **Intake:** it replaces the operator-branch check of #2975 (the 2.7 plan's R7) once it is required (§2.6). It
-  conflicts with no SIP. The deploy's authorizations (`sips/proposed/SIP-Deploy-Route.md`) are apart from it, as D10
+  conflicts with no SIP. The deploy's authorizations (`sips/accepted/SIP-0119-Deploy-Route.md`) are apart from it, as D10
   asks.
 
 ## 1. What stands today

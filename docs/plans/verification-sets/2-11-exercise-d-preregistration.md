@@ -56,7 +56,7 @@ C's record is in, there would be little left for the operator to find:
 - lanes filed 29 faults from reading runs between 2026-11-20 and 2026-12-23, and 26 have a merged fix. For the 24 that a
   pull request closed, the median from filing to merge is 28 hours.
 
-**The rule proposed, from exercise A's registration until the operator has filed D's issue:**
+**The rule, from exercise A's registration until the operator has filed D's issue** (ruled by the owner, 2026-12-25):
 
 1. A lane that finds a fault of SquadOps's in the evidence of A, B or C neither files it nor fixes it, and doesn't speak of
    it to the operator's side. A fix's pull request names the fault as surely as an issue does.
@@ -164,13 +164,13 @@ waits apart. The lanes' own, from the issue to the merge, is 28 hours at the med
 
 | # | The choice | Recommended | Why |
 |---|---|---|---|
-| 1 | Do the lanes keep §3's lists? **Needed before exercise A starts** | Yes | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
+| 1 | Do the lanes keep §3's lists? **Needed before exercise A starts** | **Ruled yes** by the owner, 2026-12-25 | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
 | 2 | Is the text a task's model was given served by a route? | **Answered: yes,** by the owner's approval of PR #3743. Two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator could read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
 | 3 | May the operator file its finding, and build it, before C has ended? | Yes, except while C's counted Campaign runs: C's file allows no test run or build on the box then. The merge and the deploy wait for C's record | C's waits are the longest of all, and the revision C runs on can't move |
 | 4 | Is a live occurrence needed, or is the test on the stored case enough? | Needed | The test shows the change. The plan asks for a live verification too, and it may cost one more Campaign |
 | 5 | How many attempts before the owner decides? | Two | Each takes a finding of its own |
 | 6 | Does a finding count as an attempt when the operator withdraws it before asking for the merge? | No. It is listed, with what disproved it | Learning that a cause was wrong before anything merged is the loop working |
-| 7 | May a change's SIP amendment go in a second pull request? **For the ladder too (#3539)** | Yes. Each names the other, the review reads both, and both are approved before either merges | No role of the operator's may touch both code and `sips/`, so one pull request can't hold both. Of the 109 fixes that changed `src/` or `adapters/` since 2026-11-20, 66 changed a SIP as well. The rule today is one pull request (`CLAUDE.md`, step 5a), so it is the owner's to change. The three changes offered for the ladder's first rungs (#3708, #3706, #3274) aren't expected to need one |
+| 7 | May a change's SIP amendment go in a second pull request? **For the ladder too (#3539)** | **Ruled yes** by the owner, 2026-12-25. Each names the other, the review reads both, and both are approved before either merges | No role of the operator's may touch both code and `sips/`, so one pull request can't hold both. Of the 109 fixes that changed `src/` or `adapters/` since 2026-11-20, 66 changed a SIP as well. The rule was one pull request, and `CLAUDE.md` (step 5a) says the exception now. The three changes offered for the ladder's first rungs (#3708, #3706, #3274) aren't expected to need one |
 
 ## 9. Filled at registration
 

@@ -171,6 +171,9 @@ Key principle: **acceptance is a design commitment on main, not an implementatio
 - **A code comment is not an amendment either.** Necessary, not sufficient: a reader of the SIP never sees it.
 - Each amendment names **what changed, the evidence, and who ruled it.** "We decided otherwise" without evidence is how a spec becomes advisory.
 - **A disposition that is deliberately not built is an amendment too** — silence reads as "shipped."
+- **An operator's crew may bring the amendment in a second pull request** (the owner, 2026-12-25), because none of its
+  roles may change both code and `sips/`. Each of the two names the other, the review reads both, and both are approved
+  before either merges. A lane's amendment stays in the pull request that diverges.
 - **Do not touch `updated_at`.** It means *last status transition*, not last content change: `update_sip_status.py` is the only writer (frontmatter and registry are stamped separately, hence the millisecond skew between them), so a hand edit invents drift. **The amendment section's own date is the content record** — and it is the better one, since it says *what* changed rather than only when.
 
 **A SIP that ships in parts keeps a delivery ledger** (the owner, 2026-10-04: "the record is maintained as to what remains left to do, where it is to be deployed, so that we can close and progress SIPs"). Large SIPs ship over several releases, and a release plan is superseded at its cut. So the record of what shipped and what remains lives in the SIP:
