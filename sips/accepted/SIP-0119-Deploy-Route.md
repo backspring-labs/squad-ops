@@ -787,6 +787,7 @@ older revision reads no artifact that the newer one stored. `test_stored_documen
 `test_deploy_service.py` asks for a rollback over a migration that has no DDL.
 
 **What it doesn't cover:**
+- **A change from before the baseline.** Nothing declares one, so the first deploy that carries the baseline is read by a person.
 - **29 documents have no class.** A machine can't tell that they changed. The registry says who writes each.
 - **A key that only the writing code knows.** The fingerprint is of the classes.
 - **What `ignores` means is an added key,** and nothing else. A key removed, renamed or retyped, and a new enum word, can break a
