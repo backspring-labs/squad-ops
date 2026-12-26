@@ -84,15 +84,15 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 
 | part | status | where |
 |---|---|---|
-| The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **placed** | 2.11, #3532 |
-| Rollback, with the rule for a migrated database (§3.7) | **placed** | 2.11, #3532 |
-| The rehearsal: a revision tried outside production (§3.8) | **placed** | 2.11, #3532 |
-| The demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
+| The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **shipped** | 2.11: the runtime's side #3840, the service #3841 (its installation is the demonstration's first step) |
+| Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
+| The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
+| The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
 | A standing delegation that authorizes routine revisions without the owner's word on each (§3.4) | **unplaced**: the owner sets it at graduation, and it isn't built before then | none |
 
-**What closes this SIP:** the four placed rows shipped, and the three unplaced rows shipped or dropped by a numbered
+**What closes this SIP:** the placed row shipped, and the three unplaced rows shipped or dropped by a numbered
 amendment.
 
 ## 1. Summary
