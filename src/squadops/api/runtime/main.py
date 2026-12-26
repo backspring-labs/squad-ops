@@ -85,10 +85,13 @@ from squadops.api.runtime.startup_reaps import (
     reap_stranded_modes,
 )
 from squadops.bootstrap.secrets import secret_provider_for
+from squadops.campaigns.box import LaunchVerdict
 from squadops.campaigns.box_reading import BoxReader
 from squadops.campaigns.branch_rebase import BranchRebase, ProductRunnerFrozen
 from squadops.campaigns.campaign_branch import CampaignBranch
 from squadops.campaigns.close_contribution import CampaignContribution
+from squadops.campaigns.engine_keeper import EngineKeeper
+from squadops.campaigns.models import Campaign
 from squadops.campaigns.progress import CampaignProgress
 from squadops.campaigns.projection import ProjectingCampaignRegistry
 from squadops.capabilities.skillsets import packaged_skillsets
@@ -789,6 +792,8 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
             ),
         ),
         launch=lambda: state.campaign_launch.drain(),
+        # SIP-0109 §24fv: built below, with the box reader; read when a cycle ends.
+        read_engine=lambda campaign, cycle_id: state.engine_keeper.cycle_ended(campaign, cycle_id),
         evaluate_outcome=cycle_evaluator.cycle_ended,
         # SIP-0113 §10l: a repository-backed campaign's baseline reading, its calibration
         # record's commit evaluated when the record is heard, by the same evaluator.
@@ -842,7 +847,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         campaign_progress=campaign_progress,
         # SIP-0109 §9.3 (#1928): a run start waits on the launch's own verdict. The box reader
         # is built below, from the LLM port; read when a run starts, as the drain is above.
-        box_verdict=lambda: state.box_reader.verdict(),
+        box_verdict=lambda campaign_id: state.box_reader.verdict(campaign_id),
         # #2178: a run held on a campaign cycle's bindings fills them by the launcher's own fill
         # (§5ad) before it composes again. The launch service is built below, as the box reader.
         binding_fill=lambda cycle_id: state.campaign_launch.fill_held(cycle_id),
@@ -906,6 +911,7 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
     # a directly constructed adapter. Construction is outside the try on purpose — an
     # unknown provider name is a misconfiguration and must stop startup, while the
     # registration below stays non-fatal.
+    from adapters.llm.engine_clients import create_engine_clients
     from adapters.llm.factory import (
         create_llm_provider,
         create_script_positions,
@@ -941,6 +947,19 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         project_registry=project_registry,
         cycle_registry=cycle_registry,
     )
+    # SIP-0109 §24fv (#3541): the engine kept to a Campaign that asked for it.
+    state.engine_keeper = EngineKeeper(
+        clients=create_engine_clients(
+            config.llm.provider,
+            base_url=config.llm.url,
+            api_key=config.llm.api_key,
+            key_file=config.llm.clients_file,
+        ),
+        supervisor=config.llm.supervisor_client,
+        campaigns=projected_campaigns,
+        running=state.box_reader.runs_with_their_campaign,
+        actor=LAUNCHER_ACTOR,
+    )
 
     # SIP-0109 §12b: a campaign's launches become cycles by the cycle-create path itself.
 
@@ -973,9 +992,16 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         creation=creation,
         flow_executor=flow_executor,
         event_bus=event_bus,
-        box_verdict=state.box_reader.verdict,
+        box_verdict=partial(_launch_gate, state),
         before_launch=branch_rebase.before_launch,
     )
+
+
+async def _launch_gate(state, campaign: Campaign) -> LaunchVerdict:
+    """SIP-0109 §9.3: a campaign's launch asks the box, as every launch does, and then, for one
+    that asked for the engine to itself, the engine (§24fv)."""
+    verdict = await state.box_reader.verdict(campaign.campaign_id)
+    return await state.engine_keeper.ready_for(campaign) if verdict.allowed else verdict
 
 
 async def _init_monitoring(state, config, pool) -> None:
@@ -1247,6 +1273,11 @@ async def _sweep_campaigns(state) -> None:
             await state.campaign_progress.sweep_ruling_bounds()
         except Exception:
             logger.exception("campaign_sweep_failed")
+        try:
+            # SIP-0109 §24fv: before the retries, so a campaign that just ended doesn't hold them.
+            await state.engine_keeper.settle()
+        except Exception:
+            logger.exception("engine_clients_sweep_failed")
         try:
             await state.campaign_launch.retry_blocked()
         except Exception:

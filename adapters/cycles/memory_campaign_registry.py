@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from squadops.campaigns import box, deploy_hold, lifecycle
 from squadops.campaigns.box import BoxLease
 from squadops.campaigns.close_contribution import closing_binding
+from squadops.campaigns.engine_reservation import has_the_engine
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -65,8 +66,13 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
         page = found[offset:] if limit is None else found[offset : offset + limit]
         return copy.deepcopy(page)
 
-    async def campaigns_in_state(self, state: CampaignState) -> list[Campaign]:
-        found = [c for c in self._campaigns.values() if c.state is state]
+    async def campaigns_in_state(self, *states: CampaignState) -> list[Campaign]:
+        found = [c for c in self._campaigns.values() if c.state in states]
+        found.sort(key=lambda c: c.created_at)
+        return copy.deepcopy(found)
+
+    async def campaigns_having_the_engine(self) -> list[Campaign]:
+        found = [c for c in self._campaigns.values() if has_the_engine(self._log[c.campaign_id])]
         found.sort(key=lambda c: c.created_at)
         return copy.deepcopy(found)
 

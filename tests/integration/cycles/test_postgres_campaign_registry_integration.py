@@ -46,7 +46,7 @@ from squadops.cycles.models import GateDecisionValue
 from squadops.projects.models import Rebased
 from tests.integration.at_once import at_once
 from tests.integration.conftest import integration_postgres_dsn
-from tests.unit.campaigns.builders import campaign, cycle_for, move, quiet_box
+from tests.unit.campaigns.builders import campaign, cycle_for, move, policy, quiet_box
 from tests.unit.campaigns.pause_contract import (
     a_hold_laid_after_the_judgement_refuses,
     a_move_after_the_judgement_refuses,
@@ -637,6 +637,54 @@ async def test_a_ruling_overdue_row_is_stored_and_the_gate_is_listed_by_state(ca
     )
     assert [c.campaign_id for c in await campaigns.campaigns_in_state(S.AWAITING_RULING)] == [CID]
     assert await campaigns.campaigns_in_state(S.BUILDING) == []
+
+
+# --- the engine kept to one Campaign (SIP-0109 §24fv; #3541, migration 2307) -----------------------
+
+
+async def test_the_campaigns_that_have_the_engine_are_read_from_their_last_readings(
+    campaigns, pool
+):
+    """``has_the_engine`` asked of the table. Bugs caught: the operation missing from the log's
+    CHECK list; an earlier reading read as the last; a completed Campaign left out, so nobody gives
+    its engine back; and the new field written for a Campaign that doesn't ask, which the revision
+    before it can't read."""
+    from squadops.campaigns.engine_reservation import ReadingAt, Served, has_the_engine, reading
+    from squadops.campaigns.models import CampaignOutcome
+
+    await campaigns.create_campaign(
+        campaign("cmp_counted", policy=policy(engine_reserved=True)),
+        actor="o", actor_role="o", reason="r", idempotency_key="c",
+    )  # fmt: skip
+
+    async def read(at, held):
+        log = await campaigns.control_log("cmp_counted")
+        await campaigns.transition(
+            "cmp_counted",
+            reading(at, log, Served(1, 0, 0, 0, 5), held=held, asked=0, actor="launcher"),
+        )
+        return has_the_engine(await campaigns.control_log("cmp_counted")), [
+            c.campaign_id for c in await campaigns.campaigns_having_the_engine()
+        ]
+
+    await campaigns.transition("cmp_counted", move(S.CALIBRATING, "k-cal"))
+    assert await read(ReadingAt.LAUNCH, True) == (True, ["cmp_counted"])
+    assert await read(ReadingAt.GIVEN_BACK, False) == (False, [])
+    assert await read(ReadingAt.TAKEN_BACK, True) == (True, ["cmp_counted"])
+    await campaigns.transition(
+        "cmp_counted", move(S.COMPLETED, "k-end", outcome=CampaignOutcome.SUCCESS)
+    )
+    assert [c.state for c in await campaigns.campaigns_having_the_engine()] == [S.COMPLETED]
+    assert await read(ReadingAt.GIVEN_BACK, False) == (False, [])
+
+    found = await campaigns.campaigns_in_state(
+        S.COMPLETED, (await campaigns.get_campaign(CID)).state
+    )
+    assert {c.campaign_id for c in found} == {CID, "cmp_counted"}
+    asks = await pool.fetch(
+        "SELECT campaign_id, policy ? 'engine_reserved' AS named FROM campaigns"
+    )
+    assert {r["campaign_id"]: r["named"] for r in asks} == {CID: False, "cmp_counted": True}
 
 
 # --- the box lease (SIP-0109 §9.3; #1802, migration 1690) -----------------------------------------

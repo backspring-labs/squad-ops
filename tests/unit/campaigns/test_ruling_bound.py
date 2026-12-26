@@ -100,6 +100,7 @@ async def test_the_sweep_records_each_bound_once_and_a_ruling_still_resolves_the
     opened = gate_opened_at(await at_the_gate.control_log(CID))
     now = [opened + timedelta(seconds=BOUND)]
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=at_the_gate,
         cycles=AsyncMock(),
         vault=AsyncMock(),

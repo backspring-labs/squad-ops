@@ -99,6 +99,10 @@ class CampaignPolicyDTO(BaseModel):
     #: each cycle derives it from the product. Refused with ``stack``, on a sample application,
     #: for a name this deploy doesn't hold, and on a squad that lacks a skillset it requires.
     development_profile: str | None = None
+    #: §24fv (#3541): the inference engine is the campaign's own while it is live: it answers the
+    #: squad and the campaign's supervisor alone, and no other cycle is launched beside it. Omitted,
+    #: the engine is shared.
+    engine_reserved: bool = False
 
 
 class CampaignDefinitionDTO(BaseModel):

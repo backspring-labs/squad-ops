@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -161,6 +161,10 @@ class ControlOperation(StrEnum):
     #: with why (phase 5; SIP-0110's rebind is the precedent). A record: earlier evidence, frozen
     #: verifier content and the lesson snapshot are untouched.
     EQUIPMENT_TRANSITION = "equipment_transition"
+    #: The engine's counts, read for a Campaign that has it to itself (§24fv, #3541): at a launch, a
+    #: cycle's end, a restart of the engine, and when it is given back or taken again. A record,
+    #: accepted on a completed campaign, since the engine is given back after the end.
+    ENGINE_READING = "engine_reading"
 
     @property
     def records_only(self) -> bool:
@@ -189,6 +193,7 @@ class ControlOperation(StrEnum):
             ControlOperation.EQUIPMENT_PINNED,
             ControlOperation.EQUIPMENT_CHANGED,
             ControlOperation.EQUIPMENT_TRANSITION,
+            ControlOperation.ENGINE_READING,
         )
 
     @property
@@ -654,6 +659,11 @@ class CampaignPolicy:
     # product, as before; a policy stored before it was declarable reads as that. A stack sets a
     # cycle's development profile itself (§24bs), so the two are never declared together.
     development_profile: str | None = None
+    # §24fv (#3541): the inference engine is this campaign's own while it is live. It answers the
+    # squad and the campaign's supervisor and refuses everybody else, and no other cycle is
+    # launched beside it. ``False``, a busy engine blocks no launch, as before (§24cu); a policy
+    # stored before it was declarable reads as that.
+    engine_reserved: bool = False
 
     @classmethod
     def from_stored(cls, data: Mapping[str, Any]) -> CampaignPolicy:
@@ -669,6 +679,15 @@ class CampaignPolicy:
                 values.pop(_OWNER_BOUND, None)
         values.setdefault("plan_gate", PlanGate.SUPERVISED)
         return cls(**values)
+
+    def to_stored(self) -> dict[str, Any]:
+        """The policy as it is written. ``engine_reserved`` is left out unless it is declared
+        (§24fv): the revision before it refuses a field it doesn't know, so writing it on every
+        campaign would leave a rollback with campaigns it can't read."""
+        values = asdict(self)
+        if not self.engine_reserved:
+            del values["engine_reserved"]
+        return values
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -695,6 +714,10 @@ class CampaignPolicy:
             proposal_profile=self.proposal_profile,
             squad_profile=self.squad_profile,
         )
+        if not isinstance(self.engine_reserved, bool):
+            raise ValueError(
+                f"CampaignPolicy.engine_reserved is true or false, got {self.engine_reserved!r}"
+            )
         if self.stack is not None and not hosts_campaign_increments(self.stack):
             raise ValueError(
                 f"CampaignPolicy.stack {self.stack!r} is not a stack a campaign can run on: it "

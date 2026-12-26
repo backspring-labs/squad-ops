@@ -22,6 +22,7 @@ from enum import Enum
 from typing import Any
 
 from squadops.campaigns.continuation import CampaignLimit, CycleEnding
+from squadops.campaigns.engine_reservation import reservation_lines
 from squadops.campaigns.escalation import ANSWERABLE, EscalationState, escalations
 from squadops.campaigns.gate import UNCLASSIFIED
 from squadops.campaigns.models import CampaignState, ControlOperation, ControlOutcome
@@ -199,6 +200,9 @@ def digest(doc: dict) -> str:
         _escalation_lines(c, rows) or ["- the plan-review tier escalated nothing"]
     )
     lines += ["", "## Unattended resumes", ""] + _unattended_lines(c, rows)
+    # §24fv: only for a campaign that asked for the engine to itself.
+    if engine := reservation_lines(c["policy"], rows):
+        lines += ["", "## The engine", ""] + engine
     asks = _questions(c, rows) + _escalation_asks(c, rows) + _over_bound(doc)
     lines += ["", "## For the owner", ""] + ([f"- {q}" for q in asks] or ["- nothing is waiting"])
     return "\n".join(lines) + "\n"
