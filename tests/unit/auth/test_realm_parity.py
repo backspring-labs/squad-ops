@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from squadops.auth.models import ROLE_SCOPES, Role, Scope
+from squadops.auth.models import ROLE_SCOPES, Role, Scope, scopes_for_roles
 
 pytestmark = pytest.mark.auth
 
@@ -130,6 +130,77 @@ class TestWorkerRoleScopes:
         )
 
 
+class TestDeployRoleScopes:
+    """SIP-0119 §3.3 (#3532)."""
+
+    def test_whoever_deploys_neither_verifies_nor_authorizes_and_the_box_is_not_theirs(self):
+        """Bugs caught: one role that both deploys and verifies; the owner's account able to deploy or
+        verify, so one person can do all three; and the hold given to a role other than the deploy
+        service's and the owner's, or to the operator's, which ``box:operate`` is due to reach."""
+        holders = {
+            scope: {role for role, held in ROLE_SCOPES.items() if scope in held}
+            for scope in ("deploys:read", "deploys:execute", "deploys:verify", "deploys:authorize",
+                          "box:deploy")
+        }  # fmt: skip
+
+        assert holders == {
+            "deploys:read": {Role.DEPLOYER, Role.DEPLOY_VERIFIER, Role.ADMIN},
+            "deploys:execute": {Role.DEPLOYER},
+            "deploys:verify": {Role.DEPLOY_VERIFIER},
+            "deploys:authorize": {Role.ADMIN},
+            "box:deploy": {Role.DEPLOY_SERVICE, Role.ADMIN},
+        }
+        assert [len(scopes_for_roles((r,))) for r in (Role.DEPLOYER, Role.DEPLOY_VERIFIER)] == [
+            2,
+            2,
+        ]
+        assert scopes_for_roles((Role.DEPLOY_SERVICE,)) == {"box:deploy"}
+
+    @pytest.mark.parametrize("fname", _REALM_FILES)
+    def test_the_deploy_service_is_a_client_the_runtime_accepts_with_one_role(self, fname):
+        """Bugs caught: a client whose token lacks the runtime's audience, so the deploy service can't
+        take the box on that realm alone; a seed secret committed for it; and its account, or a
+        person's, holding a role that asks for a deploy."""
+        realm = _load(fname)
+        client = {c["clientId"]: c for c in realm["clients"]}["squadops-deploy-service"]
+        audiences = [
+            m["config"]["included.client.audience"]
+            for m in client["protocolMappers"]
+            if m["protocolMapper"] == "oidc-audience-mapper"
+        ]
+        holds = {
+            u["username"]: (u.get("serviceAccountClientId"), u["realmRoles"])
+            for u in realm["users"]
+            if set(u.get("realmRoles", [])) & {"deployer", "deploy-verifier", "deploy-service"}
+        }
+
+        assert (client["publicClient"], client["serviceAccountsEnabled"]) == (False, True)
+        assert (client["standardFlowEnabled"], client["directAccessGrantsEnabled"]) == (
+            False,
+            False,
+        )
+        assert audiences == ["squadops-runtime"]
+        assert "secret" not in client
+        assert holds == {
+            "service-account-squadops-deploy-service": (
+                "squadops-deploy-service", ["deploy-service"]
+            )
+        }  # fmt: skip
+
+    def test_the_registry_names_the_deploy_services_secret_with_nothing_committed(self):
+        """Bug caught: a client with no secret in the registry, so the realm sync leaves it with one
+        nobody knows and the service can never sign in."""
+        registry = json.loads((_AUTH_DIR.parent / "deploy_credentials.json").read_text())
+        [entry] = [
+            c
+            for c in registry["credentials"]
+            if c.get("keycloak_client") == "squadops-deploy-service"
+        ]
+        assert (entry["env"], entry["committed"], entry["legacy"]) == (
+            "SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET", [], None
+        )  # fmt: skip
+
+
 class TestReviewerRoleScopes:
     def test_held_out_material_is_read_by_the_reviewer_and_the_owner_alone(self):
         """SIP-0113 §10ah. Bug caught: the scope given to a role that builds or rules, which could
@@ -197,7 +268,7 @@ def test_a_description_names_a_roles_scopes_or_the_ones_it_lacks():
     # which are the two service-only scopes.
     assert role_description(Role.WORKER).endswith("Scopes: workers: serve")
     assert role_description(Role.ADMIN).endswith(
-        "Scopes: all but operations: request; workers: serve"
+        "Scopes: all but deploys: execute, verify; operations: request; workers: serve"
     )
     assert "campaigns: manage, read, supervise" in role_description(Role.CAMPAIGN_SUPERVISOR)
 
