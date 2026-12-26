@@ -678,9 +678,15 @@ A second scope would be held by the same two, the service and admin, and would s
 
 ### 6.3 What building and trying the service changed (2026-12-25)
 
-**Tried for real before this was written:** the readings on the running deploy, without changing it; a rehearsal of main's
-revision (`6f67ee391`) on the last nightly backup; and a deploy, a rollback that restores and its release on a small deploy
-of its own, with real Git, Compose and Postgres (`tests/integration/deploy/`). Nothing was put in service.
+**Tried for real before this was written,** with nothing put in service:
+- **The readings,** on the running deploy, without changing it.
+- **A rehearsal** of this pull request's own revision, on the last nightly backup, in 191 seconds with most of the build
+  cached. 102 tables read as the backup has them, its migration applied, and each of the 272 rows that a runtime can answer
+  alone was as expected. From inside, 154 addresses of the deploy, the box and the internet were tried and none was reached.
+  Nothing of it was left.
+- **A deploy, and a rollback that restores,** on a small deploy of its own with real Git, Compose and Postgres
+  (`tests/integration/deploy/`). Two writers never stopped trying, the server was restarted, and the service was killed twice
+  in the middle. Nobody but the target's runtime wrote. Released onto the old password, the same writer gets in.
 
 **Changed, each because the design as written didn't hold:**
 
