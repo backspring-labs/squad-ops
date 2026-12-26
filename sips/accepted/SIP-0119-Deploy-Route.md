@@ -857,6 +857,9 @@ without the key and 23 are refused. An artifact's `metadata.json` is one of the 
 older revision reads no artifact that the newer one stored. `test_stored_document_readers.py` runs them all, and
 `test_deploy_service.py` asks for a rollback over a migration that has no DDL.
 
+**Its first find** was in a change that waited beside it (#3541). That one adds a key to a Campaign's policy, which the older
+reader refuses, and its migration 2307 said `compatible`. The guard stopped on it, and 2307 says `restore` now.
+
 **What it doesn't cover:**
 - **A change from before the baseline.** Nothing declares one, so the first deploy that carries the baseline is read by a person.
 - **29 documents have no class.** A machine can't tell that they changed. The registry says who writes each.

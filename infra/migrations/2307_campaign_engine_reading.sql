@@ -1,5 +1,6 @@
 -- 2307_campaign_engine_reading.sql
 -- rollback: restore
+-- document: campaigns.policy refuses-84cfaf0890f8
 -- SIP-0109 §24fv (#3541): a Campaign whose policy keeps the inference engine to itself has the
 -- engine's own counts on its record. One record-only control-log operation, 'engine_reading'. The
 -- CHECK list is the Python enum's values (ControlOperation), held equal by test_campaign_schema.py;
