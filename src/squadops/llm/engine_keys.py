@@ -19,6 +19,10 @@ LABEL = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
 
 #: A word in a comment that could be a key: long, with a digit, and no file's name.
 _COULD_BE_A_KEY = re.compile(r"(?<![\w+/=.-])(?=[\w+/=-]*\d)[\w+/=-]{16,}(?![\w+/=.-])", re.ASCII)
+#: The same with no digit in it: a run of letters longer than a word of prose.
+_LETTERS = re.compile(r"(?<![\w+/=.-])[A-Za-z]{20,}(?![\w+/=.-])", re.ASCII)
+#: A comment of one word that is surely no key: a word of prose, or a ruler (``-----``).
+_ONE_WORD = re.compile(r"[A-Za-z]{1,15}[.:,;!?]*|[^A-Za-z0-9]+", re.ASCII)
 
 
 class EngineKeysUnreadable(ValueError):
@@ -59,9 +63,17 @@ def read_keys(text: str) -> KeyFile:
             found.append(KeyLine(number, label, key, on))
         elif on:
             raise EngineKeysUnreadable(f"line {number} is neither a key nor a label and a key")
-        elif _COULD_BE_A_KEY.search(held):
+        elif _may_hold_a_key(held):
             doubtful.append(number)
     return KeyFile(tuple(found), tuple(doubtful))
+
+
+def _may_hold_a_key(comment: str) -> bool:
+    """A comment of one word may be a key alone that was switched off, and a key can be any word the
+    engine takes. So it is told from prose by what prose looks like, not by what a key does (#3849)."""
+    if len(comment.split()) == 1:
+        return not _ONE_WORD.fullmatch(comment)
+    return bool(_COULD_BE_A_KEY.search(comment) or _LETTERS.search(comment))
 
 
 def _split(held: str) -> tuple[str | None, str]:
