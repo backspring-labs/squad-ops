@@ -71,6 +71,7 @@ async def world():
     app.state.project_registry = create_project_registry("config")
     app.state.artifact_vault = vault
     app.state.campaign_progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=MemoryCycleRegistry(),
         vault=vault,

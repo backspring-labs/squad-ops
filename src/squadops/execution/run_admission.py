@@ -33,6 +33,10 @@ logger = logging.getLogger("squadops.execution.dispatched_flow_executor")
 #: How often a run waiting for the box reads the lease again (SIP-0109 §9.3; #1802).
 BOX_POLL_S = 15.0
 
+#: What a queued run waits out for as long as it lasts (§24fu, §24fv): neither has an expiry, and
+#: it is the deploy or the other campaign that has to be finished, not the run.
+_NO_CEILING = frozenset({LaunchRefusal.DEPLOY_HOLDS_THE_BOX, LaunchRefusal.ENGINE_RESERVED})
+
 
 class RunAdmission:
     """Admits a run's participants before it seeds, and releases them when it ends."""
@@ -76,15 +80,18 @@ class RunAdmission:
         campaign or outside every one. The hold has no expiry, so nothing says how long is too long,
         and it is the deploy that has to be finished, not the run. Every ceiling above counts from
         the hold's end: a run that waited a day behind a deploy has waited none of its own time.
+        **So is it while another campaign has the engine to itself** (§24fv): a run whose gate was
+        approved meanwhile isn't launched beside it, and isn't lost for having been approved then.
         """
         if self._box_verdict is None:
             return
+        campaign_id = (await self._cycle_registry.get_cycle(cycle_id)).campaign_id
         refused_since: datetime | None = None
-        deploy_holds = False
+        waiting_out: LaunchRefusal | None = None
         started: datetime | None = None
         bound_s = 0.0
         while True:
-            verdict = await self._box_verdict()
+            verdict = await self._box_verdict(campaign_id)
             now = datetime.now(UTC)
             if verdict.allowed:
                 if refused_since is not None:
@@ -95,28 +102,28 @@ class RunAdmission:
                     )
                 return
             refused_since = refused_since or now
-            if verdict.refusal is LaunchRefusal.DEPLOY_HOLDS_THE_BOX:
-                if not deploy_holds:
+            if verdict.refusal in _NO_CEILING:
+                if waiting_out is not verdict.refusal:
                     logger.warning(
                         "run_start_waiting_for_box run=%s refusal=%s bound_s=none: %s",
                         run_id,
                         verdict.refusal,
                         "; ".join(verdict.reasons),
                     )
-                deploy_holds, started = True, None
+                waiting_out, started = verdict.refusal, None
                 await asyncio.sleep(BOX_POLL_S)
                 continue
-            deploy_holds = False
+            waiting_out = None
             if started is None:
                 started = now
-                campaign_id = await self._waited_on(cycle_id, now)
-                bound_s = await self._one_lease_s(campaign_id)
+                waited_on = await self._waited_on(campaign_id, now)
+                bound_s = await self._one_lease_s(waited_on)
                 own_s = bound_s
                 logger.warning(
                     "run_start_waiting_for_box run=%s refusal=%s campaign=%s bound_s=%.0f: %s",
                     run_id,
                     verdict.refusal,
-                    campaign_id,
+                    waited_on,
                     bound_s,
                     "; ".join(verdict.reasons),
                 )
@@ -129,7 +136,7 @@ class RunAdmission:
                 )
             await asyncio.sleep(BOX_POLL_S)
 
-    async def _waited_on(self, cycle_id: str, now: datetime) -> str | None:
+    async def _waited_on(self, campaign_id: str | None, now: datetime) -> str | None:
         """The campaign whose box a refused run start waits on: the lease's holder while the
         supervisor holds it, else the run's own campaign; ``None`` outside every campaign."""
         registry = self._campaign_registry
@@ -137,7 +144,7 @@ class RunAdmission:
             lease = await registry.box_lease()
             if lease is not None and lease.supervisor_holds(now) and lease.campaign_id:
                 return lease.campaign_id
-        return (await self._cycle_registry.get_cycle(cycle_id)).campaign_id
+        return campaign_id
 
     async def _operator_remaining_s(self, now: datetime, started: datetime) -> float:
         """How long from ``started`` the operator's lease holds the box (§24dw), or 0."""

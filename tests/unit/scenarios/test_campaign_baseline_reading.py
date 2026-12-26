@@ -130,6 +130,7 @@ def _progress(world, evaluator, store, campaigns=None) -> CampaignProgress:
     """The completion path as ``main.py`` builds it: the evaluator's two hooks, and the package's
     outcome section read from the same store."""
     return CampaignProgress(
+        read_engine=None,
         campaigns=campaigns or world.campaigns,
         cycles=world.cycles,
         vault=world.vault,
@@ -944,6 +945,7 @@ async def test_a_sample_applications_start_reads_no_baseline(tmp_path):
     )
     evaluate_baseline = AsyncMock()
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns, cycles=AsyncMock(), vault=AsyncMock(), assess=AsyncMock(),
         launch=AsyncMock(), evaluate_outcome=None, evaluate_baseline=evaluate_baseline,
         outcome_section=None, intervention_section=None, campaign_branch=None,

@@ -115,6 +115,7 @@ async def _world(unresolved=STORE, *, held=True):
         await cycles.record_binding_hold("run_h", hold)
     now = [HELD]
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=cycles,
         vault=AsyncMock(),

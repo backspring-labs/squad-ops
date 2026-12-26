@@ -173,6 +173,7 @@ class _World(_BranchWorld):
     def progress_on(self, repository) -> CampaignProgress:
         progress = super().progress_on(repository)
         return CampaignProgress(
+            read_engine=None,
             campaigns=self.campaigns,
             cycles=self.cycles,
             vault=self.vault,

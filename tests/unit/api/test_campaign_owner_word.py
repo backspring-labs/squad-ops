@@ -110,6 +110,7 @@ class _World:
         # It has no runs on record, as the port answers: a list (#2315's brief reads them).
         cycles.list_runs.return_value = []
         app.state.campaign_progress = CampaignProgress(
+            read_engine=None,
             campaigns=self.campaigns,
             cycles=cycles,
             vault=_Vault(),

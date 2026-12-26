@@ -30,6 +30,9 @@ after that (a model the operator left resident) is the box's first counted attem
 is as long as the hold. A launch that waited on one of the two and now meets the other writes a row
 again, since the last one names what no longer holds it.
 
+**So is an engine that another campaign has to itself (§24fv, #3541).** That campaign said so in its
+policy, and its end, its pause or its escalation gives the engine back.
+
 **One create refusal is waited out instead (#3045):** no worker available for a tool the work
 requires, every blocking finding ``skillset_availability``. A worker comes back, so the campaign waits
 in ``launch_blocked`` as for the box, and each due attempt's create reads it afresh. Its attempts are
@@ -77,6 +80,7 @@ def _episode(log: list[ControlLogEntry]) -> list[ControlLogEntry]:
 _WAITED_OUT = {
     LaunchRefusal.OPERATOR_HOLDS_THE_BOX: "the operator's lease to be released or expire",
     LaunchRefusal.DEPLOY_HOLDS_THE_BOX: "the deploy's hold to be given back",
+    LaunchRefusal.ENGINE_RESERVED: "the campaign that has the engine to itself to end",
 }
 
 
@@ -140,7 +144,8 @@ def first_refusal(
     campaign: Campaign, intent: LaunchIntent, verdict: LaunchVerdict, *, actor: str
 ) -> CampaignTransition:
     """The box refused a pending intent's launch: attempt 1, from the state that wrote it, or,
-    when the operator or a deploy holds the box, a wait that counts none (§24dw, §24fu)."""
+    when the operator, a deploy or another campaign's reservation holds it off, a wait that counts
+    none (§24dw, §24fu, §24fv)."""
     if verdict.allowed:
         raise ValueError("an allowed launch is not blocked")
     return _blocked(
@@ -156,7 +161,8 @@ def first_refusal(
 
 def retry_due(campaign: Campaign, log: list[ControlLogEntry], now: datetime) -> bool:
     """A blocked campaign's next attempt is due: at once after the owner's resume, at every
-    sweep while it waits for the operator or a deploy (a release resumes it within one), otherwise
+    sweep while it waits for whoever holds the box or the engine (a release resumes it within one),
+    otherwise
     ``launch_blocked_interval_s`` after the last attempt."""
     if campaign.state is not CampaignState.LAUNCH_BLOCKED:
         return False
@@ -172,8 +178,8 @@ def blocked_launch_step(
 ) -> CampaignTransition | None:
     """The due attempt's row: the unblock when the box now allows the launch, otherwise the
     next refused attempt, which escalates at the policy's count. ``None`` while it still waits
-    on the operator's lease, or on a deploy's hold, and its last row already says so: a wait is one
-    row, not one a sweep (§24dw, §24fu)."""
+    on the operator's lease, a deploy's hold or another campaign's engine, and its last row already
+    says so: a wait is one row, not one a sweep (§24dw, §24fu, §24fv)."""
     last = _last_blocked(log)
     if last is None:
         raise ValueError(f"campaign {campaign.campaign_id} is blocked with no blocked launch")

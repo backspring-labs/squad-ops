@@ -171,7 +171,13 @@ class LaunchRefusal(StrEnum):
     #: §24fu: a deploy holds the box. A campaign's launch waits for it as it does for the
     #: operator's lease, and a queued run waits for as long as the hold lasts.
     DEPLOY_HOLDS_THE_BOX = "deploy_holds_the_box"
+    #: §24fv (#3541): the inference engine is another campaign's while that one is live. A
+    #: campaign's launch, and a queued run, wait for as long as it lasts.
+    ENGINE_RESERVED = "engine_reserved"
     BOX_NOT_QUIET = "box_not_quiet"
+    #: §24fv: the campaign asked for the engine to itself, and the engine can't be, or isn't yet,
+    #: its own. Counted as a box that isn't quiet is.
+    ENGINE_NOT_RESERVED = "engine_not_reserved"
     #: #3045: the cycle-create path refused the launch only because no worker is available for
     #: a tool its work requires. Not the box's own refusal: its attempts are counted on the
     #: launch (``launch_blocking.unavailable_launch``), and each is a fresh create.
