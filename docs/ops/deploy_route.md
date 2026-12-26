@@ -68,6 +68,8 @@ squadops deploys request rollback <revision>                   # the revision `c
 - **A request answers as it begins.** `show` says how it goes on.
 - **A request sent again with its key gives the same record.** The CLI prints the key that it made.
 - **The box stays the deploy's until a verification reads `matched`.** No cycle starts before that.
+- **Only the newest record can be verified.** One that something came after is refused.
+- **Rehearse only a revision that somebody you trust has reviewed.** Its build has a network (SIP-0119 §6.4).
 - **A deploy whose migration says `-- rollback: restore`** stops everything that writes, before its backup.
 
 ## 4. What it keeps, and where

@@ -85,8 +85,12 @@ def test_a_restore_returns_the_backup_and_keeps_what_it_replaced(small_deploy):
     d.sql("insert into notes (said) values ('after the backup')")
     before = d.database.row_counts()
 
+    assert not d.database.exists("squadops_before_dep_2")
+
     d.database.restore(backup, kept_as="squadops_before_dep_2")
 
+    # What a service that was killed before it wrote the exchange down reads, to know that it was made.
+    assert d.database.exists("squadops_before_dep_2")
     assert d.database.row_counts() == dict(backup.rows)
     assert d.database.row_counts("squadops_before_dep_2") == before
     assert d.sql("select pg_get_userbyid(datdba) from pg_database where datname='squadops'") == (
@@ -216,4 +220,11 @@ def test_the_hold_is_written_in_the_database_and_read_back(small_deploy):
     assert held is not None and held.holder == "squad"
     d.database.write_hold("rb-1", overdue_at=datetime.now(UTC), reason="it's a rollback")
     held = d.database.held_by()
-    assert held is not None and (held.holder, held.deploy_id) == ("deploy", "rb-1")
+    assert held is not None
+    assert (held.holder, held.deploy_id, held.confirmed) == ("deploy", "rb-1", True)
+
+    # As the runtime leaves one that it took and never confirmed.
+    d.sql("update box_lease set confirmed_at = null")
+
+    held = d.database.held_by()
+    assert held is not None and (held.deploy_id, held.confirmed) == ("rb-1", False)

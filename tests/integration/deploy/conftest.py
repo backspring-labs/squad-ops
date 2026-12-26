@@ -76,8 +76,8 @@ create table _schema_migrations (filename text primary key);
 insert into _schema_migrations values ('0001_first.sql');
 create table box_lease (box_id text primary key, holder text not null, held_by text not null,
   campaign_id text, acquired_at timestamptz not null, expires_at timestamptz,
-  deploy_id text, overdue_at timestamptz);
-insert into box_lease values ('box', 'squad', 'squad', null, now(), null, null, null);
+  deploy_id text, overdue_at timestamptz, confirmed_at timestamptz);
+insert into box_lease (box_id, holder, held_by, acquired_at) values ('box', 'squad', 'squad', now());
 create table deploys (id serial primary key, revision text not null);
 create role keycloak login password 'another-service';
 revoke connect on database squadops from public;
