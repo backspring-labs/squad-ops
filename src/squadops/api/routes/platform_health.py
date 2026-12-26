@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -20,12 +21,20 @@ from squadops.api.errors import http_error, server_error
 from squadops.api.platform_schemas import (
     ActivityResponse,
     AgentHealthResponse,
+    DeployHealthResponse,
+    DeployHoldSummary,
+    DeployVerificationSummary,
     HostResponse,
     InfraProbeResponse,
     RuntimeStateResponse,
 )
 from squadops.api.runtime.agent_labels import get_role_label
-from squadops.api.runtime.deps import get_box_reader, get_health_checker
+from squadops.api.runtime.deps import (
+    get_box_reader,
+    get_campaign_registry,
+    get_deploy_registry,
+    get_health_checker,
+)
 from squadops.api.runtime.host_reading import (
     BOARD_TEMPERATURE_CRITICAL_CELSIUS,
     BOARD_TEMPERATURE_WARN_CELSIUS,
@@ -126,11 +135,55 @@ async def health_host(request: Request) -> HostResponse:
                             "expires_at": (
                                 snap.lease.expires_at.isoformat() if snap.lease.expires_at else None
                             ),
+                            "overdue_at": (
+                                snap.lease.overdue_at.isoformat() if snap.lease.overdue_at else None
+                            ),
+                            "overdue": snap.lease.overdue(datetime.now(UTC)),
                         }
                     ),
                 }
             ),
         }
+    )
+
+
+@router.get("/deploy")
+async def health_deploy(request: Request) -> DeployHealthResponse:
+    """The deploy this runtime is part of (SIP-0119 §3.2, #3532): the latest deploy record's id and
+    revisions, what its verification read, and the deploy that holds the box.
+
+    This lane is unauthenticated, so it names no identity: a verification gives its role, never who
+    made it. A read that fails is a failure and not an empty answer, which would say that nothing
+    was recorded and that nothing holds the box."""
+    try:
+        deploys = get_deploy_registry(request)
+        record = await deploys.latest()
+        verified = await deploys.latest_verification(record.deploy_id) if record else None
+        lease = await get_campaign_registry(request).box_lease()
+    except Exception as e:
+        raise server_error(request, "Failed to read the deploy", e, logger) from e
+    return DeployHealthResponse(
+        deploy_id=record.deploy_id if record else None,
+        recorded_at=record.recorded_at if record else None,
+        revision=record.source_revision if record else None,
+        services={s.service: s.revision for s in record.services} if record else None,
+        verification=(
+            DeployVerificationSummary(
+                result=verified.result.value, role=verified.verifier_role, at=verified.verified_at
+            )
+            if verified
+            else DeployVerificationSummary(result="none", role=None, at=None)
+        ),
+        hold=(
+            DeployHoldSummary(
+                deploy_id=lease.deploy_id,
+                since=lease.acquired_at,
+                overdue=lease.overdue(datetime.now(UTC)),
+                overdue_at=lease.overdue_at,
+            )
+            if lease is not None and lease.deploy_id is not None and lease.overdue_at is not None
+            else None
+        ),
     )
 
 

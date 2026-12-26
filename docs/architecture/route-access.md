@@ -18,6 +18,7 @@ changes it. Read that change as a change of access.
 | admin:write | admin |
 | agents:read | admin, operator, viewer |
 | agents:write | admin, agent |
+| box:deploy | admin, deploy-service |
 | box:operate | admin |
 | campaigns:control | admin |
 | campaigns:manage | admin, campaign-supervisor |
@@ -25,6 +26,10 @@ changes it. Read that change as a change of access.
 | campaigns:supervise | admin, campaign-supervisor |
 | cycles:read | admin, campaign-supervisor, campaign-triage, operator, viewer |
 | cycles:write | admin, operator |
+| deploys:authorize | admin |
+| deploys:execute | deployer |
+| deploys:read | admin, deploy-verifier, deployer |
+| deploys:verify | deploy-verifier |
 | memory:approve | admin |
 | memory:draft | admin |
 | memory:instruct | admin |
@@ -54,6 +59,8 @@ changes it. Read that change as a change of access.
 | POST | `/api/v1/artifacts/{artifact_id}/promote` | cycles:write |  |
 | POST | `/api/v1/assignments` | admin:write |  |
 | GET | `/api/v1/assignments/{assignment_id}` | agents:read |  |
+| POST | `/api/v1/box/deploy-hold` | box:deploy |  |
+| POST | `/api/v1/box/deploy-hold/release` | box:deploy |  |
 | GET | `/api/v1/box/lease` | campaigns:read |  |
 | POST | `/api/v1/box/lease` | box:operate |  |
 | POST | `/api/v1/box/lease/release` | box:operate |  |
@@ -92,6 +99,7 @@ changes it. Read that change as a change of access.
 | GET | `/api/v1/cycle-request-profiles` | cycles:read |  |
 | GET | `/api/v1/cycle-request-profiles/{profile_name}` | cycles:read |  |
 | POST | `/api/v1/cycle-request-profiles/{profile_name}/resolve` | cycles:read |  |
+| POST | `/api/v1/deploy-records/{deploy_id}/verifications` | box:deploy |  |
 | GET | `/api/v1/intervention-ledgers/{campaign_id}` | campaigns:read |  |
 | POST | `/api/v1/intervention-ledgers/{campaign_id}/classifications` | campaigns:supervise |  |
 | POST | `/api/v1/intervention-ledgers/{campaign_id}/declared` | campaigns:supervise |  |

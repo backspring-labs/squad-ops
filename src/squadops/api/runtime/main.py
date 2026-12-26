@@ -59,6 +59,7 @@ from squadops.api.routes.cycles import (
     runs_router,
 )
 from squadops.api.routes.cycles.cycles import CreationPorts
+from squadops.api.routes.deploy_records import router as deploy_records_router
 from squadops.api.routes.memory import (
     memory_records_router,
     memory_replays_router,
@@ -210,7 +211,8 @@ def _include_routers(app: FastAPI) -> None:
     app.include_router(workers_router)  # SIP-0117 R3.3: a remote-execution worker's calls
     app.include_router(worker_readings_router)  # #3047: the registry, as an operator reads it
     app.include_router(remote_operations_router)  # SIP-0117 R5.6: a requester's calls
-    app.include_router(box_router)  # SIP-0109 §24dw (#2287): the operator's lease on the box
+    app.include_router(box_router)  # SIP-0109 §24dw, §24fu: the operator's lease, a deploy's hold
+    app.include_router(deploy_records_router)  # SIP-0119 §3.6 (#3532): a deploy's verification
 
 
 #: Connection and process objects live on ``app.state`` (FastAPI's per-app holder), so an

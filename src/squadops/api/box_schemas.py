@@ -1,14 +1,15 @@
-"""``/api/v1/box/lease``'s bodies: the operator's lease on the box, outside every campaign
-(SIP-0109 §24dw; #2287)."""
+"""``/api/v1/box``'s bodies: the operator's lease on the box, outside every campaign (SIP-0109
+§24dw; #2287), and a deploy's hold on it (§24fu; #3532)."""
 
 from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from squadops.api.campaign_schemas import LeaseResponse
 from squadops.campaigns.box import OPERATOR_LEASE_MAX_S, OperatorLeaseEntry
+from squadops.campaigns.deploy_hold import DeployHoldEntry
 from squadops.runtime.models import FocusLease
 
 
@@ -64,6 +65,69 @@ class OperatorLeaseEntryResponse(BaseModel):
         )
 
 
+#: Something other than spaces.
+_WORDS = r"\S"
+
+
+class DeployHoldRequest(BaseModel):
+    """A deploy takes the box, or moves when its hold is overdue. ``deploy_id`` is the deploy
+    service's own record id. ``supersedes`` names the deploy it takes the hold over from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    deploy_id: str = Field(max_length=200, pattern=_WORDS)
+    overdue_at: AwareDatetime
+    reason: str = Field(max_length=2000, pattern=_WORDS)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+    supersedes: str | None = Field(default=None, max_length=200, pattern=_WORDS)
+
+
+class DeployHoldReleaseRequest(BaseModel):
+    """The deploy that holds the box gives it back."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    deploy_id: str = Field(max_length=200, pattern=_WORDS)
+    reason: str = Field(max_length=2000, pattern=_WORDS)
+    idempotency_key: str = Field(min_length=1, max_length=200)
+
+
+class DeployHoldEntryResponse(BaseModel):
+    """One row of the deploy hold's log: applied or refused, with what a refusal read."""
+
+    seq: int
+    operation: str
+    outcome: str
+    deploy_id: str
+    actor: str
+    actor_role: str
+    reason: str
+    idempotency_key: str
+    committed_at: datetime
+    overdue_at: datetime | None
+    supersedes: str | None
+    refusal: str | None
+    reasons: list[str]
+
+    @classmethod
+    def of(cls, e: DeployHoldEntry) -> DeployHoldEntryResponse:
+        return cls(
+            seq=e.seq,
+            operation=e.operation.value,
+            outcome=e.outcome.value,
+            deploy_id=e.deploy_id,
+            actor=e.actor,
+            actor_role=e.actor_role,
+            reason=e.reason,
+            idempotency_key=e.idempotency_key,
+            committed_at=e.committed_at,
+            overdue_at=e.overdue_at,
+            supersedes=e.supersedes,
+            refusal=e.refusal.value if e.refusal else None,
+            reasons=list(e.reasons),
+        )
+
+
 class HoldingRunResponse(BaseModel):
     """The run that holds an agent: where it is, and whether it is still going."""
 
@@ -100,12 +164,14 @@ class FocusLeaseResponse(BaseModel):
 
 class BoxLeaseResponse(BaseModel):
     """The box's lease, whoever holds it, or ``null`` before any was recorded, the operator
-    lease's latest rows, newest first, and every agent held now, oldest first (#3536).
+    lease's latest rows and the deploy hold's (§24fu), newest first, and every agent held now,
+    oldest first (#3536).
     ``focus_leases`` is ``null`` where the runtime has no database and keeps none: that isn't an
     empty list, which says no agent is held."""
 
     lease: LeaseResponse | None
     log: list[OperatorLeaseEntryResponse]
+    deploy_hold_log: list[DeployHoldEntryResponse]
     focus_leases: list[FocusLeaseResponse] | None
 
 
@@ -113,5 +179,13 @@ class OperatorLeaseResultResponse(BaseModel):
     """An applied, or replayed, change: its row and the lease it left."""
 
     entry: OperatorLeaseEntryResponse
+    replayed: bool
+    lease: LeaseResponse | None
+
+
+class DeployHoldResultResponse(BaseModel):
+    """An applied, or replayed, change of a deploy's hold: its row and the lease as it stands."""
+
+    entry: DeployHoldEntryResponse
     replayed: bool
     lease: LeaseResponse | None

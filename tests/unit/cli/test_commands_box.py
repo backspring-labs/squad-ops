@@ -51,3 +51,63 @@ def test_show_says_which_agents_are_held_and_by_what(get_client, answer, said, n
     assert result.exit_code == 0, result.output
     assert [x for x in said if x not in result.output] == []
     assert [x for x in not_said if x in result.output] == []
+
+
+FREE = {
+    "holder": "squad", "held_by": "squadops", "campaign_id": None, "acquired_at": "2026-12-25T09:00:00Z",
+    "expires_at": None, "supervisor_holds": False, "operator_holds": False,
+}  # fmt: skip
+DEPLOYS = FREE | {
+    "holder": "deploy", "held_by": "svc", "deploy_holds": True, "deploy_id": "deploy-7",
+    "overdue_at": "2026-12-25T10:00:00Z", "overdue": False,
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("lease", "said"),
+    [
+        (
+            DEPLOYS,
+            "the deploy deploy-7 holds the box since 2026-12-25T09:00:00Z, until the deploy service "
+            "gives it back; overdue from 2026-12-25T10:00:00Z",
+        ),
+        (
+            DEPLOYS | {"overdue": True},
+            "the deploy deploy-7 holds the box since 2026-12-25T09:00:00Z, until the deploy service "
+            "gives it back; its recovery is overdue since 2026-12-25T10:00:00Z",
+        ),
+        (FREE, None),
+    ],
+    ids=["in its time", "overdue", "a runtime from before the field"],
+)
+@pytest.mark.parametrize(
+    "command", [["box", "lease", "show"], ["campaigns", "lease", "show", "cmp_a"]]
+)
+def test_every_reading_of_the_lease_says_that_a_deploy_holds_it(command, lease, said):
+    """§24fu (#3532). Bugs caught: a box a deploy holds read as free to take, or as held ``until
+    None``; and the campaign's reading of the same lease saying that a deploy, or the squad, doesn't
+    hold it."""
+    row = {
+        "seq": 3, "operation": "acquire", "outcome": "refused", "refusal": "run_in_flight",
+        "deploy_id": "deploy-6", "actor": "svc", "committed_at": "2026-12-25T08:00:00Z",
+        "reason": "an earlier try",
+    }  # fmt: skip
+    answer = lease if command[0] == "campaigns" else {"lease": lease, "log": []}
+    if said and command[0] == "box":
+        answer["deploy_hold_log"] = [row]
+    client = MagicMock(get=MagicMock(return_value=answer))
+    module = "box" if command[0] == "box" else "campaigns"
+
+    with patch(f"squadops.cli.commands.{module}._get_client", return_value=client):
+        result = CliRunner(env={"COLUMNS": "300"}).invoke(app, command)
+
+    assert result.exit_code == 0, result.output
+    printed = " ".join(result.output.split())
+    assert ("the deploy" in printed) is (said is not None)
+    assert "None" not in printed
+    if said is None:
+        assert "the squad holds the box" in printed
+    else:
+        assert said in printed
+        shown = [w in printed for w in ("deploy-6", "refused (run_in_flight)", "an earlier try")]
+        assert shown == [command[0] == "box"] * 3

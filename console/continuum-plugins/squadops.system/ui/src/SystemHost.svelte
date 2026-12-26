@@ -62,7 +62,12 @@
   function boxLine(box) {
     if (box == null) return 'could not be read';
     const holder = box.lease ? `held by ${box.lease.holder}` : 'not held';
-    const until = box.lease?.expires_at ? ` until ${new Date(box.lease.expires_at).toLocaleString()}` : '';
+    // A deploy's hold has no expiry: it ends when the deploy service gives the box back.
+    const until = box.lease?.expires_at
+      ? ` until ${new Date(box.lease.expires_at).toLocaleString()}`
+      : box.lease?.holder === 'deploy'
+        ? ` until it is given back${box.lease.overdue ? ', and overdue' : ''}`
+        : '';
     const models = box.quiet
       ? 'only the deploy’s models resident'
       : 'a model the deploy does not declare is resident';

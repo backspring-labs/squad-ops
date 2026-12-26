@@ -1,12 +1,12 @@
 """``squadops box lease``: the operator's lease on the box, outside every campaign (SIP-0109
 §24dw; #2287), over ``/api/v1/box/lease``.
 
-``show`` reads who holds the box, the operator lease's latest rows and the agents held now, so an
-operator checks it is free before starting, and reads why a run waits. ``acquire`` takes it for at
-most an hour (``--for 30m``), refused while the supervisor or another operator holds it, a run is
-running or queued, or a campaign is live. ``release`` gives it back, after the last request served
-on the box has finished. Each change sends an idempotency key, minted and printed when none is
-given, so a retry replays.
+``show`` reads who holds the box, the latest rows of the operator lease's log and of the deploy
+hold's (§24fu), and the agents held now, so an operator checks it is free before starting, and reads
+why a run waits. ``acquire`` takes it for at most an hour (``--for 30m``), refused while the
+supervisor, another operator or a deploy holds it, a run is running or queued, or a campaign is
+live. ``release`` gives it back, after the last request served on the box has finished. Each change
+sends an idempotency key, minted and printed when none is given, so a retry replays.
 """
 
 from __future__ import annotations
@@ -51,7 +51,26 @@ def _json(ctx: typer.Context) -> bool:
     return (ctx.obj or {}).get("format") == "json"
 
 
+def deploy_hold_line(lease: dict | None) -> str | None:
+    """Which deploy holds the box, or ``None`` when none does. Its hold has no expiry to give. A
+    runtime from before §24fu has no such field."""
+    if lease is None or not lease.get("deploy_holds"):
+        return None
+    overdue = (
+        f"its recovery is overdue since {lease['overdue_at']}"
+        if lease["overdue"]
+        else f"overdue from {lease['overdue_at']}"
+    )
+    return (
+        f"the deploy {lease['deploy_id']} holds the box since {lease['acquired_at']}, until the "
+        f"deploy service gives it back; {overdue}"
+    )
+
+
 def _holder_line(lease: dict | None) -> str:
+    deploys = deploy_hold_line(lease)
+    if deploys is not None:
+        return deploys
     if lease is None or not (lease["supervisor_holds"] or lease["operator_holds"]):
         return "the squad holds the box: it is free to take"
     who = "the operator" if lease["operator_holds"] else f"the supervisor ({lease['campaign_id']})"
@@ -77,27 +96,37 @@ def _held_row(lease: dict) -> list[str]:
     ]
 
 
+def _change_row(entry: dict) -> list[str]:
+    return [
+        str(entry["seq"]),
+        entry["operation"],
+        entry["outcome"] + (f" ({entry['refusal']})" if entry["refusal"] else ""),
+        entry["actor"],
+        entry["committed_at"],
+        entry["reason"],
+    ]
+
+
 @lease_app.command("show")
 def show(ctx: typer.Context):
-    """Who holds the box now, the operator lease's latest rows, and which agents are held."""
+    """Who holds the box now, the latest changes of the operator's lease and of a deploy's hold, and
+    which agents are held."""
     data = _call(ctx, "get", "/api/v1/box/lease")
     if _json(ctx):
         print_json(data)
         return
     print_success(_holder_line(data["lease"]))
-    rows = [
-        [
-            str(e["seq"]),
-            e["operation"],
-            e["outcome"] + (f" ({e['refusal']})" if e["refusal"] else ""),
-            e["actor"],
-            e["committed_at"],
-            e["reason"],
-        ]
-        for e in data["log"]
-    ]
-    if rows:
-        print_table(["Seq", "Change", "Outcome", "By", "At", "Why"], rows)
+    if data["log"]:
+        print_table(
+            ["Seq", "Change", "Outcome", "By", "At", "Why"], [_change_row(e) for e in data["log"]]
+        )
+    # A runtime from before §24fu has no such field.
+    holds = data.get("deploy_hold_log")
+    if holds:
+        print_table(
+            ["Seq", "Deploy", "Change", "Outcome", "By", "At", "Why"],
+            [[row[0], e["deploy_id"], *row[1:]] for e in holds for row in [_change_row(e)]],
+        )
     # A runtime from before #3536 has no such field.
     held = data.get("focus_leases")
     print_success(_agents_line(held))

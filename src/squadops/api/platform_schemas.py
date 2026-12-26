@@ -9,6 +9,7 @@ builds itself is closed.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -36,8 +37,13 @@ class EngineLoadedResponse(BaseModel):
 
 
 class BoxLeaseResponse(BaseModel):
+    """``overdue_at`` and ``overdue`` are a deploy's hold's (SIP-0109 §24fu), which has no
+    ``expires_at``."""
+
     holder: str
     expires_at: str | None
+    overdue_at: str | None
+    overdue: bool
 
 
 class BoxResponse(BaseModel):
@@ -56,6 +62,38 @@ class HostResponse(BaseModel):
     verdicts: dict[str, dict[str, Any]]
     engines: list[EngineLoadedResponse] | None
     box: BoxResponse | None
+
+
+class DeployVerificationSummary(BaseModel):
+    """What the newest verification of the deploy read, the role it was made under and when. No
+    name: the lane is unauthenticated."""
+
+    result: Literal["matched", "not_matched", "none"]
+    role: str | None
+    at: datetime | None
+
+
+class DeployHoldSummary(BaseModel):
+    """The deploy that holds the box: the deploy service's record id, since when, and whether
+    nobody has finished it in its time."""
+
+    deploy_id: str
+    since: datetime
+    overdue: bool
+    overdue_at: datetime
+
+
+class DeployHealthResponse(BaseModel):
+    """What the runtime says of the deploy it is part of (SIP-0119 §3.2, #3532): the latest deploy
+    record, its verification, and the hold on the box. The record's fields are ``None`` before any
+    deploy was recorded."""
+
+    deploy_id: str | None
+    recorded_at: datetime | None
+    revision: str | None
+    services: dict[str, str | None] | None
+    verification: DeployVerificationSummary
+    hold: DeployHoldSummary | None
 
 
 class AgentHealthResponse(_Reading):

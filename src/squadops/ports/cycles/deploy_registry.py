@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from squadops.cycles.deploy_record import DeployRecord
+from squadops.cycles.deploy_record import DeployRecord, DeployVerification
 
 
 class DeployRegistryPort(ABC):
@@ -19,3 +19,21 @@ class DeployRegistryPort(ABC):
     @abstractmethod
     async def get(self, deploy_id: str) -> DeployRecord | None:
         """A deploy's record by id, or ``None`` when there is none."""
+
+    @abstractmethod
+    async def record_verification(
+        self, verification: DeployVerification
+    ) -> tuple[DeployVerification, bool]:
+        """Append a verification of a record that exists (SIP-0119 §3.6), and return it with whether
+        it was already there: a repeated idempotency key returns the first one's row. The deploy
+        record is never changed.
+
+        Raises:
+            VerificationKeyReusedError: the key was used for another verification. Nothing is
+                written.
+        """
+
+    @abstractmethod
+    async def latest_verification(self, deploy_id: str) -> DeployVerification | None:
+        """The newest verification of a deploy record, by the order they were recorded in, or
+        ``None`` when nobody has verified it."""

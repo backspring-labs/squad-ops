@@ -1,0 +1,45 @@
+# #3532: the runtime's side of the deploy route (SIP-0119 §3.2, §3.3, §3.5, §3.6).
+checks:
+  - id: "3532-a-deploys-hold-has-no-end-of-its-own"
+    what: a deploy's hold on the box refuses a launch however long it has been overdue, a paused Campaign refuses a deploy, and only the deploy service and the owner may take it (SIP-0109 §24fu)
+    container: squadops-runtime-api
+    code: |
+      from datetime import UTC, datetime
+      from squadops.auth.models import ROLE_SCOPES
+      from squadops.campaigns.box import (
+          DEPLOYABLE_CAMPAIGN_STATES, BoxLease, EngineReading, LeaseHolder, box_quietness, launch_verdict,
+      )
+      then = datetime(2026, 1, 1, tzinfo=UTC)
+      hold = BoxLease(LeaseHolder.DEPLOY, "svc", then, deploy_id="d", overdue_at=then)
+      verdict = launch_verdict(hold, box_quietness([], [EngineReading("ollama", ())]), datetime.now(UTC))
+      print(
+          verdict.refusal, "overdue since 2026-01-01" in verdict.reasons[0],
+          sorted(str(state) for state in DEPLOYABLE_CAMPAIGN_STATES),
+          sorted(role for role, held in ROLE_SCOPES.items() if "box:deploy" in held),
+      )
+    expect: "deploy_holds_the_box True ['completed', 'draft'] ['admin', 'deploy-service']"
+
+  - id: "3532-the-deploy-is-served"
+    what: the runtime serves the deploy it is part of on the lane that asks for no login, and takes a deploy record's verification under the deploy service's scope
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.platform_schemas import DeployHealthResponse
+      from squadops.api.routes import deploy_records, platform_health
+      from squadops.api.runtime import main
+      print(
+          "/health/deploy" in {r.path for r in platform_health.router.routes},
+          list(DeployHealthResponse.model_fields),
+          [r.path for r in deploy_records.router.routes],
+          "Scope.BOX_DEPLOY" in inspect.getsource(deploy_records.record_deploy_verification),
+          "app.include_router(deploy_records_router)" in inspect.getsource(main),
+      )
+    expect: "True ['deploy_id', 'recorded_at', 'revision', 'services', 'verification', 'hold'] ['/api/v1/deploy-records/{deploy_id}/verifications'] True True"
+
+  - id: "3532-the-migration-is-in-the-image"
+    what: the runtime's image has the migration that lets a deploy hold the box, and it says how a rollback treats it (SIP-0119 §3.7)
+    container: squadops-runtime-api
+    code: |
+      from pathlib import Path
+      print(Path("infra/migrations/2306_box_deploy_hold.sql").read_text().splitlines()[1])
+    expect: "-- rollback: compatible"
