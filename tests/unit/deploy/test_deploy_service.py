@@ -10,7 +10,6 @@ from datetime import timedelta
 
 import pytest
 
-from squadops.deploy.journal import Line
 from squadops.deploy.models import Action, Caller, Covers, DeployRefused, RecordState, Refusal
 from squadops.deploy.readings import CheckRow, FileReading, HeldBy
 from squadops.deploy.rules import MigrationKind
@@ -571,25 +570,29 @@ def test_a_deploy_that_stopped_after_its_backup_opens_the_database_before_it_goe
 
 def test_a_hung_step_is_overdue_and_a_rollback_ends_it(d):
     d.authorize(B)
-    waiting = []
-    d.service._spawn = lambda work: waiting.append(work)
+    steps = []
+    d.service._spawn = lambda work: steps.append(work)
     hung = d.ask(DEPLOY, B)
-    d.service._say(
-        Line.STEP_STARTED, hung.record_id, step="deploy", bound_s=60.0, touches_service=True
-    )
-    d.world.processes = ["rebuild_and_deploy.sh"]
-    early = refused(d.ask, ROLLBACK, A)
-    assert early.refusal is Refusal.DEPLOY_IN_PROGRESS
-    d.clock.now += timedelta(minutes=2)
-    assert d.current["recovery_overdue"]
 
-    d.service._spawn = lambda work: work()
-    back = d.ask(ROLLBACK, A)
-    assert back.state is RecordState.WAITING and d.world.processes == []
-    assert d.service.record(hung.record_id).state is RecordState.INTERRUPTED
-    # The step's own thread, once it returns, writes nothing over that.
-    waiting[0]()
-    assert d.service.record(hung.record_id).state is RecordState.INTERRUPTED
+    def hang(record_id):
+        """The deploy's script never returns until the rollback ends it."""
+        d.service._spawn = lambda work: work()
+        d.world.processes = ["rebuild_and_deploy.sh"]
+        assert refused(d.ask, ROLLBACK, A).refusal is Refusal.DEPLOY_IN_PROGRESS
+        assert not d.current["recovery_overdue"]
+        d.clock.now += timedelta(hours=1)
+        assert d.current["recovery_overdue"]
+
+        back = d.ask(ROLLBACK, A)
+        assert back.state is RecordState.WAITING and d.world.processes == []
+        raise DeployHostError("the script was ended")
+
+    d.world.run_deploy = hang
+    steps[0]()
+    # The step's own thread, once it returns, writes nothing over how the rollback left it.
+    ended, back = d.service.record(hung.record_id), d.service.records()[0]
+    assert (ended.state, back.state) == (RecordState.INTERRUPTED, RecordState.WAITING)
+    assert back.record_id in ended.said
     assert d.world.lease == HeldBy("deploy", back.record_id)
 
 

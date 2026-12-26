@@ -92,8 +92,8 @@ def test_wherever_it_stops_the_deploy_is_safe_and_a_rollback_or_a_repeat_ends_it
         settled = history.unsettled is None
         runs = d.world.running["runtime-api"]
 
-        # A database the journal says is closed is closed.
-        assert not (history.fence_up and d.world.login), at
+        # The journal and the database agree on whether its writers are shut out.
+        assert history.fence_up is not d.world.login, at
         # What nobody verified launches nothing: the box is held, or no runtime is there to launch.
         if not settled:
             assert d.world.lease is not None or not runs, at

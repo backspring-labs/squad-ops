@@ -1130,7 +1130,6 @@ class DeployService:
                 self._host.raise_fence()
             except DeployHostError as failure:
                 logger.warning("the fence couldn't be read at start: %s", failure)
-        self._square_with_the_box()
         history = self.history
         if history.holder and not history.unsettled:
             self._give_the_box_back(history.holder, "its record had ended before the service did")
