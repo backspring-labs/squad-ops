@@ -421,6 +421,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A deploy that sends an old request again is never told that it holds a box it has lost** (#3848, SIP-0109 §24fu). The
+  request that took the box was answered from the log, although the hold had been given back or taken over since. It is
+  refused now, and says who has the box.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top

@@ -347,6 +347,37 @@ async def test_a_hold_that_ended_before_it_was_confirmed_is_never_answered_with_
     assert await world.campaigns.box_lease() == held
 
 
+@pytest.mark.parametrize(
+    ("ended_by", "holder"),
+    [
+        ("a takeover", "the deploy deploy-8 holds the box"),
+        ("its release", "the squad holds the box"),
+        ("its release, and the box taken anew", "the deploy deploy-7 holds the box"),
+    ],
+)
+async def test_a_confirmed_hold_that_has_ended_is_not_answered_with_success_again(
+    world, ended_by, holder
+):
+    """Bug caught: the request that took the box, sent again after the box went to somebody else, and
+    answered from the log as held (#3848). The refusal says who has it, and changes nothing."""
+    assert _take(world, "deploy-7", "t1").json()["lease"]["confirmed_at"] is not None
+    if ended_by == "a takeover":
+        assert _take(world, "deploy-8", "t2", supersedes="deploy-7").status_code == 200
+    else:
+        assert _give_back(world, "deploy-7", "r1").status_code == 200
+    if ended_by.endswith("taken anew"):
+        assert _take(world, "deploy-7", "t2").status_code == 200
+    held, log = await world.campaigns.box_lease(), await world.campaigns.deploy_hold_log()
+
+    status, code, details = _refusal(_take(world, "deploy-7", "t1"))
+
+    assert (status, code) == (409, "DEPLOY_HOLD_REFUSED")
+    assert (details["seq"], details["refusal"]) == (0, "not_hold_holder")
+    assert [r.split(",")[0] for r in details["reasons"]] == [holder]
+    assert await world.campaigns.box_lease() == held
+    assert await world.campaigns.deploy_hold_log() == log
+
+
 async def test_a_takeover_of_a_hold_nobody_confirmed_makes_the_reading_that_is_missing(world):
     """Bug caught: a second try of a deploy, which takes the hold over from the first and never reads
     the runs, so a request that was cut short is all it takes to deploy beside one."""
