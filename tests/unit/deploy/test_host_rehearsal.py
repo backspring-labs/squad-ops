@@ -15,7 +15,7 @@ COMPOSE = """
 services:
   runtime-api:
     image: ${RUNTIME_IMAGE:-the/runtime}
-    environment: {A: "${API_KEY:?}", B: "$${NOT_OURS}", C: "${REALM}", D: "${LEVEL:-info}"}
+    environment: {A: "${API_KEY:?}", B: "$${NOT_OURS}", C: "${REALM}", D: "${LEVEL:-info}", E: "${SIZE:-1g}"}
   console:
     env_file: [.env.console, {path: more/extra.env, required: false}]
   other: {env_file: .env.other}
@@ -43,7 +43,7 @@ def prepared(tmp_path):
     deploy = tmp_path / "deploy"
     (deploy / "infra").mkdir(parents=True)
     (deploy / "infra/deploy_credentials.json").write_text('{"credentials": [{"env": "API_KEY"}]}')
-    (deploy / ".env").write_text("API_KEY=the-deploys-own-key\nREALM=local\nUNASKED=1\n")
+    (deploy / ".env").write_text("API_KEY=the-deploys-own-key\nREALM=local\nSIZE=2g\nUNASKED=1\n")
     rehearsal = Rehearsal(None, Revisions(), Environment(deploy), state=tmp_path, database=None)
     where = tmp_path / "reh"
     where.mkdir()
@@ -55,7 +55,7 @@ def prepared(tmp_path):
 def test_a_rehearsal_is_told_the_deploys_settings_and_none_of_its_credentials(prepared):
     """Bug caught: a revision nobody has deployed yet, started with a key of the deploy's."""
     where, told = prepared
-    assert told["REALM"] == "local"
+    assert (told["REALM"], told["SIZE"]) == ("local", "2g")
     assert told["API_KEY"] and "the-deploys-own-key" not in str(told)
     assert (where / "settings.env").stat().st_mode & 0o777 == 0o600
 

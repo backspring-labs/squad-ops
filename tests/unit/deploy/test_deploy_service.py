@@ -11,7 +11,7 @@ from datetime import timedelta
 import pytest
 
 from squadops.deploy.models import Action, Caller, Covers, DeployRefused, RecordState, Refusal
-from squadops.deploy.readings import CheckRow, FileReading, HeldBy
+from squadops.deploy.readings import CheckRow, FileReading, HeldBy, ScriptEnd
 from squadops.deploy.rules import MigrationKind
 from squadops.ports.deploy import DeployHostError
 from tests.unit.deploy.world import (
@@ -609,6 +609,63 @@ def test_the_owners_release_doesnt_make_an_unverified_revision_verified(d):
     assert asked.refusal is Refusal.IN_SERVICE_UNVERIFIED
     assert d.current["box_held_by"] is None
     assert d.current["rollback_returns_to"] == A
+
+
+@pytest.mark.parametrize(
+    ("does_nothing", "refusal"),
+    [("raise_fence", Refusal.WRITERS_ACTIVE), ("write_hold", Refusal.HOST_UNREADABLE)],
+)
+def test_the_login_and_the_hold_are_read_back_and_not_taken_as_done(
+    d, monkeypatch, does_nothing, refusal
+):
+    """Bugs caught: a database restored under writers that can log in, or the login allowed again on
+    a box that any launch may take, because a command that changed nothing said it had."""
+    d.deployed(B)
+    if does_nothing == "write_hold":
+        monkeypatch.setattr(d.world, "held_by", lambda: None)
+    monkeypatch.setattr(d.world, does_nothing, lambda *_a, **_k: None)
+    back = d.ask(ROLLBACK, A)
+    assert (back.state, back.refusal) == (RecordState.FAILED, refusal)
+    assert "change_password" not in d.world.log[-6:] and "allow_login" not in d.world.log[-6:]
+
+
+def test_a_restore_that_doesnt_read_as_its_backup_did_starts_nothing(migrated, monkeypatch):
+    d = migrated
+    d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
+    restore = d.world.restore
+
+    def loses_a_row(backup, *, kept_as):
+        restore(backup, kept_as=kept_as)
+        d.world.db["rows"]["cycles"] -= 1
+
+    monkeypatch.setattr(d.world, "restore", loses_a_row)
+    back = d.ask(ROLLBACK, A)
+    assert (back.state, back.refusal) == (RecordState.FAILED, Refusal.BACKUP_UNVERIFIED)
+    assert not d.world.login and not d.world.running["runtime-api"]
+
+
+def test_a_failed_row_fails_the_deploy_whatever_its_script_answered(d, monkeypatch):
+    """The checks are the revision's own, so its script may say it went well."""
+    d.authorize(B)
+    rows = (CheckRow("1", True, "loads"), CheckRow("2", False, "loads the old code"))
+    monkeypatch.setattr(d.world, "run_checks", lambda _: (ScriptEnd(0, (), "/log"), rows))
+    failed = d.ask(DEPLOY, B)
+    assert (failed.state, failed.refusal) == (RecordState.FAILED, Refusal.CHECKS_FAILED)
+
+
+def test_what_a_person_deployed_and_nobody_has_read_yet_is_never_overdue():
+    """The first request finds it. No deploy of the service's is under way, so nothing waits on
+    a recovery. Bug caught: the route's first use, read as a deploy left half done."""
+    new = Deployment()
+    new.authorize(B)
+    refused(new.ask, DEPLOY, B)
+    new.clock.now += timedelta(days=2)
+    now = new.current
+    assert (now["recovery_overdue"], now["recovery_needed"], now["overdue_at"]) == (
+        False,
+        False,
+        None,
+    )
 
 
 def test_a_deploy_recovered_by_hand_isnt_shut_out_of_its_database_by_the_services_start(d):

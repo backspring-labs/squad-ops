@@ -109,7 +109,7 @@ def overdue_at(record: DeployRecord) -> datetime | None:
         return step.overdue_at
     if record.state is RecordState.INTERRUPTED:
         return record.last_at
-    if record.state in STANDING and record.kind is not RecordKind.FOUND:
+    if record.state in STANDING:
         assert record.last_at is not None
         return record.last_at + STANDING_BOUND
     return None

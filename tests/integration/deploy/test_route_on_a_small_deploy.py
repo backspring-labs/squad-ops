@@ -12,6 +12,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -167,8 +168,13 @@ class Route:
             logs=tmp_path / "logs",
             bootstrap_profile="none",
         )
+        self._journal = tmp_path / "journal.jsonl"
+        self.start()
+
+    def start(self) -> None:
+        """Start the service, or start it again on the journal that it left."""
         self.service = DeployService(
-            self.host, FileJournal(tmp_path / "journal.jsonl"), spawn=lambda work: work()
+            self.host, FileJournal(self._journal), spawn=lambda work: work()
         )
         self.service.recover()
 
@@ -300,6 +306,55 @@ def test_a_deploy_and_a_rollback_that_restores_let_no_other_writer_in(small_depl
     now = route.service.current()
     assert (now["known_good"]["revision"], now["box_held_by"]) == (route.a, None)
     assert route.runtime.told[-1] == "matched"
+
+
+def test_a_service_killed_between_the_new_password_and_the_login_lets_nobody_in(
+    small_deploy, tmp_path
+):
+    """§4. It dies there, and once more after the login, before the runtime starts."""
+    dies_before: list[str] = ["allow_login", "start"]
+
+    class Killed(BaseException):
+        """The process ends here: no handler of the service's runs."""
+
+    class Dying(SmallHost):
+        def allow_login(self) -> None:
+            self._die_at("allow_login")
+            super().allow_login()
+
+        def start(self, services: Sequence[str]) -> None:
+            self._die_at("start")
+            super().start(services)
+
+        def _die_at(self, here: str) -> None:
+            if armed and dies_before and dies_before[0] == here:
+                raise Killed(dies_before.pop(0))
+
+    armed: list[bool] = []
+    route = Route(small_deploy, tmp_path, Dying)
+    d = small_deploy
+    route.b_is_deployed_over_a()
+    with Intruders(d) as intruders:
+        armed.append(True)
+        with pytest.raises(Killed, match="allow_login"):
+            route.roll_back_with_a_restore()
+        kept = d.sql("select count(*) from notes")
+        route.start()
+        assert d.database.fence_is_up() and route.service.current()["recovery_needed"]
+
+        # The database is restored already, so what is left needs no word of the owner's.
+        with pytest.raises(Killed, match="start"):
+            route.ask(Action.ROLLBACK, route.a)
+        assert not d.database.fence_is_up()
+        route.start()
+        assert d.database.fence_is_up()
+        assert d.sql("select count(*) from notes") == kept
+
+        record = route.ask(Action.ROLLBACK, route.a)
+        assert record.state is RecordState.WAITING, (record.refusal, record.said)
+        assert min(intruders.refused().values()) >= 1
+    assert set(_written(d)) == {"runtime A"} and len(_written(d)) > int(kept)
+    route.verify(record.record_id)
 
 
 def test_the_same_writer_gets_in_when_the_fence_comes_down_onto_the_old_password(
