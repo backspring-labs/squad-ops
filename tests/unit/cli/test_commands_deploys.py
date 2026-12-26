@@ -16,7 +16,8 @@ from squadops.cli.commands import deploys
 from squadops.cli.config import CLIConfig, load_config
 from squadops.cli.main import app
 from squadops.deploy.api import create_app
-from tests.unit.deploy.test_deploy_api import DEPLOYER, OWNER, VERIFIER, Realm
+from squadops.deploy.release_files import ReleaseFiles
+from tests.unit.deploy.test_deploy_api import DEPLOYER, OWNER, VERIFIER, NoFiles, Realm
 from tests.unit.deploy.world import A, B, C, Deployment
 
 
@@ -30,7 +31,12 @@ def d() -> Deployment:
 @pytest.fixture
 def run(d, monkeypatch):
     """Run one command as somebody, and give its output. ``fails`` names the exit code expected."""
-    served = create_app(d.service, auth=Realm(), procedure=lambda: "# Recover\n")
+    served = create_app(
+        d.service,
+        auth=Realm(),
+        procedure=lambda: "# Recover\n",
+        release_files=ReleaseFiles(NoFiles()),
+    )
 
     def command(who: dict[str, str], *args: str, fails: int = 0) -> str:
         client = APIClient(CLIConfig(), client=TestClient(served, headers=who))

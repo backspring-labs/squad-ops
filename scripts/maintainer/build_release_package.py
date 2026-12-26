@@ -114,6 +114,7 @@ def merged_prs(previous: str | None, tag: str) -> list[dict]:
     subjects = run("git", "log", "--first-parent", "--format=%s", span).splitlines()
     numbers = merged_pr_numbers(subjects)
     prs: list[dict] = []
+    unread: list[str] = []
     for number in numbers:
         raw = run(
             "gh",
@@ -125,15 +126,7 @@ def merged_prs(previous: str | None, tag: str) -> list[dict]:
             check=False,
         )
         if not raw:
-            prs.append(
-                {
-                    "number": int(number),
-                    "title": "(unavailable)",
-                    "author": "",
-                    "labels": [],
-                    "closes": [],
-                }
-            )
+            unread.append(number)
             continue
         data = json.loads(raw)
         prs.append(
@@ -146,6 +139,12 @@ def merged_prs(previous: str | None, tag: str) -> list[dict]:
                 "quoted_not_closed": quoted_refs(data.get("body") or ""),
                 "merged_at": (data.get("mergedAt") or "")[:10],
             }
+        )
+    if unread:
+        # A row that says nothing is a hollow capture: with no `gh` sign-in, every row was one (#3547).
+        raise SystemExit(
+            f"gh couldn't read {len(unread)} of {len(numbers)} pull requests (#{', #'.join(unread[:5])}"
+            f"{', …' if len(unread) > 5 else ''}): sign in with `gh auth login`, or run it again"
         )
     return prs
 
@@ -259,46 +258,24 @@ def _bearer_token() -> str:
     The CLI's own resolution first: `resolve_token` takes `SQUADOPS_TOKEN`, then the cached
     token, refreshing it when it has expired. This function used to read the cache raw and
     skip the refresh, so a capture an hour after `squadops login` wrote every row "Not
-    captured — Invalid or expired token" (the 1.7.5 cut). When nothing resolves — no cache,
-    or a refresh token that has expired too — it logs in once, non-interactively, the way
-    the verification-set driver does, and resolves again.
+    captured — Invalid or expired token" (the 1.7.5 cut).
+
+    **It is the caller's own sign-in and no other** (#3547). When nothing resolved, this used to log
+    in as the realm's admin with the deploy's password from `.env`, which whoever prepares a release
+    on another machine neither has nor should have. Now each row says that there was no token.
     """
     try:
         from squadops.cli.config import load_config, resolve_token
 
-        config = load_config()
-        token = resolve_token(config)
-        if token:
-            return token
-        _login()
-        return resolve_token(config) or ""
+        return resolve_token(load_config()) or ""
     except Exception:  # noqa: BLE001 - capture must degrade to a disclosed absence
         return ""
 
 
-def _login() -> None:
-    """Log the CLI in without a prompt, with the driver's credentials and defaults
-    (`scripts/dev/verification_set_driver.py` `login()`): the realm admin, with the deploy's own
-    password from `.env` (#2079).
+def _own_api() -> str:
+    from squadops.cli.config import load_config
 
-    The console script beside this interpreter, so the login lands in the same token store
-    `resolve_token` reads. Never `--keycloak-url`: the override logs in at Keycloak and then
-    401s on every API call.
-    """
-    cli = Path(sys.executable).with_name("squadops")
-    if not cli.exists():
-        return
-    from squadops.bootstrap.setup.credentials import read_env
-
-    user = os.environ.get("SQUADOPS_DRIVER_USER", "squadops-admin")
-    # #2079: the deploy's own admin password, never a committed literal.
-    password = os.environ.get("SQUADOPS_DRIVER_PASSWORD") or read_env(REPO_ROOT / ".env").get(
-        "SQUADOPS_ADMIN_PASSWORD", ""
-    )
-    if not password:
-        return
-    # #2291: through the environment, never the argument list `ps` shows and an error quotes.
-    run(str(cli), "login", "-u", user, check=False, env={"SQUADOPS_PASSWORD": password})
+    return load_config().base_url
 
 
 #: What a captured cycle WAS to the release — the page must say it, or a fault-injected
@@ -393,8 +370,7 @@ def cycle_evidence(
                     f"runtime API at {api} returned no cycle roll-up"
                     + (f" ({detail})" if detail else "")
                     + (
-                        " — no token: the CLI's cache, its refresh and a non-interactive login"
-                        " all failed"
+                        " — no token: sign in with `squadops login`, or set SQUADOPS_TOKEN"
                         if not token
                         else ""
                     ),
@@ -591,7 +567,7 @@ def main() -> int:
         metavar="CYCLE:REASON",
         help="which cycle the screenshots are of, and why it is the one shown",
     )
-    parser.add_argument("--api", default="http://localhost:8001", help="runtime API base URL")
+    parser.add_argument("--api", help="runtime API base URL (default: the CLI's own)")
     parser.add_argument("--project", default="group_run", help="project the --cycle ids belong to")
     parser.add_argument(
         "--write", action="store_true", help="write the package; default is a preview to stdout"
@@ -628,7 +604,10 @@ def main() -> int:
 
     assets = target / "assets"
     screenshots = sorted(
-        p.name for p in assets.glob("*") if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+        p.name
+        for p in assets.glob("*")
+        # A drawn run (``scripts/dev/draw_cycle_run.py``, #3547) is an SVG.
+        if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".svg"}
     )
 
     package = {
@@ -642,7 +621,9 @@ def main() -> int:
         "sip_moves": sip_moves(previous, tag),
         "sip_amendments": sip_amendments(previous, tag),
         "cycles": (
-            cycle_evidence(cycle_ids, args.api, args.project, cycle_roles) if cycle_ids else []
+            cycle_evidence(cycle_ids, args.api or _own_api(), args.project, cycle_roles)
+            if cycle_ids
+            else []
         ),
         "screenshots": screenshots,
         "showcase": showcase,

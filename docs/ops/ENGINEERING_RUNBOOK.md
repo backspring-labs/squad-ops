@@ -284,8 +284,8 @@ its cut.
 | 5 | The SIP sweep | `scripts/maintainer/refresh_open_issues.py`, then `scripts/maintainer/sip_sweep.py <version>`; the pull request's `SIP sweep:` line names each result | any clone with an authenticated `gh` | the same | the owner, for each promotion |
 | 5a | The private products' names (#3471) | `scripts/dev/private_product_names_check.py --product <the product's repository> --ignore <its common words> --names <its texts and names>`, once for each private product, on the release branch; the pull request's body and the cut record carry the counts | **the box that holds the product's repository** | the deploy account's shell on the box | the owner, for a name that stays |
 | 6 | Tag | `git tag vX.Y.Z && git push origin vX.Y.Z`; the Release publishes itself from the changelog's section | any clone | write access | **the owner: a public release** |
-| 7 | The captures, the package, the records | `capture_delivered_app.py` and `capture_prefect_run.py` into `assets/`, then `scripts/maintainer/build_release_package.py` previewed and then written, then `scripts/maintainer/attach_release_records.py` | **the deploy's box only:** they read the vault, the running API, the deploy's secret values for the scan and the held-out suites | the deploy account's shell on the box; the upload needs write access | the owner, for what is published. #3547 is the half that needs the box |
-| 8 | Housekeeping | `squadops scenarios purge-evidence --before <the tag's time>`, then `scripts/dev/worktree_hygiene.py` previewed and then applied with `--record-release` | the deploy's box | the purge needs `scenarios:approve`; the rest a shell | the owner, for the purge |
+| 7 | The captures, the package, the records | `capture_delivered_app.py` and `capture_prefect_run.py` into `assets/`, then `scripts/maintainer/build_release_package.py` previewed and then written, then `scripts/maintainer/attach_release_records.py` | **the deploy's box only:** they read the vault, the running API, the deploy's secret values for the scan and the held-out suites | the deploy account's shell on the box; the upload needs write access | the owner, for what is published. **Without a shell on the box: section 8.1** |
+| 8 | Housekeeping | `squadops scenarios purge-evidence --before <the tag's time>`, then `scripts/dev/worktree_hygiene.py` previewed and then applied with `--record-release` | the purge from any machine; the worktrees in the clone that holds them | the purge needs `scenarios:approve`; the rest a shell in that clone | the owner, for the purge |
 
 - **Steps 1 to 3 are guarded** (`test_docs_version_sync.py`), and steps 4, 7 and 8 by
   `scripts/dev/check_release_packages.py` on every push: a release with no timeline entry, no
@@ -308,6 +308,38 @@ its cut.
   validated deploy, and whether the difference is additive or behavioural.
 - **A shakeout is a loop with an exit rule stated before the first launch,** and the record says
   how many rounds it took (`docs/plans/verification-sets/README.md`).
+
+### 8.1 Step 7 without a shell on the box (#3547)
+
+For an operator whose identities have none. Each step runs in any clone, with the caller's own
+sign-in (`squadops login`, or `SQUADOPS_TOKEN`). The deploy service does the one part that needs the
+deploy's secrets, so it has to be installed first (`deploy_route.md`).
+
+| | step | command | identity |
+|---|---|---|---|
+| 1 | Draw the run | `scripts/dev/draw_cycle_run.py --project <project> --cycle <cycle> --version <version> --label <its caption>` | one that reads cycles |
+| 2 | The package, previewed and then written | `scripts/maintainer/build_release_package.py <version> --cycle <id>:<role> --showcase <id>:<reason>`, then with `--write` | the same |
+| 3 | Collect the records | `scripts/dev/release_records.py collect <version> --out records.tar.gz --campaign <id> --cycle <project>/<id>:<role>` | the same |
+| 4 | The scan for secrets | `squadops release-files submit records.tar.gz` | `release-preparer` |
+| 5 | The scan for held-out text | `squadops release-files fetch <sha256> --out records.tar.gz`, then `scripts/dev/heldout_text_scan.py --from-runtime --suite <each play scenario> --records records.tar.gz` | the reviewer, and never whoever implements |
+| 6 | Name the file in the package | `scripts/dev/release_records.py record <version> --sha256 <sha256>` | `release-preparer` |
+| 7 | Publish the file of that digest | `squadops release-files fetch <sha256> --out …`, then the releases' repository | **the owner** |
+
+- **The run is drawn and not photographed.** Prefect's page needs a key that can also start and cancel runs.
+  The owner accepted the drawing in its place on 2026-12-25, for the releases an operator prepares. It says
+  that it was drawn from the runtime's own record, and how many tasks that holds.
+- **A private product is cited and never attached:** its Campaign's id, its package's digest and its counts. The
+  tool asks for the product's repository with no sign-in, and one that doesn't answer is private. When the
+  runtime's answer doesn't say where a product's source is, nothing is collected.
+- **A scan that couldn't be made stops the release too.** The answer names what is in the way: a source of the
+  deploy's credentials that is missing or can't be read, or a live credential that main publishes. That one is
+  rotated (`credential_rotation.md`), and how it came into the repository is found out.
+- **It finds a credential as it is, in a JSON string and in an address.** It isn't proof about a text that somebody
+  wrote by hand. Its answer names what it left out, and why. The
+  package, which is public, carries how many.
+- **A finding stops the release** until the file is collected again without it. A file inside the records is left
+  out by name and with a reason (`--without '<file>=<reason>'`), which the package then carries.
+- **The delivered app's picture** still needs the box (`capture_delivered_app.py`).
 
 ## 9. Versions
 

@@ -7,9 +7,11 @@ resources, each under one scope, the standard error body, and a model for every 
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any
 
@@ -35,10 +37,15 @@ from squadops.deploy.models import (
     Covers,
     DeployRecord,
     DeployRefused,
+    NotScannable,
     RecordKind,
     RecordState,
     Refusal,
+    ReleaseFile,
+    ReleaseFileRefused,
+    SubmissionPutOff,
 )
+from squadops.deploy.release_files import LONGEST_FILE_BYTES, ReleaseFiles
 from squadops.deploy.service import DeployService, UnknownRecord
 from squadops.ports.auth.authentication import AuthPort
 
@@ -46,6 +53,9 @@ logger = logging.getLogger(__name__)
 
 #: The longest an authorization may stand. Provisional: the owner names the hours each time.
 LONGEST_AUTHORIZATION_H = 7 * 24
+
+#: How long a records file may take to arrive. Nobody else can send one meanwhile.
+LONGEST_SENDING_S = 120
 
 #: The status each refusal answers with, where it isn't 409.
 _STATUS = {
@@ -57,7 +67,13 @@ _STATUS = {
 
 #: The realm's roles that this service answers, in the order one is named on a record when a
 #: caller holds two.
-_ROLES = (Role.DEPLOY_VERIFIER, Role.DEPLOYER, Role.ADMIN)
+_ROLES = (
+    Role.DEPLOY_VERIFIER,
+    Role.DEPLOYER,
+    Role.RELEASE_PREPARER,
+    Role.OUTCOME_REVIEWER,
+    Role.ADMIN,
+)
 
 
 class _Asked(BaseModel):
@@ -256,6 +272,40 @@ class CurrentOut(BaseModel):
     act_on: str | None
 
 
+class ScannedOut(BaseModel):
+    #: How many credentials of the deploy were looked for, and the shapes a key or a token has.
+    secret_values: int
+    shapes: list[str]
+    #: Each credential that wasn't looked for, by what holds it, with why.
+    not_scanned: dict[str, str]
+
+
+class ReleaseFileOut(BaseModel):
+    """A file that was scanned with no finding. Its sha256 is its name from here on."""
+
+    sha256: str
+    bytes: int
+    files: list[str]
+    scanned: ScannedOut
+    submitted_by: Person
+    at: datetime
+
+    @classmethod
+    def of(cls, f: ReleaseFile) -> ReleaseFileOut:
+        return cls(
+            sha256=f.sha256,
+            bytes=f.bytes,
+            files=list(f.files),
+            scanned=ScannedOut(
+                secret_values=f.scanned.secret_values,
+                shapes=list(f.scanned.shapes),
+                not_scanned=dict(f.scanned.not_scanned),
+            ),
+            submitted_by=Person.of(f.by),
+            at=f.at,
+        )
+
+
 class UpOut(BaseModel):
     status: str
 
@@ -297,6 +347,8 @@ Reader = Annotated[Caller, Depends(holding(Scope.DEPLOYS_READ))]
 Deployer = Annotated[Caller, Depends(holding(Scope.DEPLOYS_EXECUTE))]
 Verifier = Annotated[Caller, Depends(holding(Scope.DEPLOYS_VERIFY))]
 Owner = Annotated[Caller, Depends(holding(Scope.DEPLOYS_AUTHORIZE))]
+Preparer = Annotated[Caller, Depends(holding(Scope.RELEASE_FILES_SUBMIT))]
+FileReader = Annotated[Caller, Depends(holding(Scope.RELEASE_FILES_READ))]
 
 
 def _service(request: Request) -> DeployService:
@@ -304,6 +356,32 @@ def _service(request: Request) -> DeployService:
 
 
 Service = Annotated[DeployService, Depends(_service)]
+
+
+def _release_files(request: Request) -> ReleaseFiles:
+    return request.app.state.release_files
+
+
+Files = Annotated[ReleaseFiles, Depends(_release_files)]
+
+
+async def _sent(request: Request, caller: Preparer, files: Files) -> AsyncIterator[bytes]:
+    """The body, for a caller whose turn it is, and no more of it than a file may have. The turn lasts
+    until the file is answered."""
+    with files.turn(caller):
+        sent = bytearray()
+        try:
+            async with asyncio.timeout(LONGEST_SENDING_S):
+                async for part in request.stream():
+                    sent += part
+                    if len(sent) > LONGEST_FILE_BYTES:
+                        most = f"A records file is {LONGEST_FILE_BYTES // 2**20} MB at most"
+                        raise http_error(413, "RELEASE_FILE_TOO_LARGE", most)
+        except TimeoutError:
+            most = f"A records file arrives within {LONGEST_SENDING_S} s"
+            raise http_error(408, "RELEASE_FILE_TOO_SLOW", most) from None
+        yield bytes(sent)
+
 
 router = APIRouter()
 
@@ -383,7 +461,50 @@ def authorize(
     return AuthorizationOut.of(given, preview=body.preview)
 
 
-def create_app(service: DeployService, *, auth: AuthPort, procedure: Callable[[], str]) -> FastAPI:
+@router.post("/api/v1/release-files", status_code=201)
+def submit_release_file(
+    sent: Annotated[bytes, Depends(_sent)], caller: Preparer, files: Files, response: Response
+) -> ReleaseFileOut:
+    """Scan a release's records file, a gzipped tar archive, for the deploy's secrets (§6.5). 201
+    when it holds none and is kept; 200 when it was kept already. With a finding it is a 422 that
+    names each one's file, line and kind, never its value, and nothing is kept. A 503 says that the
+    deploy's credentials aren't all known, so nothing could be scanned; a 429, when to send it again."""
+    kept, already = files.submit(caller, sent)
+    if already:
+        response.status_code = 200
+    return ReleaseFileOut.of(kept)
+
+
+def _kept(sha256: str, files: ReleaseFiles) -> ReleaseFile:
+    found = files.kept(sha256)
+    if found is None:
+        raise http_error(404, "RELEASE_FILE_NOT_FOUND", "No file with that sha256 is kept")
+    return found
+
+
+@router.get("/api/v1/release-files/{sha256}")
+def release_file(sha256: str, _: FileReader, files: Files) -> ReleaseFileOut:
+    return ReleaseFileOut.of(_kept(sha256, files))
+
+
+@router.get("/api/v1/release-files/{sha256}/content", response_class=Response)
+def release_file_content(sha256: str, _: FileReader, files: Files) -> Response:
+    """The file itself, which is what its sha256 says or isn't given."""
+    _kept(sha256, files)
+    content = files.content(sha256)
+    if content is None:
+        raise http_error(409, "RELEASE_FILE_CHANGED", "The kept file isn't what its sha256 says")
+    name = f'attachment; filename="{sha256}.tar.gz"'
+    return Response(content, media_type="application/gzip", headers={"Content-Disposition": name})
+
+
+def create_app(
+    service: DeployService,
+    *,
+    auth: AuthPort,
+    procedure: Callable[[], str],
+    release_files: ReleaseFiles,
+) -> FastAPI:
     """Wrap a service that is already bound. It reads its journal's last state as it starts."""
 
     @asynccontextmanager
@@ -399,6 +520,7 @@ def create_app(service: DeployService, *, auth: AuthPort, procedure: Callable[[]
         openapi_url=None,
     )
     app.state.service, app.state.auth, app.state.procedure = service, auth, procedure
+    app.state.release_files = release_files
     app.include_router(router)
 
     @app.exception_handler(DeployRefused)
@@ -410,6 +532,23 @@ def create_app(service: DeployService, *, auth: AuthPort, procedure: Callable[[]
         }
         status = _STATUS.get(failure.refusal, 409)
         return _answer(http_error(status, "DEPLOY_REFUSED", failure.said, details))
+
+    @app.exception_handler(ReleaseFileRefused)
+    async def not_kept(request: Request, failure: ReleaseFileRefused) -> JSONResponse:
+        logger.warning("a release file was refused: %s", failure.said)
+        details = {"findings": [asdict(f) for f in failure.findings]}
+        return _answer(http_error(422, "RELEASE_FILE_REFUSED", failure.said, details))
+
+    @app.exception_handler(NotScannable)
+    async def not_scanned(_request: Request, failure: NotScannable) -> JSONResponse:
+        logger.error("a release file wasn't scanned: %s", failure)
+        said = f"The file wasn't scanned, and isn't kept: {failure}"
+        return _answer(http_error(503, "RELEASE_FILE_NOT_SCANNED", said))
+
+    @app.exception_handler(SubmissionPutOff)
+    async def put_off(_request: Request, failure: SubmissionPutOff) -> JSONResponse:
+        after = {"Retry-After": str(failure.retry_after_s)}
+        return _answer(http_error(429, "RELEASE_FILES_BUSY", failure.said, headers=after))
 
     @app.exception_handler(UnknownRecord)
     async def unknown(_request: Request, failure: UnknownRecord) -> JSONResponse:

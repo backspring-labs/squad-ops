@@ -119,6 +119,29 @@ class APIClient:
             ) from None
         return self._handle_response(response)
 
+    def send(self, path: str, content: bytes, *, media_type: str) -> dict:
+        """POST a file as the body itself, and return parsed JSON. It may take as long as a request
+        that runs work on the server (``long_timeout``)."""
+        try:
+            response = self._send(
+                lambda: self._client.post(
+                    path,
+                    content=content,
+                    headers={"Content-Type": media_type},
+                    timeout=self._config.long_timeout,
+                )
+            )
+        except httpx.ConnectError:
+            raise CLIError(
+                f"Error: cannot reach {self._config.base_url} — connection refused",
+                exit_codes.NETWORK_ERROR,
+            ) from None
+        except httpx.TimeoutException:
+            raise CLIError(
+                self._timed_out(self._config.long_timeout, None), exit_codes.NETWORK_ERROR
+            ) from None
+        return self._handle_response(response)
+
     def download(self, path: str) -> tuple[bytes, str]:
         """Download binary content. Returns (content, filename)."""
         try:
@@ -272,7 +295,7 @@ class APIClient:
             )
         elif status == 413:
             raise CLIError(
-                f"Error: file too large (max 50 MB){suffix}",
+                f"Error: file too large{f' — {error_msg}' if error_msg else ''}{suffix}",
                 exit_codes.VALIDATION_ERROR,
             )
         else:

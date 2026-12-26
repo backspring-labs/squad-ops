@@ -6,6 +6,19 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.5; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
+  - The deploy service scans a release's records file for the deploy's secrets, answers by file, line and kind, and keeps a
+    clean one under its sha256: `squadops release-files submit`, `show` and `fetch`. The realm has one role more,
+    `release-preparer`, with two scopes of its own. It scans nothing unless every credential of the deploy is known: `.env`,
+    `secrets/` and the containers' environments, read by one inventory.
+  - `scripts/dev/release_records.py` collects the cited Campaigns' evidence packages and the cited cycles' records over the API
+    into one file. A private product's are cited, and never attached.
+  - `scripts/dev/draw_cycle_run.py` draws a cycle's run from the runtime's own record of its tasks.
+  - `scripts/dev/heldout_text_scan.py` reads the suites from the runtime (`--from-runtime`) and scans a records file
+    (`--records`), for the reviewing identity.
+  - **Changed:** `build_release_package.py` reads with the caller's own sign-in. It no longer signs in with the deploy's admin
+    password when that has expired, and it stops when a pull request can't be read. `--api` is the CLI's own address when it
+    isn't given.
 - **A service puts a named revision in service, verifies it, and returns to the last one that was verified** (#3532,
   SIP-0119). It runs on the deploy's host, apart from the runtime, and answers while the runtime is down. It takes a
   revision and an action, and never a command. **It isn't installed on any box yet:** `docs/ops/deploy_route.md`.

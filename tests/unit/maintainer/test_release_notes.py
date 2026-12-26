@@ -229,8 +229,7 @@ class TestTokenResolution:
     rows "Not captured — Invalid or expired token": `_bearer_token` read the CLI's cached
     token raw, while the CLI's `resolve_token` would have refreshed it. These tests enter at
     `cycle_evidence`, the capture's caller, with the real token store (under a temporary
-    XDG_CONFIG_HOME) and the real resolution; only the network refresh and the CLI login
-    subprocess are stubbed.
+    XDG_CONFIG_HOME) and the real resolution; only the network refresh is stubbed.
     """
 
     ROLLUP = '{"cycle_outcome": {"verdict": "accepted", "run_count": 1}}'
@@ -252,27 +251,19 @@ class TestTokenResolution:
 
     @pytest.fixture
     def env(self, monkeypatch, tmp_path):
-        """An isolated CLI config and token store, a fake console script beside a fake
-        interpreter, and a `run` that records every command and answers the API call."""
+        """An isolated CLI config and token store, and a `run` that records every command and
+        answers the API call."""
         import squadops.cli.auth as auth
 
         brp = build_release_package
         monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
         monkeypatch.delenv("SQUADOPS_TOKEN", raising=False)
-        # #2079: the login reads the deploy's own admin password, and skips without one.
         monkeypatch.setenv("SQUADOPS_DRIVER_PASSWORD", "test-password")
-        (tmp_path / "bin").mkdir()
-        (tmp_path / "bin" / "squadops").write_text("")
-        monkeypatch.setattr(brp.sys, "executable", str(tmp_path / "bin" / "python"))
 
-        calls: dict = {"logins": [], "api": [], "on_login": None}
+        calls: dict = {"commands": [], "api": []}
 
         def _fake_run(*args, **kwargs):
-            if args[1:2] == ("login",):
-                calls["logins"].append((args, kwargs.get("env")))
-                if calls["on_login"]:
-                    auth.save_token(calls["on_login"])
-                return ""
+            calls["commands"].append(args[0])
             calls["api"].append(kwargs["stdin"])
             return self.ROLLUP
 
@@ -292,29 +283,19 @@ class TestTokenResolution:
 
         assert got["captured"] is True
         assert calls["api"] == ["Authorization: Bearer fresh\n"]
-        assert calls["logins"] == []
         assert auth.load_cached_token().access_token == "fresh"
 
-    def test_when_the_refresh_fails_it_logs_in_once_without_a_prompt(self, env, monkeypatch):
-        """A refresh token that has expired too must not end the capture: one
-        non-interactive login with the driver's credentials, never `--keycloak-url`."""
+    def test_when_the_refresh_fails_nobody_else_is_signed_in(self, env, monkeypatch):
+        """#3547: whoever prepares a release reads with their own sign-in. The deploy's admin
+        password, there in the environment, is never used in its place."""
         calls, auth = env
         auth.save_token(self._token("stale", expires_in=-3600))
         monkeypatch.setattr("squadops.cli.config.refresh_access_token", lambda t: None)
-        monkeypatch.setenv("SQUADOPS_DRIVER_USER", "maint")
-        monkeypatch.setenv("SQUADOPS_DRIVER_PASSWORD", "pw-1")
-        calls["on_login"] = self._token("logged-in", expires_in=300)
 
         got = build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")[0]
 
-        assert got["captured"] is True
-        assert len(calls["logins"]) == 1
-        # #2291: the password through the environment, never an argument `ps` shows.
-        assert calls["logins"][0] == (
-            (calls["logins"][0][0][0], "login", "-u", "maint"),
-            {"SQUADOPS_PASSWORD": "pw-1"},
-        )
-        assert calls["api"] == ["Authorization: Bearer logged-in\n"]
+        assert calls == {"commands": ["curl"], "api": [""]}
+        assert got["captured"] is True  # the stubbed API answers anybody
 
     def test_a_valid_token_is_used_as_is(self, env, monkeypatch):
         """No refresh and no login when the cached token is current: a capture must not
@@ -330,31 +311,16 @@ class TestTokenResolution:
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
 
         assert calls["api"] == ["Authorization: Bearer current\n"]
-        assert calls["logins"] == []
 
     def test_when_no_token_can_be_obtained_the_request_goes_without_one(self, env):
-        """No cache and a login that stores nothing: the request carries no header, and
-        the capture degrades to the disclosed absence rather than failing the package."""
+        """No cache: the request carries no header, and the capture degrades to the disclosed
+        absence rather than failing the package."""
         calls, _ = env
 
         assert build_release_package._bearer_token() == ""
-        assert len(calls["logins"]) == 1
 
         build_release_package.cycle_evidence(["cyc_1"], "http://api", "proj")
         assert calls["api"] == [""]
-
-    def test_a_deploy_with_no_admin_password_is_not_logged_in_with_a_committed_one(
-        self, env, monkeypatch
-    ):
-        """#2079. Bug caught: the capture falling back to the password every realm file used to
-        commit, so it signs in to any deploy that still holds it."""
-        calls, _ = env
-        monkeypatch.delenv("SQUADOPS_DRIVER_PASSWORD")
-        monkeypatch.setattr(build_release_package, "REPO_ROOT", Path("/nonexistent"))
-
-        build_release_package._login()
-
-        assert calls["logins"] == []
 
 
 class TestCycleRoles:
@@ -596,3 +562,17 @@ def test_the_showcase_reason_ends_with_one_period(reason):
     page = build_release_package.render("1.8.2", "v1.8.2", package)
 
     assert "Of cycle `cyc_x` (counted) — the recovery path.\n" in page
+
+
+def test_a_pull_request_that_cant_be_read_stops_the_package(monkeypatch):
+    """#3547: with no ``gh`` sign-in every row read "(unavailable)", and the preview then crashed on
+    it. A package written that way says nothing of what the release merged."""
+
+    def _run(*args, **_kwargs):
+        if args[0] == "git":
+            return "fix: one (#11)\nfix: two (#12)"
+        return "" if "12" in args else '{"number": 11, "title": "one", "body": "Closes #9"}'
+
+    monkeypatch.setattr(build_release_package, "run", _run)
+    with pytest.raises(SystemExit, match=r"couldn't read 1 of 2 pull requests \(#12\)"):
+        build_release_package.merged_prs("v1.0.0", "v1.0.1")

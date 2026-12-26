@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.unit.scripts.runtime_routes import assert_served
+
 _DEV = Path(__file__).resolve().parents[3] / "scripts" / "dev"
 _SCRIPT = _DEV / "heldout_text_scan.py"
 _HOOK = _DEV / "hooks" / "pre-push"
@@ -244,3 +246,89 @@ def test_a_played_products_scenario_is_read_for_too(tmp_path, capsys, post, code
     printed = capsys.readouterr()
     assert _TITLE not in printed.out + printed.err
     assert scan.main(["--suite", str(cut), "--no-range", "--text", str(said)]) == 2
+
+
+class _Runtime:
+    """The runtime's suites, and one play set's digests, as the reviewer's reads answer them."""
+
+    def __init__(self, suite: dict, played: dict[str, str]) -> None:
+        self.answers = {
+            "/api/v1/scenario-suites": [{"digest": "d-1"}],
+            "/api/v1/scenario-suites/d-1/content": {"digest": "d-1", "content": suite},
+            "/api/v1/scenario-play-sets": [{"digest": "set-1", "scenarios": played}],
+        }
+
+    def get(self, path: str) -> dict | list:
+        assert_served(path)
+        return self.answers[path]
+
+
+def _played(tmp_path: Path) -> tuple[Path, str]:
+    from squadops.remote_execution.scenario import canonical_text, scenario_digest
+
+    observe = {"kind": "gui_state", "path": "@player.PlayerGui.Basket.Count", "state": "text"}
+    scenario = {
+        "schema": "squadops.scenario/1",
+        "scenario_id": "s-1",
+        "assertions": [
+            {"id": "a-1", "observe": observe, "expect": {"op": "equals", "value": "Quillon-8815"}}
+        ],
+    }
+    path = tmp_path / "s-1.yaml"
+    path.write_text(yaml.safe_dump(scenario), encoding="utf-8")
+    return path, scenario_digest(canonical_text(scenario))
+
+
+def test_a_releases_records_are_read_by_the_reviewer_from_any_machine(
+    tmp_path, capsys, monkeypatch
+):
+    """#3547. Bugs caught: a suite of the runtime's not read; a goal published; a hit nobody can find
+    in a file of thousands of lines; a value in a file's name passing; or the value printed."""
+    from squadops.deploy.release_files import pack
+
+    suite = yaml.safe_load(_suite(tmp_path).read_text())
+    held, digest = _played(tmp_path)
+    scan = _load()
+    monkeypatch.setattr(scan, "_runtime", lambda: _Runtime(suite, {"s-1": digest}))
+    records = tmp_path / "records.tar.gz"
+    records.write_bytes(
+        pack(
+            {
+                "a/clean.json": b"{}\n",
+                "b/run.json": f"one\ntwo {_TITLE}\nthree {_TITLE}\n".encode(),
+                "c/goal.json": b"\nA created run reads back with its title\n",
+                "d/Quillon-8815.json": b"{}\n",
+            }
+        )
+    )
+    ask = ["--from-runtime", "--suite", str(held), "--records", str(records)]
+
+    assert scan.main(ask) == 1
+    printed = capsys.readouterr().out
+    found = json.loads(printed)["sources"][str(records)]
+    assert {(h["file"], h["line"]) for h in found} == {
+        ("b/run.json", 2),
+        ("b/run.json", 3),
+        ("c/goal.json", 2),
+        ("d/Quillon-8815.json", 0),
+    }
+    assert _TITLE not in printed
+
+    records.write_bytes(pack({"a/clean.json": b"{}\n"}))
+    assert scan.main(ask) == 0
+    records.write_bytes(b"not an archive")
+    assert scan.main(ask) == 2
+
+
+def test_a_play_scenario_the_reviewer_doesnt_hold_stops_the_scan(tmp_path, capsys, monkeypatch):
+    """The runtime has its digest alone, so nothing could be looked for: that isn't a clean scan."""
+    suite = yaml.safe_load(_suite(tmp_path).read_text())
+    held, digest = _played(tmp_path)
+    scan = _load()
+    monkeypatch.setattr(scan, "_runtime", lambda: _Runtime(suite, {"s-1": digest, "s-2": "other"}))
+    said = tmp_path / "post.md"
+    said.write_text("Nothing of note.\n", encoding="utf-8")
+
+    ask = ["--from-runtime", "--suite", str(held), "--no-range", "--text", str(said)]
+    assert scan.main(ask) == 2
+    assert "1 of its 2 scenarios" in capsys.readouterr().err

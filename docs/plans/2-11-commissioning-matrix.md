@@ -451,13 +451,13 @@ remediation, #3532.
 | Identity | Write access for the tag. The purge is `scenarios:approve` (admin). The scans read the deploy's secret values and the held-out suites |
 | Needs a lane today | **Yes,** for every step that needs the box, and for the procedure itself, which is written in one tool's file |
 | Live reading | The 2.10.0 cut, 2026-12-08: all eight steps run by a lane from a shell on the box |
-| Remediation | #3547 (the half that needs the box); #3537 (the procedure as a runbook). The scan and the purge move under the reviewing identity with #3534. **#3547's design is approved** (the owner, 2026-12-25): the package, the run's picture and the records are read through the runtime API from any clone, and the deploy service scans the records file. The purge stays the owner's |
+| Remediation | #3547 (the half that needs the box); #3537 (the procedure as a runbook). The scan and the purge move under the reviewing identity with #3534. **#3547's design is approved** (the owner, 2026-12-25): the package, the run's picture and the records are read through the runtime API from any clone, and the deploy service scans the records file. The purge stays the owner's. **It is built** (#3843; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1). It remains to install the deploy service, and to prepare v2.10.0 a second time on another machine |
 | Closed when | The crew prepares a 2.11.x candidate with its captures, package and records, and the owner authorizes its publication |
 | Blocks | Graduation |
 | Accountable | The Spark lane; the owner (publication) |
 | Stage | Foundation |
 | Operator side | **Not exercised.** The operator's release-mechanics role is inactive, which isn't why the row blocks. Gap: the half that needs the box needs a lane (#3547) |
-| Since revision 5 | The procedure is a runbook: `docs/ops/ENGINEERING_RUNBOOK.md` §8 (#3599). The half that needs the box is still #3547 |
+| Since revision 5 | The procedure is a runbook: `docs/ops/ENGINEERING_RUNBOOK.md` §8 (#3599). The half that needs the box is #3547: built on 2026-12-25 in #3843, and tried by nobody but the lane that wrote it |
 
 ### Row 20. Recover the worker and the inference engine
 

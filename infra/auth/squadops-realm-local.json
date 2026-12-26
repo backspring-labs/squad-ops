@@ -28,7 +28,7 @@
     "realm": [
       {
         "name": "admin",
-        "description": "The administrator's role. Scopes: all but deploys: execute, verify; operations: request; workers: serve",
+        "description": "The administrator's role. Scopes: all but deploys: execute, verify; operations: request; release-files: submit; workers: serve",
         "composite": false,
         "clientRole": false
       },
@@ -70,7 +70,7 @@
       },
       {
         "name": "outcome-reviewer",
-        "description": "A held-out evaluation's reviewer (SIP-0113 §10ag). Scopes: scenarios: read, review",
+        "description": "A held-out evaluation's reviewer (SIP-0113 §10ag). Scopes: release-files: read; scenarios: read, review",
         "composite": false,
         "clientRole": false
       },
@@ -89,6 +89,12 @@
       {
         "name": "deploy-service",
         "description": "The deploy service's own service identity (SIP-0119 §3.5). Scopes: box: deploy",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "release-preparer",
+        "description": "Whoever prepares a release, and can't publish it (SIP-0119 §6.5). Scopes: release-files: read, submit",
         "composite": false,
         "clientRole": false
       }

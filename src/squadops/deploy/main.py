@@ -19,6 +19,7 @@ from fastapi import FastAPI
 from squadops.config.env_section import section_from_env
 from squadops.config.schema import DeployServiceConfig
 from squadops.deploy.api import create_app
+from squadops.deploy.release_files import ReleaseFiles
 from squadops.deploy.service import DeployService
 
 _ENV_PREFIX = "SQUADOPS__DEPLOY__"
@@ -35,7 +36,12 @@ def deploy_config_from_env() -> DeployServiceConfig:
 
 def build_app() -> FastAPI:
     from adapters.auth.factory import create_auth_provider
-    from adapters.deploy.factory import create_deploy_host, create_deploy_journal, own_directory
+    from adapters.deploy.factory import (
+        create_deploy_host,
+        create_deploy_journal,
+        create_release_files,
+        own_directory,
+    )
 
     config = deploy_config_from_env()
     # Before anything is read or written there: nobody else on the box may enter it (§3.1).
@@ -52,4 +58,5 @@ def build_app() -> FastAPI:
         service,
         auth=auth,
         procedure=lambda: (config.clone_dir / PROCEDURE).read_text(encoding="utf-8"),
+        release_files=ReleaseFiles(create_release_files(config)),
     )
