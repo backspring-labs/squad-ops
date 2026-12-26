@@ -105,6 +105,8 @@ class DeployHoldEntryResponse(BaseModel):
     committed_at: datetime
     overdue_at: datetime | None
     supersedes: str | None
+    #: The acquisition the row is about: when the box was taken.
+    held_since: datetime | None
     refusal: str | None
     reasons: list[str]
 
@@ -122,6 +124,7 @@ class DeployHoldEntryResponse(BaseModel):
             committed_at=e.committed_at,
             overdue_at=e.overdue_at,
             supersedes=e.supersedes,
+            held_since=e.held_since,
             refusal=e.refusal.value if e.refusal else None,
             reasons=list(e.reasons),
         )

@@ -164,9 +164,9 @@ class CampaignRegistryPort(ABC):
     async def change_deploy_hold(
         self, change: DeployHoldChange, *, runs_in_flight: tuple[str, ...]
     ) -> DeployHoldResult:
-        """Take, move or give back a deploy's hold on the box, with its row in the hold's log, in
-        one transaction that holds the lease's lock (§24fu; SIP-0119 §3.5). The campaigns are read
-        inside it.
+        """Take, move, confirm or give back a deploy's hold on the box, with its row in the hold's
+        log, in one transaction that holds the lease's lock (§24fu; SIP-0119 §3.5). The campaigns
+        are read inside it. A confirm that a run refuses gives the box back in the same transaction.
 
         ``runs_in_flight`` is what the caller read of the box's running and queued runs. The rules
         are ``deploy_hold.deploy_hold_refusal``'s. A key already used replays its row when the

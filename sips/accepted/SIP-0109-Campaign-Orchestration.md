@@ -9358,8 +9358,20 @@ operator's: that one ends by itself within the hour, and a deploy that failed wo
      two constants, `DEPLOYABLE_CAMPAIGN_STATES` and `QUIESCENT_CAMPAIGN_STATES`;
    - the supervisor, the operator or another deploy holds the box (`box_held`).
 
-   The runs are read again once the box is taken from the squad. A run that started in between is on the box, so the box
-   is given back and the request is refused with `run_in_flight`. The log keeps both rows.
+   **The hold is provisional until the runs have been read again with the box taken.** A run that started in between is on
+   the box.
+   - None is left: the hold is confirmed (`confirmed_at` on the lease), and only then does the request succeed.
+   - One is found: the box is given back and the request is refused with `run_in_flight`, in one transaction. The
+     refusal has a row, so the same request sent again is refused again.
+   - The reading fails, or the request is cut short: the hold stays provisional. No cycle launches under it. The next
+     request for that deploy makes the missing reading before it is answered, whether it repeats the key or brings a new
+     one, and so does a request that takes the hold over.
+   - Two requests for one deploy at the same moment: whichever settles the acquisition first settles it for both. A hold
+     that one of them gave back is refused to the other.
+   - A hold that ended before anybody confirmed it is refused to a request that comes back for it (`not_hold_holder`).
+
+   The outside review of #3840 (2026-12-26) found the first design wrong here. It remembered nothing of the second
+   reading, so a request that was sent again was answered with success although that reading had never been made.
 3. **Changing it while it holds.** The deploy that holds it asks again to move when it is overdue, and nothing refuses
    that. A rollback names the deploy it takes the hold over from (`supersedes`). No run and no campaign refuses it: what
    waits behind the hold is what the rollback is for. It is refused when the deploy named doesn't hold the box
@@ -9367,7 +9379,8 @@ operator's: that one ends by itself within the hour, and a deploy that failed wo
 4. **Giving it back.** `POST /api/v1/box/deploy-hold/release`, for the deploy that holds it and no other. The owner can,
    through admin's scope, by naming it.
 5. **The record.** Every change is a row of the hold's own log (`box_deploy_hold_log`, migration 2306) and one event of the
-   security audit, refusals included. A key replays its row. `GET /api/v1/box/lease` and `squadops box lease show` give
+   security audit, refusals included: `acquire`, `confirm` and `release`. A confirm's row and the row of the acquire that
+   it settles name the acquisition by when the box was taken (`held_since`). A key replays its row. `GET /api/v1/box/lease` and `squadops box lease show` give
    the lease and the latest rows.
 6. **While a deploy holds the box:**
    - a launch is refused `deploy_holds_the_box`. The reason names the deploy, since when, and that its recovery is
@@ -9378,6 +9391,10 @@ operator's: that one ends by itself within the hour, and a deploy that failed wo
      from the hold's end, and not from when it first waited;
    - the supervisor's and the operator's acquire are refused `box_held`, and the engine switch refuses to move an engine.
 
+**What is running or queued is read from the runs themselves,** in every project, by one query with no page
+(`CycleRegistryPort.runs_in_status`). The reading before listed each project's active cycles and stopped at the 500 newest,
+so a run in an older one was not seen (the same review). The operator's lease and a launch read the box the same way now.
+
 **What stays.** The supervisor's lease and the operator's, with their routes, expiries and refusals. A launch still needs a
 quiet box once the hold ends.
 
@@ -9385,11 +9402,13 @@ quiet box once the hold ends.
 §3.5). That row has no row in the log. The table's constraints refuse one that names no deploy, no overdue time, or an
 expiry.
 
-**Tests.** `test_deploy_hold_routes.py`, entered at the route with the deploy service's identity. `test_launch_blocking.py`,
+**Tests.** `test_deploy_hold_routes.py`, entered at the route with the deploy service's identity: a request cut short once
+and twice, sent again with its key and with a new one, two at the same moment, and a refusal that outlives its run.
+`test_box_reading.py`, for a run behind 600 cycles. `test_launch_blocking.py`,
 at the launcher, for a wait of days that writes one row. `test_dispatched_flow_executor.py`, at `execute_run`, for a run in
 a campaign and one outside, and for the bound that starts at the hold's end.
-`test_postgres_campaign_registry_integration.py`, for two changes racing, one request sent twice at once, and the
-constraints.
+`test_postgres_campaign_registry_integration.py`, for two changes racing, one request sent twice at once, two confirming one
+hold at once, and the constraints.
 
 **Who ruled it.** The owner accepted the design (SIP-0119 §3.5, 2026-12-25). The rows' shape and the refusals' names are the
 implementer's, for the owner's review.

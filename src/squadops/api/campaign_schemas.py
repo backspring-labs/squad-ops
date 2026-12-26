@@ -189,6 +189,9 @@ class LeaseResponse(BaseModel):
     #: When the deploy is overdue, and whether it is now. The hold goes on past it.
     overdue_at: datetime | None
     overdue: bool
+    #: When the runs were read again after the deploy took the box and none was left. ``null`` while
+    #: the hold is provisional, and for every other holder.
+    confirmed_at: datetime | None
 
     @classmethod
     def of(cls, lease: Any, now: datetime) -> LeaseResponse:
@@ -204,6 +207,7 @@ class LeaseResponse(BaseModel):
             deploy_id=lease.deploy_id,
             overdue_at=lease.overdue_at,
             overdue=lease.overdue(now),
+            confirmed_at=lease.confirmed_at,
         )
 
 

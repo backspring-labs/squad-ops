@@ -944,7 +944,6 @@ async def _init_cycle_subsystem(state, config, pool) -> None:
         campaigns=projected_campaigns,
         deploy_registry=deploy_registry,
         engines={config.llm.provider: llm_adapter},
-        project_registry=project_registry,
         cycle_registry=cycle_registry,
     )
     # SIP-0109 §24fv (#3541): the engine kept to a Campaign that asked for it.

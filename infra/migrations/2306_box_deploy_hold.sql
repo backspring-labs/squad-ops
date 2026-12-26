@@ -4,7 +4,8 @@
 -- record's verifications.
 --
 -- The box's one lease row may now be held by a deploy: with the deploy service's own record id and
--- when the hold is overdue, and with no expiry and no campaign. The holder's CHECK list is
+-- when the hold is overdue, and with no expiry and no campaign. The hold is provisional until
+-- confirmed_at says when the runs were read again and none was left. The holder's CHECK list is
 -- LeaseHolder's values, held equal by test_campaign_schema.py. Constraints are replaced by name, so
 -- re-applying is a no-op.
 --
@@ -14,6 +15,7 @@
 
 ALTER TABLE box_lease ADD COLUMN IF NOT EXISTS deploy_id TEXT;
 ALTER TABLE box_lease ADD COLUMN IF NOT EXISTS overdue_at TIMESTAMPTZ;
+ALTER TABLE box_lease ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
 
 ALTER TABLE box_lease DROP CONSTRAINT IF EXISTS box_lease_holder_check;
 ALTER TABLE box_lease ADD CONSTRAINT box_lease_holder_check
@@ -32,13 +34,14 @@ ALTER TABLE box_lease ADD CONSTRAINT box_lease_operator_campaign_check
 ALTER TABLE box_lease DROP CONSTRAINT IF EXISTS box_lease_deploy_check;
 ALTER TABLE box_lease ADD CONSTRAINT box_lease_deploy_check
     CHECK ((holder = 'deploy') = (deploy_id IS NOT NULL)
-       AND (holder = 'deploy') = (overdue_at IS NOT NULL));
+       AND (holder = 'deploy') = (overdue_at IS NOT NULL)
+       AND (holder = 'deploy' OR confirmed_at IS NULL));
 
 -- Every change the deploy service asks for, applied or refused, with what the refusal read. The
 -- lists are DeployHoldOperation's, ControlOutcome's and DeployHoldRefusal's.
 CREATE TABLE IF NOT EXISTS box_deploy_hold_log (
     seq             BIGINT PRIMARY KEY,
-    operation       TEXT NOT NULL CHECK (operation IN ('acquire', 'release')),
+    operation       TEXT NOT NULL CHECK (operation IN ('acquire', 'confirm', 'release')),
     outcome         TEXT NOT NULL CHECK (outcome IN ('applied', 'refused')),
     deploy_id       TEXT NOT NULL,
     actor           TEXT NOT NULL,
@@ -48,12 +51,15 @@ CREATE TABLE IF NOT EXISTS box_deploy_hold_log (
     committed_at    TIMESTAMPTZ NOT NULL,
     overdue_at      TIMESTAMPTZ,
     supersedes      TEXT,
+    held_since      TIMESTAMPTZ,
     refusal         TEXT CHECK (refusal IN (
         'run_in_flight', 'campaign_live', 'box_held', 'not_hold_holder',
         'conflicting_idempotency_key')),
     reasons         JSONB NOT NULL DEFAULT '[]'::jsonb,
     CHECK ((operation = 'acquire') = (overdue_at IS NOT NULL)),
     CHECK (operation = 'acquire' OR supersedes IS NULL),
+    CHECK ((held_since IS NOT NULL) =
+           (operation = 'confirm' OR (operation = 'acquire' AND outcome = 'applied'))),
     CHECK ((outcome = 'refused') = (refusal IS NOT NULL))
 );
 

@@ -59,6 +59,7 @@ SQUADS = BoxLease(LeaseHolder.SQUAD, "squadops", TAKEN)
         {"holder": LeaseHolder.OPERATOR, "expires_at": NOW, "deploy_id": "d"},
         {"holder": LeaseHolder.SUPERVISOR, "expires_at": NOW, "overdue_at": NOW},
         {"holder": LeaseHolder.SQUAD, "deploy_id": "d", "overdue_at": NOW},
+        {"holder": LeaseHolder.OPERATOR, "expires_at": NOW, "confirmed_at": NOW},
     ],
     ids=[
         "no deploy named",
@@ -68,6 +69,7 @@ SQUADS = BoxLease(LeaseHolder.SQUAD, "squadops", TAKEN)
         "the operator's naming a deploy",
         "the supervisor's overdue",
         "the squad's naming a deploy",
+        "the operator's confirmed",
     ],
 )
 def test_only_a_deploys_hold_names_a_deploy_and_it_never_expires(fields):
@@ -268,8 +270,18 @@ def test_a_move_keeps_when_the_box_was_taken_and_a_takeover_starts_again():
         {"operation": DeployHoldOperation.RELEASE, "supersedes": "deploy-6"},
         {"operation": DeployHoldOperation.RELEASE, "reason": "  "},
         {"operation": DeployHoldOperation.RELEASE, "deploy_id": " "},
+        {"operation": DeployHoldOperation.CONFIRM},
+        {"operation": DeployHoldOperation.RELEASE, "held_since": NOW},
     ],
-    ids=["never overdue", "a release overdue", "a release superseding", "no reason", "no deploy"],
+    ids=[
+        "never overdue",
+        "a release overdue",
+        "a release superseding",
+        "no reason",
+        "no deploy",
+        "a confirm of no acquisition",
+        "a release of one",
+    ],
 )
 def test_a_change_that_says_too_little_or_too_much_is_no_change(fields):
     """Bug caught: a change the log's own constraints refuse, found only at the database."""

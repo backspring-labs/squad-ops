@@ -155,14 +155,34 @@ async def test_the_operators_acquire_reads_queued_runs_and_the_supervisors_doesn
         await cycles.create_cycle(cycle)
         await cycles.create_run(Run(f"run_{status}", cycle.cycle_id, n, status, "system", "cfg"))
 
-    class _Projects:
-        async def list_projects(self):
-            return [SimpleNamespace(project_id=cycle.project_id)]
-
-    reader = BoxReader(
-        campaigns=None, deploy_registry=None, engines={}, project_registry=_Projects(),
-        cycle_registry=cycles,
-    )  # fmt: skip
+    reader = BoxReader(campaigns=None, deploy_registry=None, engines={}, cycle_registry=cycles)
 
     assert await reader.runs_in_flight() == ("run_running",)
     assert sorted(await reader.runs_running_or_queued()) == ["run_queued", "run_running"]
+
+
+async def test_a_run_behind_six_hundred_cycles_is_on_the_box_too():
+    """Bug caught: the reading that asked for a project's 500 newest active cycles and no more, so a
+    deploy took the box beside a run in the 501st (the outside review of #3840)."""
+    import dataclasses
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from adapters.cycles.memory_cycle_registry import MemoryCycleRegistry
+    from squadops.campaigns.box_reading import BoxReader
+    from squadops.cycles.models import Run
+    from tests.unit.campaigns.builders import cycle_for
+
+    cycles = MemoryCycleRegistry()
+    intent = SimpleNamespace(campaign_id=None, cycle_kind=SimpleNamespace(value=None))
+    cycle, began = cycle_for(intent), datetime(2026, 12, 1, tzinfo=UTC)
+    for n in range(600):
+        await cycles.create_cycle(
+            dataclasses.replace(cycle, cycle_id=f"c{n}", created_at=began + timedelta(minutes=n))
+        )
+        status = {0: "running", 1: "queued"}.get(n, "paused")
+        await cycles.create_run(Run(f"r{n}", f"c{n}", 1, status, "system", "cfg"))
+    reader = BoxReader(campaigns=None, deploy_registry=None, engines={}, cycle_registry=cycles)
+
+    assert await reader.runs_in_flight() == ("r0",)
+    assert await reader.runs_running_or_queued() == ("r0", "r1")

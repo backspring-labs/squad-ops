@@ -385,7 +385,7 @@ async def test_nothing_else_is_launched_beside_it_and_a_campaign_waits_without_a
     world = _World(engine)
     await world.counted()
     box = BoxReader(
-        campaigns=world.campaigns, engines={}, project_registry=None, cycle_registry=None,
+        campaigns=world.campaigns, engines={}, cycle_registry=None,
         deploy_registry=SimpleNamespace(latest=AsyncMock(return_value=None)),
     )  # fmt: skip
 
@@ -419,7 +419,7 @@ async def test_the_minutes_sweep_gives_the_engine_back_before_it_retries_what_wa
     world = _World(engine)
     await world.counted()
     box = BoxReader(
-        campaigns=world.campaigns, engines={}, project_registry=None, cycle_registry=None,
+        campaigns=world.campaigns, engines={}, cycle_registry=None,
         deploy_registry=SimpleNamespace(latest=AsyncMock(return_value=None)),
     )  # fmt: skip
     state = SimpleNamespace(box_reader=box, engine_keeper=world.keeper, campaign_progress=None)

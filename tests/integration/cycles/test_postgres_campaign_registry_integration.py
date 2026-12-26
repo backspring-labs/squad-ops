@@ -880,7 +880,7 @@ async def test_a_live_campaign_refuses_the_operator_and_a_release_returns_the_bo
 OVERDUE = datetime(2999, 1, 1, tzinfo=UTC)
 
 
-def _hold(op: str, deploy_id: str, key: str, *, supersedes: str | None = None):
+def _hold(op: str, deploy_id: str, key: str, *, supersedes: str | None = None, since=None):
     from squadops.campaigns.deploy_hold import DeployHoldChange, DeployHoldOperation
 
     return DeployHoldChange(
@@ -892,6 +892,7 @@ def _hold(op: str, deploy_id: str, key: str, *, supersedes: str | None = None):
         idempotency_key=key,
         overdue_at=OVERDUE if op == "acquire" else None,
         supersedes=supersedes,
+        held_since=since,
     )
 
 
@@ -948,6 +949,50 @@ async def test_one_request_sent_twice_at_once_is_one_change(pool):
 
     assert (first.replayed, again.replayed, again.entry) == (False, True, first.entry)
     assert await reg.deploy_hold_log() == [first.entry]
+
+
+@pytest.mark.parametrize("found_by", ["the first", "the second"])
+async def test_two_requests_confirming_one_hold_at_once_get_one_answer(pool, found_by):
+    """Bugs caught: a hold given back by one request and confirmed by the other, so a deploy goes on
+    without the box; one confirmed for one request and given back under it by the other; the box still
+    the deploy's after its refusal was recorded; and an acquisition whose time comes back from the
+    database as another, so its own confirm is refused (the outside review of #3840)."""
+    from squadops.campaigns.box import LeaseHolder
+    from squadops.campaigns.deploy_hold import DeployHoldRefused
+
+    reg = await _squad_holds(pool)
+    acquire = _hold("acquire", "deploy-7", "a")
+    taken = await reg.change_deploy_hold(acquire, runs_in_flight=())
+    since = taken.lease.acquired_at
+    runs = {"the first": (("run_1",), ()), "the second": ((), ("run_1",))}[found_by]
+
+    first, second = await at_once(
+        pool,
+        _LEASE_TABLES,
+        reg.change_deploy_hold(
+            _hold("confirm", "deploy-7", "a:confirm", since=since), runs_in_flight=runs[0]
+        ),
+        PostgresCampaignRegistry(pool=pool).change_deploy_hold(
+            _hold("confirm", "deploy-7", "b:confirm", since=since), runs_in_flight=runs[1]
+        ),
+    )
+
+    afresh = PostgresCampaignRegistry(pool=pool)
+    lease = await afresh.box_lease()
+    if found_by == "the second":
+        assert first.lease == second.lease == lease
+        assert (lease.deploy_id, lease.acquired_at) == ("deploy-7", since)
+        assert lease.confirmed_at is not None
+        assert (await afresh.change_deploy_hold(acquire, runs_in_flight=())).lease == lease
+        return
+    assert (first.entry.reasons, str(second.entry.refusal)) == (("run run_1",), "not_hold_holder")
+    assert lease.holder is LeaseHolder.SQUAD
+    with pytest.raises(DeployHoldRefused) as retried:
+        await afresh.change_deploy_hold(
+            _hold("confirm", "deploy-7", "a:confirm", since=since), runs_in_flight=()
+        )
+    assert retried.value.entry == first.entry
+    assert await afresh.deploy_hold_log() == [second.entry, first.entry, taken.entry]
 
 
 async def test_a_paused_campaign_refuses_a_deploy_and_a_rollback_takes_its_hold_over(pool):

@@ -397,18 +397,19 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
                 seq = await conn.fetchval(
                     "SELECT coalesce(max(seq), 0) + 1 FROM box_deploy_hold_log"
                 )
-                entry = deploy_hold.deploy_hold_entry(change, seq, now, refusal, reasons)
+                lease = deploy_hold.deploy_held(change, current, now, refusal)
+                entry = deploy_hold.deploy_hold_entry(
+                    change, seq, now, refusal, reasons, lease=lease
+                )
                 await conn.execute(
                     f"INSERT INTO box_deploy_hold_log ({_DEPLOY_HOLD_COLUMNS}) "
                     f"VALUES ({_placeholders(_DEPLOY_HOLD_COLUMNS)})",
                     *_deploy_hold_entry_args(entry),
                 )
-                lease = None
-                if refusal is None:
-                    lease = deploy_hold.deploy_held(change, current, now)
+                if lease is not None:
                     await _write_lease(conn, lease)
         # A refusal is raised only after its row's transaction has committed.
-        if lease is None:
+        if refusal is not None:
             raise deploy_hold.DeployHoldRefused(entry)
         return deploy_hold.DeployHoldResult(entry, False, lease)
 
@@ -632,7 +633,9 @@ async def _mark_superseded(conn: asyncpg.Connection, superseded: LaunchIntent | 
     )
 
 
-_LEASE_COLUMNS = "holder, held_by, campaign_id, acquired_at, expires_at, deploy_id, overdue_at"
+_LEASE_COLUMNS = (
+    "holder, held_by, campaign_id, acquired_at, expires_at, deploy_id, overdue_at, confirmed_at"
+)
 
 
 async def _write_lease(conn: asyncpg.Connection, lease: BoxLease) -> None:
@@ -640,11 +643,11 @@ async def _write_lease(conn: asyncpg.Connection, lease: BoxLease) -> None:
     # cascades to it) must not turn a committed change into one that wrote nothing.
     await conn.execute(
         f"INSERT INTO box_lease (box_id, {_LEASE_COLUMNS}) "
-        "VALUES ('box', $1, $2, $3, $4, $5, $6, $7) ON CONFLICT (box_id) DO UPDATE SET "
+        "VALUES ('box', $1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (box_id) DO UPDATE SET "
         "holder = EXCLUDED.holder, held_by = EXCLUDED.held_by, "
         "campaign_id = EXCLUDED.campaign_id, acquired_at = EXCLUDED.acquired_at, "
         "expires_at = EXCLUDED.expires_at, deploy_id = EXCLUDED.deploy_id, "
-        "overdue_at = EXCLUDED.overdue_at",
+        "overdue_at = EXCLUDED.overdue_at, confirmed_at = EXCLUDED.confirmed_at",
         lease.holder.value,
         lease.held_by,
         lease.campaign_id,
@@ -652,6 +655,7 @@ async def _write_lease(conn: asyncpg.Connection, lease: BoxLease) -> None:
         lease.expires_at,
         lease.deploy_id,
         lease.overdue_at,
+        lease.confirmed_at,
     )
 
 
@@ -696,7 +700,7 @@ def _row_to_operator_entry(row: asyncpg.Record) -> box.OperatorLeaseEntry:
 
 _DEPLOY_HOLD_COLUMNS = (
     "seq, operation, outcome, deploy_id, actor, actor_role, reason, idempotency_key, "
-    "committed_at, overdue_at, supersedes, refusal, reasons"
+    "committed_at, overdue_at, supersedes, held_since, refusal, reasons"
 )
 
 
@@ -713,6 +717,7 @@ def _deploy_hold_entry_args(e: deploy_hold.DeployHoldEntry) -> tuple:
         e.committed_at,
         e.overdue_at,
         e.supersedes,
+        e.held_since,
         e.refusal.value if e.refusal else None,
         list(e.reasons),  # the pool's codec encodes it (never a json.dumps, #3346)
     )
@@ -731,6 +736,7 @@ def _row_to_deploy_hold_entry(row: asyncpg.Record) -> deploy_hold.DeployHoldEntr
         committed_at=row["committed_at"],
         overdue_at=row["overdue_at"],
         supersedes=row["supersedes"],
+        held_since=row["held_since"],
         refusal=deploy_hold.DeployHoldRefusal(row["refusal"]) if row["refusal"] else None,
         reasons=tuple(row["reasons"]),
     )
@@ -745,6 +751,7 @@ def _row_to_lease(row: asyncpg.Record) -> BoxLease:
         campaign_id=row["campaign_id"],
         deploy_id=row["deploy_id"],
         overdue_at=row["overdue_at"],
+        confirmed_at=row["confirmed_at"],
     )
 
 
