@@ -272,7 +272,13 @@ writing the space back. `keep` gives a line written before this its new form, wi
   switches on only a line that starts with `#` and a tab, which is what its own switch leaves.
 - **A line left switched off** (its runtime is gone, or was moved back to a revision before this) is put back by `keep`.
 - **Don't add, rotate or remove a key while a counted Campaign runs.** A new line is answered until the next sweep, up to a
-  minute, and the Campaign's record then shows a reply to somebody else.
+  minute, and the Campaign's record then says that its exclusivity is contradicted.
+- **The runtime administers the engine through this file** (SIP-0109 §24fv). Its container can read every client's key here,
+  and change whom the engine answers. So whoever controls the runtime can do both. No other service is given the file. It is
+  an explicit delegation for the commissioning, until the engine has a narrower control for this. After a compromise of the
+  runtime's container, rotate every key in the file, and not the deploy's alone.
+- **The runtime is the one program that may write it by itself.** A second one isn't safe beside it: the runtime checks a line
+  and then writes it, in two steps.
 
 **A change takes effect in about a second, with no restart,** and no other client's request is
 refused meanwhile. TensorFold looks at the file at most once a second, when a request arrives

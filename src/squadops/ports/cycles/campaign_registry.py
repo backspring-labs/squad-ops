@@ -75,9 +75,10 @@ class CampaignRegistryPort(ABC):
         sweep over the campaigns waiting on something reads (§24ae)."""
 
     @abstractmethod
-    async def campaigns_having_the_engine(self) -> list[Campaign]:
-        """Every campaign that has the inference engine to itself by its own log, whatever state it
-        is in now, oldest first: its last applied ``engine_reading`` row says ``held`` (§24fv)."""
+    async def campaigns_read_as_having_the_engine(self) -> list[Campaign]:
+        """Every campaign whose last applied ``engine_reading`` row says ``held``, whatever state it
+        is in now, oldest first (§24fv). One that was paused since is among them, and hasn't the
+        engine any more: ``engine_reservation.has_the_engine`` says which has, from its log."""
 
     @abstractmethod
     async def transition(

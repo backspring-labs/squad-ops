@@ -9443,7 +9443,8 @@ window was kept by a lane asking.
    restart of the engine, and when the engine is given back or taken again. A row holds the engine's counts since it
    started: replies to the squad, to the supervisor and to anybody else, and requests refused, with how many of those were
    the runtime's own questions. The digest adds them up (**The engine**).
-   - **Whether a Campaign has the engine is its last reading.** There is no second store, and a restart changes nothing.
+   - **Whether a Campaign has the engine is read from its own log:** its last reading says so, and nothing has stopped the
+     Campaign since. There is no second store, and a restart changes nothing.
    - **No client's label is on a record.** Records are published, and a label can name somebody's private role. A reason
      names a line of the key file by its number.
    - **A reading the engine didn't give is a row that says why,** and so is a cycle that ended without the engine.
@@ -9454,6 +9455,46 @@ window was kept by a lane asking.
 - **The refused requests are given without the runtime's own questions.** The engine counts both under one name.
 - **A restart of the engine is read from its counts.** It says nowhere when it started, so counts that fell are the sign,
   read every minute. What it served in its last minute before it stopped is in no count, and the digest says so.
+
+**What the outside review changed** (2026-12-26, of #3842 at `e99469a77`). Each finding was reproduced against that code first.
+- **One Campaign has the engine at a time.** Having it was read from the last reading alone, and being in another Campaign's
+  way from the state. So a Campaign that was paused, overtaken and resumed inside one minute still had it by its record, and
+  the two refused each other for good. Now:
+  - whatever stops a Campaign (a pause, an escalation, its end) ends its time with the engine there and then, in the log's own
+    order, and going on again doesn't give it back. Each reading says up to which row it had read the log, so one that a pause
+    overtook gives nothing;
+  - before anybody is given the engine, at a launch and on the sweep, whoever had it and stopped is written down as having given
+    it back, the counts read first. Another Campaign that has it is refused there too, one that waits in `launch_blocked`
+    included;
+  - should a record ever give it to two, the one that got it last keeps it, and the other's record says that they overlapped.
+- **The digest says one of three things** (`Exclusivity`), and an unread count is never a zero:
+
+  | | when |
+  |---|---|
+  | **demonstrated** | every time the Campaign had the engine was read to its end, and the engine served nobody else |
+  | **contradicted** | a reply to somebody else, another cycle's run beside it, or another Campaign's record at the same time |
+  | **indeterminate** | nobody else was seen, and something that could have shown it wasn't read: the counts at the end, an engine or a runtime that started again, a client still being served at the end, a cycle that ended while the Campaign didn't have the engine, or a Campaign that still has it |
+
+  - Where anything is in doubt, each count is given as "at least", and the digest names every doubt.
+  - The first time the sweep sees a reply to somebody else, it writes it (`somebody_else`). It kept it to itself, and a last
+    reading that failed then told it as none. A reading that fails carries the last counts seen.
+  - A Campaign's package is written as it completes, before the sweep reads the end. It is judged to its last cycle's own
+    reading, which is when its work was over.
+- **A client that was switched off is waited for, whoever switched it.** Taking a key away doesn't end what the engine is
+  already serving. The runtime knew that at a Campaign's first launch only, and a key added during a Campaign was switched off
+  by the sweep with its request still running. Now a launch waits, from any switch-off on and after the runtime's own restart,
+  until the engine has been seen to serve nothing. It doesn't say whose a request is, so the supervisor's own is waited for too.
+- **What stays unseen, and is said:** an engine that started again between two sweeps and by the next had counted more of
+  everything than before. That takes an engine that had only just started. A restart that is noticed is never certified clean.
+
+**The runtime is given the engine's administration by this, and for a time.** The key file is mounted into its container
+writable. Holding one key lets a client ask the engine. Holding the file is a larger power: **the runtime can read every
+client's key, and change whom the engine answers, for everybody.** No other SquadOps service has it.
+- **Accepted for the commissioning,** as an explicit delegation, while the runtime is the one program that writes the file by
+  itself and nobody changes a key during a counted Campaign. The check before each write and the write aren't one step.
+- **What replaces it:** a narrow operation, "answer these clients until I say", that the engine or a small local service of its
+  own holds, so that the runtime asks for the reservation and never sees a key.
+- It is written where the deploy's credentials are described (`docs/ops/credential_rotation.md`, operator keys).
 
 **What it doesn't do.** It keeps no test run and no build off the box. It refuses a request and holds none, so a client
 waits and asks again. Whoever uses the squad's own key is the squad to the engine, a lane's replay script included. It

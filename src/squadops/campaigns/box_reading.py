@@ -26,7 +26,12 @@ from squadops.campaigns.box import (
     box_quietness,
     launch_verdict,
 )
-from squadops.campaigns.engine_reservation import LIVE_CAMPAIGN_STATES, refused_beside
+from squadops.campaigns.engine_reservation import (
+    LIVE_CAMPAIGN_STATES,
+    has_the_engine,
+    refused_beside,
+)
+from squadops.campaigns.models import Campaign
 from squadops.cycles.models import RunStatus
 from squadops.ports.llm.provider import LLMCapability
 
@@ -111,8 +116,17 @@ class BoxReader:
         return refused_beside(
             campaign_id,
             await self._campaigns.campaigns_in_state(*LIVE_CAMPAIGN_STATES),
-            await self._campaigns.campaigns_having_the_engine(),
+            await self._having_the_engine(),
         )
+
+    async def _having_the_engine(self) -> list[Campaign]:
+        """§24fv: a campaign that was paused since its last reading doesn't have it, whether or not
+        the sweep has written that down yet."""
+        return [
+            c
+            for c in await self._campaigns.campaigns_read_as_having_the_engine()
+            if has_the_engine(await self._campaigns.control_log(c.campaign_id))
+        ]
 
     async def runs_in_flight(self) -> tuple[str, ...]:
         """Every run executing on the box now, by id. A run waiting at a gate or queued to start

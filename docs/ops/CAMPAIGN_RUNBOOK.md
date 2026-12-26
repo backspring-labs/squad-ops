@@ -301,7 +301,12 @@ live (not a draft, paused, escalated or completed):
   escalates after `launch_blocked_attempts`.
 - **Its record shows whom the engine served.** Each launch, each cycle's end and the end of the reservation is an
   `engine_reading` row with the engine's own counts: replies to the squad, to the supervisor and to anybody else, and
-  requests refused. The digest's section **The engine** adds them up. Any reply to somebody else is a finding.
+  requests refused. The digest's section **The engine** adds them up, and begins with one of three words:
+  - **demonstrated:** the engine served nobody but the squad and the supervisor, and every reading that matters was taken;
+  - **contradicted:** it served somebody else, or ran another cycle's work. That is a finding;
+  - **indeterminate:** nobody else was seen, and something couldn't be read. The digest names each doubt. It isn't evidence of
+    exclusivity, and a counted Campaign that needs that evidence is run again.
+- **A pause gives the engine up at once.** After a resume the Campaign asks for it again, and waits if another has it by then.
 
 It doesn't keep a test run or a build off the box, and it doesn't bind somebody with a shell on it or with the squad's own
 key: a lane's replay script uses that key.

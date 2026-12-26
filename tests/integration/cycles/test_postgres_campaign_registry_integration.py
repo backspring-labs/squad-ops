@@ -645,9 +645,9 @@ async def test_a_ruling_overdue_row_is_stored_and_the_gate_is_listed_by_state(ca
 async def test_the_campaigns_that_have_the_engine_are_read_from_their_last_readings(
     campaigns, pool
 ):
-    """``has_the_engine`` asked of the table. Bugs caught: the operation missing from the log's
+    """``read_as_held`` asked of the table, and ``has_the_engine`` of the rows as they come back. Bugs caught: the operation missing from the log's
     CHECK list; an earlier reading read as the last; a completed Campaign left out, so nobody gives
-    its engine back; and the new field written for a Campaign that doesn't ask, which the revision
+    its engine back, or read as having it still; and the new field written for a Campaign that doesn't ask, which the revision
     before it can't read."""
     from squadops.campaigns.engine_reservation import ReadingAt, Served, has_the_engine, reading
     from squadops.campaigns.models import CampaignOutcome
@@ -664,7 +664,7 @@ async def test_the_campaigns_that_have_the_engine_are_read_from_their_last_readi
             reading(at, log, Served(1, 0, 0, 0, 5), held=held, asked=0, actor="launcher"),
         )
         return has_the_engine(await campaigns.control_log("cmp_counted")), [
-            c.campaign_id for c in await campaigns.campaigns_having_the_engine()
+            c.campaign_id for c in await campaigns.campaigns_read_as_having_the_engine()
         ]
 
     await campaigns.transition("cmp_counted", move(S.CALIBRATING, "k-cal"))
@@ -674,7 +674,8 @@ async def test_the_campaigns_that_have_the_engine_are_read_from_their_last_readi
     await campaigns.transition(
         "cmp_counted", move(S.COMPLETED, "k-end", outcome=CampaignOutcome.SUCCESS)
     )
-    assert [c.state for c in await campaigns.campaigns_having_the_engine()] == [S.COMPLETED]
+    assert [c.state for c in await campaigns.campaigns_read_as_having_the_engine()] == [S.COMPLETED]
+    assert not has_the_engine(await campaigns.control_log("cmp_counted"))
     assert await read(ReadingAt.GIVEN_BACK, False) == (False, [])
 
     found = await campaigns.campaigns_in_state(

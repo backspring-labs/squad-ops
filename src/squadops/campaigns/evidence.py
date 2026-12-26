@@ -201,7 +201,7 @@ def digest(doc: dict) -> str:
     )
     lines += ["", "## Unattended resumes", ""] + _unattended_lines(c, rows)
     # §24fv: only for a campaign that asked for the engine to itself.
-    if engine := reservation_lines(c["policy"], rows):
+    if engine := reservation_lines(c, rows):
         lines += ["", "## The engine", ""] + engine
     asks = _questions(c, rows) + _escalation_asks(c, rows) + _over_bound(doc)
     lines += ["", "## For the owner", ""] + ([f"- {q}" for q in asks] or ["- nothing is waiting"])

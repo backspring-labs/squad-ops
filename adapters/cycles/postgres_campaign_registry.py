@@ -107,8 +107,8 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
             )
         return [_row_to_campaign(r) for r in rows]
 
-    async def campaigns_having_the_engine(self) -> list[Campaign]:
-        # ``engine_reservation.has_the_engine``, asked of the table.
+    async def campaigns_read_as_having_the_engine(self) -> list[Campaign]:
+        # ``engine_reservation.read_as_held``, asked of the table.
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 f"SELECT {_CAMPAIGN_COLUMNS} FROM campaigns WHERE campaign_id IN ("

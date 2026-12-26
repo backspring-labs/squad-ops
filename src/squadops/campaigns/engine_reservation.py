@@ -7,13 +7,18 @@ served. A Campaign that doesn't say so runs as before, and a busy engine blocks 
 
 **A Campaign asks for the engine from its start, and has it from its first allowed launch.** Whether
 it has it is read from its own log (``has_the_engine``), so nothing else is kept, and a restart
-changes nothing. ``engine_keeper`` reads and acts; this module decides.
+changes nothing. A pause or an escalation ends it at once, and only a new reading gives it back.
+``engine_keeper`` reads and acts; this module decides.
+
+**What the record says is one of three things** (``Exclusivity``): that the engine served the
+Campaign alone, that it didn't, or that nobody can tell. Nothing that couldn't be read is a zero.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from enum import StrEnum
 from typing import Any
 
@@ -43,6 +48,10 @@ class ReadingAt(StrEnum):
     CYCLE_ENDED = "cycle_ended"
     #: The engine's counts fell, so it has started again since the last reading.
     ENGINE_RESTARTED = "engine_restarted"
+    #: The runtime itself started again while the Campaign had the engine, and reads it again.
+    WATCHED_AGAIN = "watched_again"
+    #: The sweep found that the engine had served somebody else: the first time it did.
+    SOMEBODY_ELSE = "somebody_else"
     #: The Campaign ended, or is held for a person: the other clients are answered again.
     GIVEN_BACK = "given_back"
 
@@ -103,16 +112,50 @@ def readings(log: Sequence[ControlLogEntry]) -> list[ControlLogEntry]:
     ]
 
 
-def has_the_engine(log: Sequence[ControlLogEntry]) -> bool:
-    """Whether the Campaign has the engine, by its last reading."""
+def read_as_held(log: Sequence[ControlLogEntry]) -> bool:
+    """Whether the Campaign's last reading says that it has the engine. It may have been paused
+    since, and then it hasn't, and its end is still to be read."""
     rows = readings(log)
     return bool(rows) and bool(rows[-1].binding["held"])
 
 
+def has_had_it_since(log: Sequence[ControlLogEntry]) -> datetime | None:
+    """When the Campaign got the engine, or ``None`` when it hasn't got it now.
+
+    **Whatever stops a Campaign ends its time with the engine there and then,** in the log's own
+    order: going on again before anybody read the counts doesn't give it back. A reading says up to
+    which row it had read the log (``through``), so one that a pause overtook gives nothing either."""
+    since: datetime | None = None
+    stopped = 0
+    for entry in log:
+        if entry.outcome is not ControlOutcome.APPLIED:
+            continue
+        if entry.operation is ControlOperation.ENGINE_READING:
+            has_it = entry.binding["held"] and entry.binding["through"] >= stopped
+            since = (since or entry.committed_at) if has_it else None
+        if entry.next_state in QUIESCENT_CAMPAIGN_STATES:
+            since, stopped = None, entry.seq
+    return since
+
+
+def has_the_engine(log: Sequence[ControlLogEntry]) -> bool:
+    return has_had_it_since(log) is not None
+
+
+def told_of_somebody_else(log: Sequence[ControlLogEntry]) -> bool:
+    """Whether the sweep has already written, since the Campaign got the engine, that it served
+    somebody else. Once is enough: every later reading counts the rest."""
+    since = has_had_it_since(log)
+    return since is not None and any(
+        e.binding["at"] == ReadingAt.SOMEBODY_ELSE and e.committed_at >= since
+        for e in readings(log)
+    )
+
+
 def last_served(log: Sequence[ControlLogEntry]) -> Served | None:
-    """The counts of the last reading that could be taken."""
+    """The last counts on the record: a reading's own, or those seen before one that failed."""
     for entry in reversed(readings(log)):
-        if counted := entry.binding.get("served"):
+        if counted := entry.binding.get("served") or entry.binding.get("last_seen"):
             return Served(**counted)
     return None
 
@@ -206,6 +249,8 @@ _WHY = {
     ReadingAt.TAKEN_BACK: "the campaign went on, and the engine serves it alone again",
     ReadingAt.CYCLE_ENDED: "the engine's counts, read at a cycle's end",
     ReadingAt.ENGINE_RESTARTED: "the engine started again, and its counts with it",
+    ReadingAt.WATCHED_AGAIN: "the runtime started again, and nobody had read the counts meanwhile",
+    ReadingAt.SOMEBODY_ELSE: "the engine has served somebody else beside this campaign",
     ReadingAt.GIVEN_BACK: "the engine answers its other clients again",
 }
 
@@ -222,14 +267,24 @@ def reading(
     beside: Collection[str] = (),
     cycle_id: str | None = None,
     unread: str | None = None,
+    draining: bool = False,
+    unwatched: bool = False,
+    overlap: bool = False,
 ) -> CampaignTransition:
     """One reading's row. ``asked`` is how many of the refusals counted since the last row were the
     runtime's own questions. ``seen`` is the last counts the runtime read, which the sweep reads
-    every minute and writes only when they fell: with them, an engine that started again loses the
-    record a minute at most. ``beside`` is the runs of other cycles that were running. A reading the
-    engine didn't give is a row too, with why (``unread``): a gap in the record says so."""
+    every minute and writes only when there is something to say: with them, an engine that started
+    again, or that gives no reading at the end, loses the record a minute at most. ``beside`` is the
+    runs of other cycles that were running. A reading the engine didn't give is a row too, with why
+    (``unread``).
+
+    Three marks say what the counts can't: a client that was switched off may still be being served,
+    and its reply is counted only when it ends (``draining``); the runtime itself had stopped since
+    the last reading (``unwatched``); and another Campaign's record had the engine too
+    (``overlap``)."""
     before = seen or last_served(log)
     restarted = bool(served and before and served.started_again_since(before))
+    kept = before if restarted else seen if served is None else None
     return CampaignTransition(
         operation=ControlOperation.ENGINE_READING,
         actor=actor,
@@ -241,20 +296,36 @@ def reading(
         binding={
             "at": str(at),
             "held": held,
+            "through": log[-1].seq if log else 0,
             "served": asdict(served) if served is not None else None,
             "asked": asked,
             "restarted": restarted,
-            **({"last_seen": asdict(before)} if restarted and before else {}),
+            **({"last_seen": asdict(kept)} if kept else {}),
             "beside": sorted(beside),
+            **({"draining": True} if draining else {}),
+            **({"unwatched": True} if unwatched else {}),
+            **({"overlap": True} if overlap else {}),
             **({"cycle_id": cycle_id} if cycle_id else {}),
             **({"unread": unread} if unread else {}),
         },
     )
 
 
+class Exclusivity(StrEnum):
+    """What a Campaign's record shows of its time with the engine."""
+
+    #: Every reading that matters was taken, and the engine served nobody else.
+    DEMONSTRATED = "demonstrated"
+    #: The engine served somebody else, or ran another cycle's work, while the Campaign had it.
+    CONTRADICTED = "contradicted"
+    #: Nobody else was seen, and something that could have shown it couldn't be read.
+    INDETERMINATE = "indeterminate"
+
+
 @dataclass(frozen=True)
 class Reservation:
-    """What a Campaign's readings say of the time it had the engine."""
+    """What a Campaign's readings say of the time it had the engine. The counts are lower bounds
+    where ``doubts`` isn't empty."""
 
     squad: int = 0
     supervisor: int = 0
@@ -269,45 +340,99 @@ class Reservation:
     without: tuple[str, ...] = ()
     #: Runs of other cycles a reading found running while the Campaign had the engine.
     beside: tuple[str, ...] = ()
-    #: Whether it still has the engine.
-    held: bool = False
+    #: Whether another Campaign's record had the engine at the same time.
+    overlap: bool = False
+    #: Everything that keeps the record from being whole, in words.
+    doubts: tuple[str, ...] = ()
+
+    @property
+    def exclusivity(self) -> Exclusivity:
+        if self.others or self.beside or self.overlap:
+            return Exclusivity.CONTRADICTED
+        return Exclusivity.INDETERMINATE if self.doubts else Exclusivity.DEMONSTRATED
 
 
-def reservation(rows: Iterable[Mapping[str, Any]]) -> Reservation:
-    """The readings added up, from the control log's rows as the evidence package holds them. Only
-    what was served between two readings counts, and only while the Campaign had the engine at the
-    first. An engine that started again counts from nothing: its counts before that are the last ones
-    seen, and what it served after those and before it stopped is in no count (``restarts``)."""
+def reservation(rows: Iterable[Mapping[str, Any]], *, ended: bool) -> Reservation:
+    """The readings added up, from the control log's rows as the evidence package holds them.
+    ``ended`` is whether the Campaign has completed.
+
+    Only what was served between two readings counts, and only while the Campaign had the engine at
+    the first. An engine that started again counts from nothing: its counts before that are the last
+    ones seen. **A reading that failed adds what was seen before it,** and is a doubt when it is the
+    one that ends the Campaign's time with the engine: a later one covers any other.
+
+    A completed Campaign's package is written before the sweep reads the end. Its time then ends at
+    the last reading, and that is the end of its last cycle or a doubt."""
     totals = dict.fromkeys(("squad", "supervisor", "others", "refused"), 0)
-    times = restarts = unread = asked = 0
+    times = restarts = unread = unwatched = asked = unended = drained_late = 0
     without: list[str] = []
     beside: set[str] = set()
     before: Mapping[str, Any] | None = None
-    held = False
+    overlap = held = False
+    last: Mapping[str, Any] = {}
     for row in rows:
         if (
             row["operation"] != ControlOperation.ENGINE_READING
             or row["outcome"] != ControlOutcome.APPLIED
         ):
             continue
-        b = row["binding"]
+        b = last = row["binding"]
         served = b.get("served")
         unread += served is None
+        counted = served or b.get("last_seen")
+        overlap |= bool(b.get("overlap"))
         if held:
             asked += b["asked"]
             beside |= set(b["beside"])
             restarts += bool(b["restarted"])
-            if served is not None and before is not None:
+            unwatched += bool(b.get("unwatched"))
+            if counted is not None and before is not None:
                 for name in totals:
-                    totals[name] += served[name] - before[name]
+                    totals[name] += counted[name] - before[name]
                     if b["restarted"]:
                         totals[name] += b["last_seen"][name]
+            if not b["held"]:
+                unended += served is None
+                drained_late += bool(b.get("draining"))
         elif b["held"]:
             times += 1
         if b["at"] == ReadingAt.CYCLE_ENDED and not b["held"]:
             without.append(b["cycle_id"])
-        before = served if served is not None else before
+        before = counted if counted is not None else before
         held = bool(b["held"])
+    going_on = held and not ended
+    if held and ended:
+        unended += last["at"] != ReadingAt.CYCLE_ENDED or last.get("served") is None
+        drained_late += bool(last.get("draining"))
+    doubts = (
+        (not times, "the campaign asked for the engine to itself and never had it"),
+        (going_on, "it still has the engine, and these counts go on"),
+        (
+            restarts,
+            f"the engine started again {restarts} time(s) meanwhile, and what it served in the last "
+            "minute or so before it stopped is in no count",
+        ),
+        (
+            unwatched,
+            f"the runtime itself started again {unwatched} time(s) meanwhile, and nobody read the "
+            "engine until it was back",
+        ),
+        (
+            unended,
+            f"the counts couldn't be read at the end {unended} time(s), and what the engine served "
+            "after the last reading isn't known",
+        ),
+        (
+            drained_late,
+            "a client that was switched off may still have been being served at the end, and such a "
+            "reply is counted only when it is over",
+        ),
+        (
+            without,
+            "ended while the campaign didn't have the engine: "
+            + ", ".join(f"`{c}`" for c in without),
+        ),
+    )
     totals["refused"] = max(0, totals["refused"] - asked)
     return Reservation(
         **totals,
@@ -316,44 +441,45 @@ def reservation(rows: Iterable[Mapping[str, Any]]) -> Reservation:
         unread=unread,
         without=tuple(without),
         beside=tuple(sorted(beside)),
-        held=held,
+        overlap=overlap,
+        doubts=tuple(words for applies, words in doubts if applies),
     )
 
 
-def reservation_lines(policy: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> list[str]:
+_SAYS = {
+    Exclusivity.DEMONSTRATED: "while the campaign had the engine, it served nobody but the squad and "
+    "the supervisor",
+    Exclusivity.CONTRADICTED: "the engine wasn't the campaign's alone",
+    Exclusivity.INDETERMINATE: "nobody else was seen, and that isn't enough to say there was nobody",
+}
+
+
+def reservation_lines(campaign: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> list[str]:
     """The digest's section on the engine. ``[]`` for a Campaign that didn't ask for it."""
-    if not policy.get("engine_reserved"):
+    if not campaign["policy"].get("engine_reserved"):
         return []
-    r = reservation(rows)
-    if not r.times:
-        return ["- **the campaign asked for the engine to itself and never had it**"]
-    lines = [
-        f"- replies while the campaign had the engine: {r.squad} to the squad, {r.supervisor} to "
-        f"the supervisor, "
-        + (f"**{r.others} to somebody else**" if r.others else "none to anybody else"),
-        f"- requests refused meanwhile: {r.refused}",
-    ]
+    r = reservation(rows, ended=campaign["state"] == CampaignState.COMPLETED)
+    lines = [f"- **exclusivity {r.exclusivity}:** {_SAYS[r.exclusivity]}"]
+    if r.times:
+        least, nobody = ("at least ", "none seen to") if r.doubts else ("", "none to")
+        lines += [
+            f"- replies while the campaign had the engine: {least}{r.squad} to the squad, "
+            f"{least}{r.supervisor} to the supervisor, "
+            + (f"**{least}{r.others} to somebody else**" if r.others else f"{nobody} anybody else"),
+            f"- requests refused meanwhile: {least}{r.refused}",
+        ]
+    if r.beside:
+        lines.append(
+            "- **runs of other cycles beside it:** " + ", ".join(f"`{run}`" for run in r.beside)
+        )
+    if r.overlap:
+        lines.append("- **another campaign's record had the engine at the same time**")
+    lines += [f"- **not known:** {doubt}" for doubt in r.doubts]
     if r.times > 1:
         lines.append(
             f"- it had the engine {r.times} times: a pause or an escalation gives it back, and what "
             "was served in between isn't counted here"
         )
-    if r.restarts:
-        lines.append(
-            f"- **the engine started again {r.restarts} time(s) meanwhile:** what it served in the "
-            "last minute or so before it stopped is in no count"
-        )
     if r.unread:
-        lines.append(f"- **{r.unread} reading(s) couldn't be taken**")
-    if r.without:
-        lines.append(
-            "- **ended while the campaign didn't have the engine:** "
-            + ", ".join(f"`{c}`" for c in r.without)
-        )
-    if r.beside:
-        lines.append(
-            "- **runs of other cycles beside it:** " + ", ".join(f"`{run}`" for run in r.beside)
-        )
-    if r.held:
-        lines.append("- it still has the engine: these counts go on")
+        lines.append(f"- {r.unread} reading(s) couldn't be taken, and are rows that say why")
     return lines

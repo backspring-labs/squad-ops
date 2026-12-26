@@ -190,8 +190,8 @@ class ProjectingCampaignRegistry(CampaignRegistryPort):
     async def campaigns_in_state(self, *states: CampaignState) -> list[Campaign]:
         return await self._inner.campaigns_in_state(*states)
 
-    async def campaigns_having_the_engine(self) -> list[Campaign]:
-        return await self._inner.campaigns_having_the_engine()
+    async def campaigns_read_as_having_the_engine(self) -> list[Campaign]:
+        return await self._inner.campaigns_read_as_having_the_engine()
 
     async def control_log(self, campaign_id: str) -> list[ControlLogEntry]:
         return await self._inner.control_log(campaign_id)

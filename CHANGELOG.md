@@ -10,6 +10,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `engine_reserved: true`. While it is live, TensorFold answers the squad and the Campaign's supervisor and refuses every
   other client with `401`, no other cycle is launched beside it, and its record carries the engine's own counts of whom it
   served (`engine_reading` rows, and the digest's section **The engine**). A Campaign that doesn't say so runs as before.
+  - **The digest says whether that was demonstrated, contradicted or can't be told.** A count that couldn't be read is never
+    given as a zero.
+  - One Campaign has the engine at a time. A pause gives it up at once, and going on again asks for it anew.
   - **The runtime gets the engine's key file, writable** (`docker-compose.tensorfold.yml`), and switches the other clients'
     lines in it by one byte each. Migration 2307.
   - **To use it,** name the supervisor's label in `.env` (`SQUADOPS_ENGINE_SUPERVISOR_CLIENT`), and give each operator's
