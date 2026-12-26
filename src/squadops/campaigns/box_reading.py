@@ -26,6 +26,12 @@ from squadops.campaigns.box import (
     box_quietness,
     launch_verdict,
 )
+from squadops.campaigns.engine_reservation import (
+    LIVE_CAMPAIGN_STATES,
+    has_the_engine,
+    refused_beside,
+)
+from squadops.campaigns.models import Campaign
 from squadops.cycles.models import RunStatus
 from squadops.ports.llm.provider import LLMCapability
 
@@ -99,22 +105,46 @@ class BoxReader:
         readings = await read_engines(self._engines)
         return BoxSnapshot(lease, readings, box_quietness(declared, readings))
 
-    async def verdict(self) -> LaunchVerdict:
-        """Whether a cycle may launch now: the lease read first, then every engine."""
+    async def verdict(self, campaign_id: str | None) -> LaunchVerdict:
+        """Whether a cycle of ``campaign_id`` may launch now, or one outside every campaign
+        (``None``): the lease read first, then every engine, then whether another campaign has the
+        engine to itself (§24fv)."""
         snap = await self.snapshot()
-        return launch_verdict(snap.lease, snap.quietness, datetime.now(UTC))
+        verdict = launch_verdict(snap.lease, snap.quietness, datetime.now(UTC))
+        if not verdict.allowed:
+            return verdict
+        return refused_beside(
+            campaign_id,
+            await self._campaigns.campaigns_in_state(*LIVE_CAMPAIGN_STATES),
+            await self._having_the_engine(),
+        )
+
+    async def _having_the_engine(self) -> list[Campaign]:
+        """§24fv: a campaign that was paused since its last reading doesn't have it, whether or not
+        the sweep has written that down yet."""
+        return [
+            c
+            for c in await self._campaigns.campaigns_read_as_having_the_engine()
+            if has_the_engine(await self._campaigns.control_log(c.campaign_id))
+        ]
 
     async def runs_in_flight(self) -> tuple[str, ...]:
         """Every run executing on the box now, by id. A run waiting at a gate or queued to start
         is not in flight: a queued run's start waits on the lease."""
+        return tuple(run for run, _ in await self.runs_with_their_campaign())
+
+    async def runs_with_their_campaign(self) -> tuple[tuple[str, str | None], ...]:
+        """§24fv: every run executing on the box now, each with its cycle's campaign, ``None``
+        outside every one."""
         return await self._runs(RunStatus.RUNNING)
 
     async def runs_running_or_queued(self) -> tuple[str, ...]:
         """§24dw (#2287): every run executing or queued to start, by id. The operator's lease is
         taken only with none: a queued run would start the moment the lease ended, and the
         operator's acquire says the box is free now. So is a deploy's hold (§24fu)."""
-        return await self._runs(RunStatus.RUNNING, RunStatus.QUEUED)
+        found = await self._runs(RunStatus.RUNNING, RunStatus.QUEUED)
+        return tuple(run for run, _ in found)
 
-    async def _runs(self, *statuses: RunStatus) -> tuple[str, ...]:
+    async def _runs(self, *statuses: RunStatus) -> tuple[tuple[str, str | None], ...]:
         """The registry's one answer, so none is missed for where its cycle stands in a list."""
-        return tuple(run for run, _ in await self._cycles.runs_in_status(statuses))
+        return tuple(await self._cycles.runs_in_status(statuses))

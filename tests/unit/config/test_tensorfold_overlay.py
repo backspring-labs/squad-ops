@@ -8,6 +8,8 @@ What bug would these catch?
   recreates that client, and the engines must never run together.
 - An overlay ``depends_on`` that drifts from the base file's, so a client starts before its database
   or queue on TensorFold and not on Ollama.
+- The engine's key file given to a client other than the runtime, or to the runtime read-only or as
+  another file than the engine reads: a counted Campaign then never has the engine to itself.
 - The served id named differently in the overlay, the profile, the adapter and the registry; the
   adapter refuses an id with no frozen recipe, so every call would fail.
 """
@@ -62,6 +64,15 @@ def test_no_client_waits_for_ollama_and_each_waits_for_what_the_base_file_names(
         for service, body in services.value
     }
     assert tags == dict.fromkeys(_model_clients(), "!override")
+
+
+def test_the_runtime_alone_is_given_the_file_the_engine_reads_and_can_write_it():
+    switch = (REPO / "scripts" / "dev" / "ops" / "engine_switch.py").read_text()
+    assert 'KEY_FILE = MAIN / "secrets" / "tensorfold_api_key.txt"' in switch
+    overlay = _services("docker-compose.tensorfold.yml")
+    mounted = {name: spec["volumes"] for name, spec in overlay.items() if "volumes" in spec}
+    named = overlay["runtime-api"]["environment"]["SQUADOPS__LLM__CLIENTS_FILE"]
+    assert mounted == {"runtime-api": [f"./secrets/tensorfold_api_key.txt:{named}"]}
 
 
 def test_the_tensorfold_profile_is_full_38_on_the_served_id():

@@ -98,11 +98,25 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
             )
         return [_row_to_campaign(r) for r in rows]
 
-    async def campaigns_in_state(self, state: CampaignState) -> list[Campaign]:
+    async def campaigns_in_state(self, *states: CampaignState) -> list[Campaign]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"SELECT {_CAMPAIGN_COLUMNS} FROM campaigns WHERE state = $1 ORDER BY created_at",
-                state.value,
+                f"SELECT {_CAMPAIGN_COLUMNS} FROM campaigns WHERE state = ANY($1::text[]) "
+                "ORDER BY created_at",
+                [s.value for s in states],
+            )
+        return [_row_to_campaign(r) for r in rows]
+
+    async def campaigns_read_as_having_the_engine(self) -> list[Campaign]:
+        # ``engine_reservation.read_as_held``, asked of the table.
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_CAMPAIGN_COLUMNS} FROM campaigns WHERE campaign_id IN ("
+                "SELECT campaign_id FROM ("
+                "SELECT DISTINCT ON (campaign_id) campaign_id, binding FROM campaign_control_log "
+                "WHERE operation = $1 AND outcome = 'applied' ORDER BY campaign_id, seq DESC"
+                ") last_reading WHERE binding->>'held' = 'true') ORDER BY created_at",
+                ControlOperation.ENGINE_READING.value,
             )
         return [_row_to_campaign(r) for r in rows]
 
@@ -775,7 +789,7 @@ def _campaign_args(campaign: Campaign) -> tuple:
         campaign.campaign_id,
         campaign.project_id,
         dataclasses.asdict(campaign.objective),
-        dataclasses.asdict(campaign.policy),
+        campaign.policy.to_stored(),
         campaign.state.value,
         campaign.outcome.value if campaign.outcome else None,
         campaign.created_at,

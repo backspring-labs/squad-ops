@@ -2155,7 +2155,7 @@ class TestARunStartsOnlyWhenALaunchCould:
     def _verdict(reg, resident: list[str]):
         from squadops.campaigns.box import EngineReading, Model, box_quietness, launch_verdict
 
-        async def verdict():
+        async def verdict(_campaign_id):
             loaded = tuple(Model(name) for name in resident)
             quietness = box_quietness([Model("qwen3.8:27b")], [EngineReading("ollama", loaded)])
             return launch_verdict(await reg.box_lease(), quietness, datetime.now(UTC))
@@ -2226,7 +2226,7 @@ class TestARunStartsOnlyWhenALaunchCould:
         refusals: list[tuple] = []
 
         async def sleep(_seconds):
-            now = await verdict()
+            now = await verdict(None)
             if now.allowed:  # another sleeper
                 return
             started = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
@@ -2451,6 +2451,36 @@ class TestARunStartsOnlyWhenALaunchCould:
         assert run["status"] is RunStatus.FAILED
         failure = mock_registry.update_run_status.call_args_list[-1].kwargs["failure_reason"]
         assert "waited 60s for the box, one full lease of its campaign" in failure
+
+    @pytest.mark.parametrize("campaign_id", [None, "cmp_second"], ids=["in no campaign", "in one"])
+    async def test_a_queued_run_waits_for_as_long_as_another_campaign_has_the_engine(
+        self, executor, mock_registry, mock_queue, cycle, campaign_id
+    ):
+        """§24fv (#3541), asked of the box with the run's own campaign. Bugs caught: a run whose gate
+        was approved while a counted Campaign runs started beside it, or failed at once for it; and
+        the counted Campaign's own runs held off by its own reservation."""
+        from squadops.campaigns.box import LaunchRefusal, LaunchVerdict
+
+        self._in_campaign(mock_registry, cycle, campaign_id)
+        self._enforcing_transitions(mock_registry)
+        TestSequentialHappyPath._wire_canned_replies(mock_queue)
+        asked: list = []
+
+        async def verdict(asking):
+            asked.append(asking)
+            taken = asking != "cmp_counted" and len(asked) <= 20
+            return LaunchVerdict(LaunchRefusal.ENGINE_RESERVED if taken else None, ("reserved",))
+
+        executor._box_verdict = verdict
+        with (
+            patch("squadops.execution.run_admission.datetime", self._clock()),
+            patch("squadops.execution.run_admission.asyncio.sleep", AsyncMock()),
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        statuses = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
+        assert asked == [campaign_id] * 21
+        assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
 
     async def test_a_run_outside_every_campaign_is_refused_at_once_on_a_box_not_quiet(
         self, executor, mock_registry, cycle

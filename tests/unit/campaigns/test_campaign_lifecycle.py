@@ -283,6 +283,9 @@ def test_a_creation_without_a_definition_keeps_the_hash_it_was_stored_with():
     # different creation.
     stacked = replace(created, policy=policy(stack="nextjs_ts"))
     assert creation_request_hash(stacked, actor="owner", actor_role="admin", reason="r") != before
+    # §24fv: an engine that isn't asked for is how it was stored; one that is, a different creation.
+    reserving = replace(created, policy=policy(engine_reserved=True))
+    assert creation_request_hash(reserving, actor="owner", actor_role="admin", reason="r") != before
     # SIP-0113 §4.6 (#2418): the same for the objective's work class.
     classified = campaign("cmp_hash0000001")
     assert classified.objective.work_class is not None
@@ -327,3 +330,17 @@ def test_a_definition_that_names_no_file_or_no_hash_is_refused(path, sha256, mes
 
     with pytest.raises(ValueError, match=message):
         CampaignDefinition(path, sha256)
+
+
+def test_a_policy_names_the_engine_only_when_it_asks_for_it():
+    """§24fv. Bugs caught: a policy the revision before can't read, written for every campaign, so a
+    rollback finds campaigns it refuses; one stored before the field read as asking for the engine;
+    and a word taken for yes."""
+    from squadops.campaigns.models import CampaignPolicy
+
+    plain, asking = policy(), policy(engine_reserved=True)
+    assert "engine_reserved" not in plain.to_stored()
+    assert CampaignPolicy.from_stored(plain.to_stored()) == plain
+    assert CampaignPolicy.from_stored(asking.to_stored()) == asking
+    with pytest.raises(ValueError, match="engine_reserved is true or false, got 'no'"):
+        policy(engine_reserved="no")
