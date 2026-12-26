@@ -38,6 +38,7 @@ A read whose variable name is computed. Each file is listed with what decides th
 | file | the name read |
 |---|---|
 | `adapters/secrets/env.py` | the variable a `secret://` reference names: the environment secrets provider |
+| `adapters/deploy/shell.py` | the few a program needs of the deploy service's own (`PATH`, `HOME`, the locale, the time zone), listed there, so that a revision's scripts see none of the service's settings (SIP-0119) |
 | `src/squadops/cli/config.py` | the CLI's token variable, `auth.token_env` in its config (`SQUADOPS_TOKEN` by default) |
 
 ## Removed by #1991

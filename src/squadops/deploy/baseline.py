@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from squadops.campaigns.box import LeaseHolder
 from squadops.deploy.models import DeployRecord, RecordKind
 from squadops.deploy.readings import FileReading, HeldBy, RuntimeDeploy, Service
 
@@ -97,6 +98,8 @@ def judge(record: DeployRecord, r: BaselineReadings) -> list[dict[str, Any]]:
 
     if record.kind is not RecordKind.FOUND:
         held = (r.held_by.holder, r.held_by.deploy_id) if r.held_by else None
-        wrong = [] if held == ("deploy", record.record_id) else [f"the box is held by {held}"]
+        wrong = (
+            [] if held == (LeaseHolder.DEPLOY, record.record_id) else [f"the box is held by {held}"]
+        )
         rows.append(_row("launches", wrong, "the box is held by this record, so nothing launches"))
     return rows

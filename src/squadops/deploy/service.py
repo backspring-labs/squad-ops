@@ -17,6 +17,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from squadops.campaigns.box import LeaseHolder
+from squadops.campaigns.deploy_hold import DeployHoldRefusal
 from squadops.deploy import baseline, rules
 from squadops.deploy.journal import Entry, History, Line
 from squadops.deploy.models import (
@@ -522,8 +524,8 @@ class DeployService:
         with self._step(record_id, Step.CHECKS) as facts:
             end, rows = self._host.run_checks(record_id)
             self._not_ended(record_id)
-            facts.update(code=end.code, log=end.log, rows=[[r.row_id, r.result] for r in rows])
-            failed = [f"{r.row_id}: {r.said}" for r in rows if r.result == "FAIL"]
+            facts.update(code=end.code, log=end.log, rows=[[r.row_id, r.passed] for r in rows])
+            failed = [f"{r.row_id}: {r.said}" for r in rows if r.passed is False]
             if not end.ok or failed:
                 raise DeployRefused(
                     Refusal.CHECKS_FAILED,
@@ -874,7 +876,7 @@ class DeployService:
             lease = self._host.held_by()
         except DeployHostError:
             return
-        held_for = lease.deploy_id if lease and lease.holder == "deploy" else None
+        held_for = lease.deploy_id if lease and lease.holder == LeaseHolder.DEPLOY else None
         if history.holder and history.hold_confirmed and held_for != history.holder:
             self._say(
                 Line.HOLD_RELEASED,
@@ -896,7 +898,7 @@ class DeployService:
         except DeployHostError as failure:
             self._say(Line.NOTE, record_id, box_still_held=str(failure))
             return False
-        if not answer.taken and answer.refusal != "not_hold_holder":
+        if not answer.taken and answer.refusal != DeployHoldRefusal.NOT_HOLD_HOLDER:
             self._say(Line.NOTE, record_id, box_still_held=answer.refusal)
             return False
         self._say(

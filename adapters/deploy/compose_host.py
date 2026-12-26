@@ -42,6 +42,7 @@ _OLLAMA = "http://127.0.0.1:11434"
 
 #: A row as ``verify_loaded.py`` prints it, and its last line, on the deploy record.
 _ROW = re.compile(r"(ok  |FAIL|skip) #(\S+) ([^:]+): (.*)")
+_PASSED = {"ok  ": True, "FAIL": False, "skip": None}
 _RECORD_ROW = re.compile(r"(ok  |FAIL) deploy record: (.*)")
 
 
@@ -50,9 +51,9 @@ def rows_printed(output: str) -> tuple[CheckRow, ...]:
     found = []
     for line in output.splitlines():
         if row := _ROW.fullmatch(line):
-            found.append(CheckRow(row[2], row[1].strip(), f"{row[3]}: {row[4]}"))
+            found.append(CheckRow(row[2], _PASSED[row[1]], f"{row[3]}: {row[4]}"))
         elif row := _RECORD_ROW.fullmatch(line):
-            found.append(CheckRow("deploy record", row[1].strip(), row[2]))
+            found.append(CheckRow("deploy record", _PASSED[row[1]], row[2]))
     return tuple(found)
 
 

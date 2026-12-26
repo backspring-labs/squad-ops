@@ -191,8 +191,9 @@ class History:
         record = self.records[entry.record_id or ""]
         known: dict[str, Any] = {}
         rest = dict(entry.data)
-        if "backup" in rest:
-            known["backup"] = Backup.from_dict(rest.pop("backup"))
+        backup = rest.pop("backup", None)
+        if backup is not None:
+            known["backup"] = Backup.from_dict(backup)
         for name in ("migrations_before", "migrations_left"):
             if name in rest:
                 known[name] = tuple(rest.pop(name))

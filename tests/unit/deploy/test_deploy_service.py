@@ -209,7 +209,7 @@ def test_the_verified_revision_in_service_is_answered_with_its_own_record(d):
 def test_after_a_failed_deploy_only_the_same_revision_or_a_rollback_is_accepted(d):
     d.authorize(B)
     d.authorize(C)
-    d.world.checks = (CheckRow("1", "FAIL", "it says so"),)
+    d.world.checks = (CheckRow("1", False, "it says so"),)
     failed = d.ask(DEPLOY, B)
     assert (failed.state, failed.refusal) == (RecordState.FAILED, Refusal.CHECKS_FAILED)
     assert d.world.lease == HeldBy("deploy", failed.record_id)
@@ -219,7 +219,7 @@ def test_after_a_failed_deploy_only_the_same_revision_or_a_rollback_is_accepted(
     assert other.refusal is Refusal.IN_SERVICE_UNVERIFIED
     assert refused(d.ask, REHEARSE, C).refusal is Refusal.IN_SERVICE_UNVERIFIED
 
-    d.world.checks = (CheckRow("1", "ok", ""),)
+    d.world.checks = (CheckRow("1", True, ""),)
     again = d.ask(DEPLOY, B)
     assert again.state is RecordState.WAITING and again.retry_of == failed.record_id
     # The first try's backup stands: one taken now could hold what the failed try migrated.
@@ -301,10 +301,10 @@ def test_a_rollback_goes_only_to_its_target(d):
 def test_a_failed_rollback_is_asked_for_again_with_the_same_target(d):
     """From a verified revision too: the second try must not take the one left as its target."""
     d.deployed(B)
-    d.world.checks = (CheckRow("1", "FAIL", ""),)
+    d.world.checks = (CheckRow("1", False, ""),)
     assert d.ask(ROLLBACK, A).state is RecordState.FAILED
     assert d.current["rollback_returns_to"] == A
-    d.world.checks = (CheckRow("1", "ok", ""),)
+    d.world.checks = (CheckRow("1", True, ""),)
     d.verify(d.ask(ROLLBACK, A).record_id)
     assert d.current["known_good"]["revision"] == A
 
@@ -473,9 +473,9 @@ def test_a_restores_authorization_is_used_once(migrated):
 def test_a_second_try_at_a_restored_rollback_restores_nothing_again(migrated):
     d = migrated
     d.authorize(A, Covers.RESTORE, backup=d.service.records()[0].backup.name)
-    d.world.checks = (CheckRow("1", "FAIL", ""),)
+    d.world.checks = (CheckRow("1", False, ""),)
     d.ask(ROLLBACK, A)
-    d.world.checks = (CheckRow("1", "ok", ""),)
+    d.world.checks = (CheckRow("1", True, ""),)
     assert d.ask(ROLLBACK, A).state is RecordState.WAITING
     assert d.world.log.count("restore") == 1
 
@@ -490,9 +490,9 @@ def test_a_compatible_migration_stays_and_only_the_revision_before_it_is_a_targe
     d.world.script_code = 1
     d.ask(DEPLOY, C)
     # A failed first rollback and a second one ask for no restore either.
-    d.world.checks = (CheckRow("1", "FAIL", ""),)
+    d.world.checks = (CheckRow("1", False, ""),)
     d.ask(ROLLBACK, B)
-    d.world.checks = (CheckRow("1", "ok", ""),)
+    d.world.checks = (CheckRow("1", True, ""),)
     back = d.verify(d.ask(ROLLBACK, B).record_id)
     assert back.state is RecordState.VERIFIED
     assert "2401_add.sql" in d.world.db["migrations"] and "restore" not in d.world.log

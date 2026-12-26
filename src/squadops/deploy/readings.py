@@ -51,10 +51,11 @@ class ScriptEnd:
 
 @dataclass(frozen=True)
 class CheckRow:
-    """A row of the revision's own loaded checks: ``ok``, ``FAIL`` or ``skip``."""
+    """A row of the revision's own loaded checks."""
 
     row_id: str
-    result: str
+    #: ``None`` for a row that was skipped: its container isn't part of this deploy.
+    passed: bool | None
     said: str
 
 

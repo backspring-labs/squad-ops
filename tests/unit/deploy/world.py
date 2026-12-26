@@ -33,8 +33,8 @@ from squadops.ports.deploy import (
 
 A, B, C, D = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 OWNER = Caller("u-owner", "squadops-cli", "owner", "admin")
-DEPLOYER = Caller("s-deployer", "crew-deployer", "crew-deployer", "deployer")
-VERIFIER = Caller("s-verifier", "crew-verifier", "crew-verifier", "deploy-verifier")
+DEPLOYER = Caller("s-deployer", "the-deployer", "the-deployer", "deployer")
+VERIFIER = Caller("s-verifier", "the-verifier", "the-verifier", "deploy-verifier")
 BUILT = ("runtime-api", "max", "neo", "squadops-console")
 PULLED = ("postgres", "prefect-server", "redis")
 WRITERS = ("runtime-api", "prefect-server", "max", "neo")
@@ -78,7 +78,7 @@ class World(DeployHostPort):
         self.stubborn: tuple[str, ...] = ()
         self.script_code = 0
         self.builds = True
-        self.checks: tuple[CheckRow, ...] = (CheckRow("1", "ok", ""),)
+        self.checks: tuple[CheckRow, ...] = (CheckRow("1", True, ""),)
         self.tampered: dict[str, FileReading] = {}
         self.rehearsal_ok = True
         self.rehearsals_left: list[str] = []
@@ -174,7 +174,7 @@ class World(DeployHostPort):
 
     def run_checks(self, record_id: str) -> tuple[ScriptEnd, tuple[CheckRow, ...]]:
         self._do("run_checks")
-        failed = any(r.result == "FAIL" for r in self.checks)
+        failed = any(r.passed is False for r in self.checks)
         return ScriptEnd(int(failed), (), "/log"), self.checks
 
     def write_runtime_record(self, record_id: str, revision: str) -> None:
