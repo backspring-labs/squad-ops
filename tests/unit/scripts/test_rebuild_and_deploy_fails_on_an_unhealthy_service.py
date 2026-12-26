@@ -107,12 +107,21 @@ def test_a_deploy_answers_only_for_what_it_rebuilt(tmp_path, targets, down):
 
 
 @pytest.mark.parametrize(
-    ("service", "says"),
-    [("runtime-api", "runtime-api build failed"), ("squadops-console", "Console build failed")],
+    ("service", "build", "says"),
+    [
+        ("runtime-api", "runtime-api", "runtime-api build failed"),
+        (
+            "squadops-console",
+            "--build-arg SOURCE_HASH=abc1234 squadops-console",
+            "Console build failed",
+        ),
+    ],
 )
-def test_a_failed_build_fails_the_deploy_while_the_old_image_runs_on(tmp_path, service, says):
+def test_a_failed_build_fails_the_deploy_while_the_old_image_runs_on(
+    tmp_path, service, build, says
+):
     """The service it couldn't rebuild is healthy, on the image it had."""
-    done = deploy(tmp_path, fails=[f"docker compose build {service}"])
+    done = deploy(tmp_path, fails=[f"docker compose build {build}"])
 
     assert done.returncode == 1
     assert says in done.said
