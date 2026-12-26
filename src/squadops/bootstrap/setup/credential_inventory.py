@@ -164,11 +164,9 @@ def _of_files(
 ) -> Iterator[tuple[str, str, str]]:
     of_the_registry = {c["secret_file"]: c for c in registry if c.get("secret_file")}
     there = _files(deploy)
-    for name, credential in of_the_registry.items():
-        if credential["env"] in held and name not in there:
-            raise InventoryUnreadable(
-                f"{name}, which is made from {credential['env']}, isn't there"
-            )
+    for name, made_from in of_the_registry.items():
+        if made_from["env"] in held and name not in there:
+            raise InventoryUnreadable(f"{name}, which is made from {made_from['env']}, isn't there")
     for name in there:
         text, credential = _text(deploy, name).strip(), of_the_registry.get(name)
         if not text and credential:
