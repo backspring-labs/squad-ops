@@ -10,6 +10,7 @@ from pathlib import Path
 
 import httpx
 
+from squadops.llm.engine_keys import EngineKeysUnreadable, KeyLine, read_keys
 from squadops.ports.llm.engine_clients import (
     EngineClient,
     EngineClientsError,
@@ -17,14 +18,10 @@ from squadops.ports.llm.engine_clients import (
     EngineCounts,
 )
 
-#: A label TensorFold takes (0.6.6, ``server/authentication.py``). One it doesn't closes the engine
-#: to everybody.
-_LABEL = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
-
 #: A line the runtime may switch: a space, a tab, then ``label: key``. TensorFold strips both. The
 #: space is the byte that becomes ``#`` and back, and the tab is how a line switched off here is told
 #: from one a person commented out, which is never switched on again.
-_SWITCHABLE = re.compile(rb"([ #])\t([A-Za-z0-9_.-]{1,64}):[ \t]*(\S+)[ \t]*\Z")
+_SWITCHABLE = re.compile(rb"[ #]\t[A-Za-z0-9_.-]{1,64}:[ \t]*\S+[ \t]*\Z")
 
 _REPLIES = re.compile(r'^tensorfold:requests_total\{key="([^"]*)",status="(\d+)"\} (\d+)$', re.M)
 _GENERATED = re.compile(r"^tensorfold:generation_tokens_total (\d+)$", re.M)
@@ -89,27 +86,21 @@ class TensorFoldClients(EngineClientsPort):
     def _lines(self) -> list[_Line]:
         try:
             held = self._file.read_bytes()
-        except OSError as e:
+            keys = {key.number: key for key in read_keys(held.decode()).lines}
+        except EngineKeysUnreadable as e:
+            raise EngineClientsError(f"the key file can't be read: {e}") from None
+        except (OSError, UnicodeDecodeError) as e:
             raise EngineClientsError(f"the key file can't be read ({type(e).__name__})") from None
         found, at = [], 0
         for number, raw in enumerate(held.split(b"\n"), start=1):
-            if line := self._line(number, raw, at):
-                found.append(line)
+            switchable = bool(_SWITCHABLE.match(raw))
+            if (key := keys.get(number)) and (key.on or switchable):
+                found.append(_Line(self._client(key, switchable), key.key, at))
             at += len(raw) + 1
         return found
 
-    def _line(self, number: int, raw: bytes, at: int) -> _Line | None:
-        if switchable := _SWITCHABLE.match(raw):
-            mark, label, key = (part.decode("utf-8", "replace") for part in switchable.groups())
-            own = key == self._api_key
-            return _Line(EngineClient(number, label, own, mark == " ", True), key, at)
-        text = raw.decode("utf-8", "replace").strip()
-        if not text or text.startswith("#"):
-            return None
-        named, colon, key = text.partition(":")
-        label = named.strip() if colon and _LABEL.match(named.strip()) else None
-        key = key.strip() if colon else text
-        return _Line(EngineClient(number, label, key == self._api_key, True, False), key, at)
+    def _client(self, key: KeyLine, switchable: bool) -> EngineClient:
+        return EngineClient(key.number, key.label, key.key == self._api_key, key.on, switchable)
 
     async def clients(self) -> tuple[EngineClient, ...]:
         return tuple(line.client for line in self._lines())

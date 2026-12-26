@@ -48,6 +48,40 @@ async def test_a_line_a_person_commented_out_is_never_switched_on_again(tmp_path
     assert [c.line for c in await _clients(path).clients()] == [1, 2, 3]
 
 
+@pytest.mark.parametrize(
+    ("line", "why"),
+    [
+        (b"gull k-3", "line 4 is neither a key nor a label and a key"),
+        (b"gull: k\xff", "UnicodeDecodeError"),
+    ],
+    ids=["no-colon", "not-text"],
+)
+async def test_a_file_the_engine_has_closed_on_is_an_error_and_no_shorter_list(tmp_path, line, why):
+    """Bug caught: the line passed over, so the squad is told that the others are switched off while
+    the engine answers nobody."""
+    path = tmp_path / "keys"
+    path.write_bytes(KEY_FILE.encode() + line + b"\n")
+    before = path.read_bytes()
+    for ask in (_clients(path).clients(), _clients(path).answer_only(())):
+        with pytest.raises(EngineClientsError) as failed:
+            await ask
+        assert why in str(failed.value)
+        assert "k-" not in str(failed.value)
+    assert path.read_bytes() == before
+
+
+async def test_a_clients_key_is_the_one_the_engine_reads_however_its_line_is_spaced(tmp_path):
+    """Bug caught: the squad's own line, with no space after its label, taken for another client's."""
+    path = tmp_path / "keys"
+    path.write_text(f"squadops:{SQUAD}\n \tgull:{OTHER}\n{'k-0' * 9}\n")
+    held = await _clients(path).clients()
+    assert [(c.line, c.label, c.own, c.on, c.switchable) for c in held] == [
+        (1, "squadops", True, True, False),
+        (2, "gull", False, True, True),
+        (3, None, False, True, False),
+    ]
+
+
 async def test_a_file_changed_while_it_is_switched_is_left_alone(tmp_path):
     """Bug caught: the byte written where the line used to be, in the middle of another key."""
     path = tmp_path / "keys"
