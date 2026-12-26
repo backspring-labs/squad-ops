@@ -41,12 +41,12 @@ _UP_WITHIN_S = 180.0
 
 _LIVE_RUNTIME = "squadops-runtime-api"
 
-#: What the scratch runtime is told besides the deploy's own settings. The rest of what it would act
-#: on, the queue, the realm, the models, are names that its network doesn't resolve.
+#: What the scratch runtime is told besides the deploy's own settings: to launch nothing the copy
+#: has waiting. The rest of what it would act on, the queue, the realm, the models and the sandbox,
+#: are names that its network doesn't resolve.
 _APART = {
     "SQUADOPS__RUNTIME__SCHEDULER__ENABLED": "false",
     "SQUADOPS__REMOTE_EXECUTION__PROVIDER": "none",
-    "SQUADOPS__SANDBOX_CLIENT__PROVIDER": "none",
 }
 
 _HEALTH = (
@@ -155,10 +155,10 @@ class Rehearsal:
             )
         clock = timed("restore", clock)
         rows = json.loads(self._sql(ROWS_BY_TABLE))
-        differs = sum(rows.get(t) != n for t, n in backup.rows.items())
-        well = not restored.stderr.strip() and rows == dict(backup.rows)
+        differs = sum(rows.get(t) != backup.rows.get(t) for t in {*rows, *backup.rows})
+        well = not restored.stderr.strip() and not differs
         if not read(
-            "the backup restores", well, f"{len(rows)} tables, {differs} with other row counts"
+            "the backup restores", well, f"{len(rows)} tables, {differs} not as the backup has them"
         ):
             return False
 
@@ -197,14 +197,23 @@ class Rehearsal:
         with tarfile.open(archive) as held:
             held.extractall(tree, filter="data")
         archive.unlink()
+        # A file of the deploy's own that a service reads its environment from is in no commit.
+        # Compose reads no service without it, so an empty one stands in.
+        services = yaml.safe_load((tree / "docker-compose.yml").read_text())["services"]
+        for service in services.values():
+            named = service.get("env_file") or []
+            for entry in [named] if isinstance(named, str) else named:
+                (tree / (entry["path"] if isinstance(entry, dict) else entry)).touch(mode=0o600)
 
     def _settings(self, tree: Path, where: Path) -> Path:
-        """Every variable the revision's compose file reads: the deploy's own value where that is a
-        setting, and a value made here where it is a credential or the deploy hasn't one."""
+        """What the revision's compose file reads: the deploy's own value where that is a setting,
+        the file's own default where the deploy has none, and else a value made here."""
         lock = yaml.safe_load((tree / "console" / "continuum.lock").read_text())["continuum"]
-        asked = set(re.findall(r"\$\{(\w+)", (tree / "docker-compose.yml").read_text()))
+        asked = re.findall(r"\$\{(\w+)(:?-)?", (tree / "docker-compose.yml").read_text())
         held = self._environment.settings()
-        values = {name: held.get(name) or secrets.token_hex(24) for name in asked}
+        needed = {name for name, default in asked if not default}
+        values = {name: held.get(name) or secrets.token_hex(24) for name in needed}
+        values |= {name: held[name] for name, _ in asked if name in held}
         values |= {"CONTINUUM_GIT_URL": lock["git_url"], "CONTINUUM_REF": lock["ref"]}
         values["SOURCE_HASH"] = where.name
         return self._file(where / "settings.env", values)
@@ -261,9 +270,11 @@ class Rehearsal:
 
     def _loaded_checks(self, revision: str, read: Callable[[str, bool, str], bool]) -> bool:
         """The revision's rows for a runtime, run as its own script runs them. The other rows are
-        of containers a rehearsal doesn't start."""
+        of containers a rehearsal doesn't start, or ask one."""
         rows = self._revisions.checks(revision)
         ours = [row for row in rows if row["container"] == _LIVE_RUNTIME]
+        asks = [str(row["id"]) for row in ours if row.get("asks")]
+        ours = [row for row in ours if not row.get("asks")]
         failed = []
         for row in ours:
             done = self._shell.run(
@@ -275,7 +286,8 @@ class Rehearsal:
             printed = done.stdout.decode(errors="replace").strip().splitlines() or [""]
             if done.returncode or printed[-1].strip() != str(row["expect"]).strip():
                 failed.append(str(row["id"]))
-        said = f"{len(ours)} of the revision's {len(rows)} rows are of a runtime; "
+        said = f"{len(ours)} of the revision's {len(rows)} rows are of a runtime alone; "
+        said += f"not run, since each asks another service: {', '.join(asks)}; " if asks else ""
         said += f"not as expected: {', '.join(failed)}" if failed else "each is as expected"
         return read("the runtime's loaded checks", bool(ours) and not failed, said)
 

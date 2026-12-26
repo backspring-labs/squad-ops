@@ -293,6 +293,7 @@ class ComposeHost(DeployHostPort):
         self._database.write_hold(record_id, overdue_at=overdue_at, reason=reason)
 
     def change_password(self) -> None:
+        self._containers.forget_stopped_writers()
         password = new_password()
         self._database.set_password(password)
         self._environment.set_database_password(password)

@@ -110,9 +110,30 @@ def _long_running() -> list[Path]:
     return [u for u in _units() if not u.with_suffix(".timer").exists()]
 
 
-def test_the_watchdog_is_a_long_running_unit():
+def test_the_watchdog_and_the_deploy_service_are_long_running_units():
     """The list below is the units with no timer; an empty one would pass vacuously."""
-    assert [u.name for u in _long_running()] == ["squadops-memory-watchdog.service"]
+    assert [u.name for u in _long_running()] == [
+        "squadops-deployer.service",
+        "squadops-memory-watchdog.service",
+    ]
+
+
+def test_the_deploy_services_unit_starts_what_its_settings_example_configures(monkeypatch):
+    """Bugs caught: a setting renamed in the schema and not on the page a person installs from; an
+    entrypoint moved from under the unit; or a service that could change the deploy, listening to
+    the network."""
+    from squadops.deploy.main import deploy_config_from_env
+
+    for line in (_SYSTEMD / "deployer.env.example").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            monkeypatch.setenv(*line.split("=", 1))
+    config = deploy_config_from_env()
+    assert config.clone_dir != config.deploy_dir
+    assert not config.state_dir.is_relative_to(config.deploy_dir)
+
+    unit = _executable_lines(_SYSTEMD / "squadops-deployer.service")
+    assert "uvicorn --factory squadops.deploy.main:build_app --host 127.0.0.1 " in unit
+    assert "EnvironmentFile=__REPO_ROOT__/.env.deployer" in unit
 
 
 @pytest.mark.parametrize("unit", _long_running(), ids=lambda p: p.name)

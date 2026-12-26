@@ -1127,14 +1127,29 @@ class DeployService:
         if running is not None:
             self._interrupted(running)
         if self.history.fence_up:
-            # A release that died half way may have left the login allowed (§3.5).
             try:
-                self._host.raise_fence()
+                self._shut_again_unless_opened_by_hand()
             except DeployHostError as failure:
                 logger.warning("the fence couldn't be read at start: %s", failure)
         history = self.history
         if history.holder and not history.unsettled:
             self._give_the_box_back(history.holder, "its record had ended before the service did")
+
+    def _shut_again_unless_opened_by_hand(self) -> None:
+        """A release that died half way may have left the login allowed, so it is shut again (§3.5).
+
+        Somebody who recovered by hand allowed it too, and then the owner released the box, which
+        takes a runtime that answers. That deploy isn't shut out of its own database."""
+        lease = self._host.held_by()
+        held = lease is not None and lease.holder == LeaseHolder.DEPLOY
+        if held or self._host.fence_is_up():
+            self._host.raise_fence()
+            return
+        self._say(
+            Line.FENCE_LOWERED,
+            self.history.unsettled or self.history.holder,
+            found="the login was allowed, and no deploy holds the box: it was recovered by hand",
+        )
 
     def _interrupted(self, running: DeployRecord) -> None:
         record_id = running.record_id

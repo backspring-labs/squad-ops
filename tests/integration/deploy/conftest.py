@@ -1,7 +1,8 @@
 """A small deploy on the real container engine, for the deploy service's own adapter (SIP-0119).
 
 A Compose project under a name of its own, with nothing published on the host: a Postgres, and a
-"runtime" that reads its password from the secret file and holds a session, as the real one does.
+"runtime" that reads its password from the secret file, applies its migrations and holds a session,
+as the real one does. Its "Prefect" takes the password from its environment, as that one does.
 """
 
 from __future__ import annotations
@@ -34,6 +35,10 @@ services:
     build: {{context: ., args: {{SOURCE_HASH: "${{SOURCE_HASH:-unknown}}"}}}}
     secrets: [db_password]
     healthcheck: {{test: ["CMD", "test", "-e", "/tmp/connected"], interval: 1s, retries: 30}}
+  prefect-server:
+    image: {image}
+    environment: {{PGPASSWORD: "${{POSTGRES_PASSWORD:?}}"}}
+    entrypoint: ["bash", "-c", "psql -qX -h postgres -U squadops -d squadops -c 'select 1' && exec sleep infinity"]
 volumes: {{pgdata: {{}}}}
 secrets: {{db_password: {{file: ./secrets/db_password.txt}}}}
 """
@@ -48,12 +53,21 @@ COPY config /app/config
 COPY writer.sh /writer.sh
 ENTRYPOINT ["bash", "/writer.sh"]
 """
-#: Holds one session, and writes a row each second, as long as the server lets it in.
+#: Applies what the database lacks, then holds one session and writes a row each second, as long as
+#: the server lets it in.
 _WRITER = """
+set -e
 export PGPASSWORD="$(cat /run/secrets/db_password)" PGAPPNAME=the-runtime
 trap 'exit 0' TERM INT
-(while :; do echo "insert into notes (said) values ('beat');"; echo '\\! touch /tmp/connected'; sleep 1; done) |
-  psql -qX -v ON_ERROR_STOP=1 -h postgres -U squadops -d squadops &
+rm -f /tmp/connected
+sql() { psql -qXAt -v ON_ERROR_STOP=1 -h postgres -U squadops -d squadops "$@"; }
+for file in /app/infra/migrations/*.sql; do
+  name=$(basename "$file")
+  [ "$(sql -c "select count(*) from _schema_migrations where filename = '$name'")" = 1 ] ||
+    sql -1 -f "$file" -c "insert into _schema_migrations values ('$name')"
+done
+beat="insert into notes (said) values ('runtime $(cat /app/adapters/which.txt)');"
+(while :; do echo "$beat"; echo '\\! touch /tmp/connected'; sleep 1; done) | sql &
 wait $!
 """
 _SCHEMA = """
@@ -64,6 +78,7 @@ create table box_lease (box_id text primary key, holder text not null, held_by t
   campaign_id text, acquired_at timestamptz not null, expires_at timestamptz,
   deploy_id text, overdue_at timestamptz);
 insert into box_lease values ('box', 'squad', 'squad', null, now(), null, null, null);
+create table deploys (id serial primary key, revision text not null);
 create role keycloak login password 'another-service';
 revoke connect on database squadops from public;
 """
@@ -161,6 +176,7 @@ def small_deploy(tmp_path: Path):
         ),
         "src/squadops/a.py": "A = 1\n",
         "adapters/b.py": "B = 1\n",
+        "adapters/which.txt": "A\n",
         "infra/migrations/0001_first.sql": "select 1;\n",
         "config/c.yaml": "c: 1\n",
     }

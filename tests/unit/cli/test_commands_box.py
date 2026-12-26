@@ -111,3 +111,21 @@ def test_every_reading_of_the_lease_says_that_a_deploy_holds_it(command, lease, 
         assert said in printed
         shown = [w in printed for w in ("deploy-6", "refused (run_in_flight)", "an earlier try")]
         assert shown == [command[0] == "box"] * 3
+
+
+@patch("squadops.cli.commands.box._get_client")
+def test_the_owner_releases_a_deploys_hold_by_naming_the_deploy(get_client):
+    """SIP-0119 §3.5. Bug caught: a release sent to the operator's lease, which a deploy's hold isn't."""
+    post = MagicMock(
+        return_value={"replayed": False, "entry": {"operation": "release"}, "lease": FREE}
+    )
+    get_client.return_value = MagicMock(post=post)
+    args = ["box", "deploy-hold", "release", "dpl_1", "--reason", "recovered by hand"]
+
+    result = CliRunner().invoke(app, [*args, "--idempotency-key", "k-1"])
+
+    assert result.exit_code == 0, result.output
+    assert "release applied (key k-1)" in result.output
+    path, body = post.call_args.args[0], post.call_args.kwargs["json"]
+    assert path == "/api/v1/box/deploy-hold/release"
+    assert body == {"deploy_id": "dpl_1", "reason": "recovered by hand", "idempotency_key": "k-1"}

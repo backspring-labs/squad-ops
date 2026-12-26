@@ -20,6 +20,9 @@ class CLIConfig:
     """CLI configuration with sensible defaults."""
 
     base_url: str = "http://localhost:8001"
+    #: The deploy service (SIP-0119), which is apart from the runtime API so that it answers while
+    #: that one is down. ``[deployer] base_url``, or ``SQUADOPS_DEPLOYER_URL``.
+    deployer_url: str = "http://localhost:8010"
     timeout: int = 30
     #: #2605: the bound for a request that runs work on the server before it answers, as a baseline
     #: capture runs the product's install and every check. ``[api] long_timeout`` sets it.
@@ -48,14 +51,17 @@ def load_config() -> CLIConfig:
     Returns:
         CLIConfig with values from config file merged over defaults.
     """
+    named = os.environ.get("SQUADOPS_DEPLOYER_URL")
+    kwargs: dict = {"deployer_url": named} if named else {}
     path = _config_path()
     if not path.is_file():
-        return CLIConfig()
+        return CLIConfig(**kwargs)
 
     with open(path, "rb") as f:
         raw = tomllib.load(f)
 
-    kwargs: dict = {}
+    if "base_url" in raw.get("deployer", {}):
+        kwargs.setdefault("deployer_url", raw["deployer"]["base_url"])
 
     # [api] section
     api = raw.get("api", {})

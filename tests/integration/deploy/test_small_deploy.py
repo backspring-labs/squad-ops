@@ -55,6 +55,19 @@ def test_the_fence_keeps_every_writer_out_until_a_new_password_is_in_service(sma
     )
 
 
+def test_a_stopped_writer_cant_be_started_by_hand_onto_the_new_password(small_deploy):
+    """The runtime reads its password as it starts, from the file the new one is written to."""
+    d = small_deploy
+    old = d.containers.inspected()["runtime-api"]["Id"]
+    with pytest.raises(DeployHostError, match="docker rm"):
+        d.containers.forget_stopped_writers()  # it still runs
+    d.database.raise_fence()
+    d.containers.stop_writers()
+    d.containers.forget_stopped_writers()
+    by_hand = subprocess.run(["docker", "start", old], capture_output=True, text=True, check=False)
+    assert by_hand.returncode and "No such container" in by_hand.stderr
+
+
 def test_a_password_is_never_changed_under_a_role_that_can_log_in(small_deploy):
     with pytest.raises(DeployHostError, match="can log in"):
         small_deploy.database.set_password("f" * 48)
@@ -174,12 +187,13 @@ def test_the_framework_files_of_a_container_are_read_against_the_commit(small_de
     paths = [
         "src/squadops/a.py",
         "adapters/b.py",
+        "adapters/which.txt",
         "infra/migrations/0001_first.sql",
         "config/c.yaml",
     ]
     commit = {p: blob(p) for p in paths}
     reading = d.containers.framework_files(commit)["runtime-api"]
-    assert (reading.read, reading.ok) == (4, True)
+    assert (reading.read, reading.ok) == (5, True)
 
     container = d.containers.inspected()["runtime-api"]["Id"]
     for command in (

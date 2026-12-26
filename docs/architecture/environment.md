@@ -27,6 +27,7 @@ fails, and so does a row nobody reads.
 | `SQUADOPS_RUNTIME_API_URL` | `adapters/observability/healthcheck_http.py` | where an agent finds the runtime API: service discovery, with the compose name as its default |
 | `SQUADOPS_HOST` | `src/squadops/cli/commands/auth.py` | the CLI's server, on the operator's machine, which has no server config |
 | `SQUADOPS_REALM` | `src/squadops/cli/commands/auth.py` | the CLI's identity realm, likewise |
+| `SQUADOPS_DEPLOYER_URL` | `src/squadops/cli/config.py` | where the CLI finds the deploy service, over the `[deployer]` table of its own config (SIP-0119) |
 | `XDG_CONFIG_HOME` | `src/squadops/cli/config.py`, `src/squadops/cli/auth.py` | where the CLI keeps its own files, by the operating system's convention |
 | `PYTHONPATH` | `src/squadops/capabilities/handlers/test_runner.py` | extended for the generated suite's subprocess, not read as configuration |
 | `POSTGRES_TEST_PASSWORD` | `src/squadops/bootstrap/setup/checks.py` | the doctor's check that the integration tests' database is isolated, run before any deploy config exists |

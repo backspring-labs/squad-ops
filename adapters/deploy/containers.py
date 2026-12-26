@@ -140,6 +140,19 @@ class Containers:
             self.docker("stop", "--time", "30", *running.values(), timeout=240)
         return tuple(sorted(writers()))
 
+    def forget_stopped_writers(self) -> None:
+        """Remove the containers of whatever writes the database, all of which are stopped. A
+        service reads its password from a file as it starts, so an old container that somebody
+        started once the new password was written would get in with it."""
+        named = [
+            c["Id"]
+            for name, c in self.inspected().items()
+            if name not in _WRITES_NOTHING and (name in _ALSO_WRITES or self._built(name, c))
+        ]
+        gone = [*named, *self.inspected(one_off=True)]
+        if gone:
+            self.docker("rm", *gone)  # it refuses one that runs
+
     # Images.
 
     def _kept(self, revision: str, service: str) -> str:

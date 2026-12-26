@@ -13,6 +13,11 @@
 # A row's snippet runs as `python -` inside the container (docker exec -i). Keep it to imports and
 # pure calls: it must never write.
 #
+# A runtime's row whose snippet asks a service besides the database names it: `asks: [redis]`. A deploy
+# runs it like any
+# other. A rehearsal (SIP-0119 §3.8), which starts the runtime apart from every other service, says
+# that it wasn't run.
+#
 # A verification set names the rows its rolls record (`tracked_loaded_checks:` in its config,
 # recorded as `#<id>`), and the driver refuses to launch on a row that answers anything but
 # `expect`. So a row's last printed line is what only the new code prints.

@@ -1,0 +1,36 @@
+# TEMPLATE — not a valid unit as committed. __USER__ and __REPO_ROOT__ are substituted by
+# scripts/dev/ops/install_host_unit.sh, because the user and checkout path differ per machine and
+# a hardcoded one would be wrong everywhere but here.
+#
+# The deploy service (SIP-0119): it puts a named revision in service, verifies it, and returns to the
+# last one that was verified. It is on the host and not in a container because it stops, starts and
+# replaces the containers.
+#
+# Install it from a clone of its own, never from the deploy's directory, which a deploy moves:
+#   docs/ops/deploy_route.md. Its settings are that clone's .env.deployer, which is in no commit.
+#
+# Installed deliberately per machine, as the backup and the watchdog are, and by the owner's word.
+[Unit]
+Description=SquadOps deploy service: a revision put in service, verified, rolled back
+After=docker.service network-online.target
+Wants=network-online.target
+# Not Requires: it must go on answering what is in service, and how to recover, with Docker stopped.
+
+[Service]
+Type=simple
+User=__USER__
+WorkingDirectory=__REPO_ROOT__
+EnvironmentFile=__REPO_ROOT__/.env.deployer
+# One process: the journal has one writer. This box only: whoever is elsewhere comes over SSH.
+ExecStart=__REPO_ROOT__/.venv/bin/uvicorn --factory squadops.deploy.main:build_app --host 127.0.0.1 --port 8010
+Restart=always
+RestartSec=5
+# A step that was under way ends with the service, and its record reads interrupted at the next
+# start. Nothing goes on deploying with nobody writing down what it does.
+KillMode=control-group
+TimeoutStopSec=30
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -611,6 +611,35 @@ def test_the_owners_release_doesnt_make_an_unverified_revision_verified(d):
     assert d.current["rollback_returns_to"] == A
 
 
+def test_a_deploy_recovered_by_hand_isnt_shut_out_of_its_database_by_the_services_start(d):
+    """The journal's last word is that the database is closed. Somebody opened it, started a deploy
+    and had the owner release the box (deploy_recovery.md §4)."""
+    record = _failed_with_the_fence_up(d)
+    d.world.login, d.world.lease = True, None
+    d.start()
+    assert d.world.login and not d.current["database_closed_to_writers"]
+    # Nobody has verified what they started, so the record still waits for somebody.
+    assert d.current["act_on"] == record.record_id
+    assert d.current["rollback_returns_to"] == A
+
+
+def test_a_login_left_allowed_by_a_release_that_died_is_shut_while_the_deploy_holds_the_box(d):
+    _failed_with_the_fence_up(d)
+    assert d.world.lease is not None
+    d.world.login = True
+    d.start()
+    assert not d.world.login and d.current["database_closed_to_writers"]
+
+
+def _failed_with_the_fence_up(d):
+    d.deployed(B)
+    d.world.other_sessions = ["10.0.0.9 psql"]
+    back = d.ask(ROLLBACK, A)
+    assert back.state is RecordState.FAILED and not d.world.login
+    d.world.other_sessions = []
+    return back
+
+
 def test_a_box_that_cant_be_given_back_stays_held_and_is_asked_again(d):
     d.authorize(B)
     record = d.ask(DEPLOY, B)

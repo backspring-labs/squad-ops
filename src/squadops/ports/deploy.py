@@ -196,7 +196,10 @@ class DeployHostPort(ABC):
     @abstractmethod
     def change_password(self) -> None:
         """Give the writers' role a new password while it can't log in, write it where the services
-        read it, and recreate the database's own container, which carries it."""
+        read it, and recreate the database's own container, which carries it.
+
+        The stopped writers' own containers go first: one of them that was started by hand once the
+        password is written would read it, and get in."""
 
     @abstractmethod
     def allow_login(self) -> None: ...
