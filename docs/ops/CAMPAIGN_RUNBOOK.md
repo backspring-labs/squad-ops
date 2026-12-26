@@ -20,7 +20,7 @@ at it rather than repeating it.
 
 | check | how | why |
 |---|---|---|
-| the deploy carries main | `GET /health/agents` names each agent's revision, and whether it is the one its deploy recorded (`revision_matches_deploy`). No route names the runtime API's own yet (#3532), so a deploy of it alone doesn't show there. A deploy of another revision is asked for (§10). Once the owner has named it, under the deploy account on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
+| the deploy carries main | `GET /health/agents` names each agent's revision, and whether it is the one its deploy recorded (`revision_matches_deploy`). `GET /health/deploy` names the latest deploy record, each service's revision on it, the runtime API's included, and whether anyone verified it. A deploy of another revision is asked for (§10). Once the owner has named it, under the deploy account on the box: `./scripts/dev/ops/rebuild_and_deploy.sh runtime-api agents`, then read `rebuild_deploy.log` in the repo root for the `deploy record dep_…` line | the images bake the source tree; `docker compose up` alone restarts old code |
 | the new code is loaded | whoever deployed has run `python scripts/dev/verify_loaded.py` on the box, and gives the deploy record's id it passed on (`ENGINEERING_RUNBOOK.md` §1, row 11). It asks each container for facts only the new code has | a rebuild can exit 0 with a stale container |
 | every agent takes tasks | `GET /health/agents`: each agent reads `runtime_status: online`. One that is cut off from its task queue reads `degraded`, and one that hasn't reached it yet `recovering` (#3786). `host_reboot.md` §5 says who acts | a task given to such an agent waits in its queue until the agent is back, or until the time for one task runs out and the task fails |
 | main is green | read every job of main's run for the deployed commit | an unexplained red is a stop |
@@ -152,6 +152,18 @@ or launches waits in `launch_blocked` without spending its attempts, and it resu
 release. Give the box back once every model you loaded is unloaded: a model the deploy doesn't declare
 reads as not quiet. A request still being served doesn't (§24cu, 2026-11-01): the squad's run starts
 beside it and the two share the engine.
+
+**A deploy holds the box too** (§24fu, SIP-0119 §3.5). The deploy service takes it before it changes anything and gives it
+back once the revision is verified. This hold has no expiry, so nothing launches until then, however long that is:
+- a CLI cycle create is refused (409 `deploy_holds_the_box`), and a campaign's launch waits in `launch_blocked` without
+  spending its attempts;
+- a queued run waits for as long as the hold lasts, and its own bound starts when the hold ends;
+- neither you nor a supervisor at a gate can take the box (`box_held`).
+
+`squadops box lease show` names the deploy, since when, and whether it is overdue. `GET /health/deploy` says the same with
+no login. **An overdue one is the owner's to know of:** the deploy failed, or nobody has verified it. Don't take a refusal
+for a fault of the box, and don't release the hold to get a launch through. A deploy is refused while a campaign is live, a
+paused or an escalated one included, so finish or abort it first.
 
 **A run starts only when a launch could** (§24an, #1928). If the lease comes back, released or expired,
 with a model the deploy does not declare still resident, the next run keeps waiting, queued, until the

@@ -6,6 +6,20 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A deploy can hold the box, and the runtime says which deploy it is part of** (#3532, SIP-0109 §24fu, SIP-0119 §3.5).
+  The runtime's half of the deploy route: the deploy service itself isn't in this change, and nothing takes the hold yet.
+  - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
+    launches and no run starts. The hold has no expiry: a Campaign's launch waits without spending its attempts, and a
+    queued run waits for as long as it lasts. It is refused while a run is in flight or a Campaign is live, a paused or an
+    escalated one included.
+  - `GET /health/deploy`, with no login: the latest deploy record, each service's revision, what its verification read, and
+    the deploy that holds the box.
+  - `POST /api/v1/deploy-records/{id}/verifications` records what a verifier read. The deploy record isn't changed.
+  - The realm has three roles more (`deployer`, `deploy-verifier`, `deploy-service`) and a client,
+    `squadops-deploy-service`. A deploy writes its secret into `.env` as `SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET`.
+  - Every new migration says whether the revision before it still runs on the migrated database (`-- rollback: compatible`
+    or `-- rollback: restore`; `infra/migrations/README.md`).
+  - The console's image carries the commit it was built from, as the other images do.
 - **A launcher runs the Studio worker, and changes its revision by itself** (#3533's third part, SIP-0117 R5.64).
   `scripts/dev/worker_launcher.py name <commit>` names a commit of main. The launcher prepares it while the running
   worker serves on, switches to it when the Mac is unlocked and untouched, and goes back to the revision before it when
