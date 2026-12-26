@@ -15,6 +15,7 @@ original_filename: SIP-Deploy-Route.md
 2.11 gap assessment's gate, with one correction (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
 **Amended on 2026-12-25** (§6.1): the signed decision of §3.9 is built with its reader, and not with the service.
+**And the same day** (§6.5): the service also scans a release's records file for the deploy's secrets.
 
 **Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
 `/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
@@ -87,6 +88,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **shipped** | 2.11: the runtime's side #3840, the service #3841 (its installation is the demonstration's first step) |
 | Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
+| The scan of a release's records file (§6.5) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
@@ -761,7 +763,76 @@ says `restore`, is refused without the owner's word. It is a pull request of its
 
 **Who ruled.** The owner's independent outside review asked for each. The implementer chose how, for the review's second reading.
 
-### 6.5 A stored document says how it rolls back (2026-12-26)
+### 6.5 The service scans a release's records file (2026-12-25)
+
+**What changes.** The service has one interface more, which has nothing to do with a deploy. It looks for the deploy's
+secrets in a file that a release would publish, because it is the only program with an interface that already sits where
+the secrets are.
+
+| route | does | scope |
+|---|---|---|
+| `POST /api/v1/release-files` | Takes a records file (a gzipped tar), reads it in memory, and answers with each finding's file, line and kind. A file with no finding is kept | `release-files:submit` |
+| `GET /api/v1/release-files/{sha256}` | What a kept file holds, what it was scanned for, and who sent it | `release-files:read` |
+| `GET /api/v1/release-files/{sha256}/content` | The file | `release-files:read` |
+
+- **A kept file is named by its sha256, and nothing else is there to fetch.** The reviewer reads the file of that digest for
+  held-out text, the release's package names it, and the owner publishes it. A scan that was skipped stops the release.
+- **What is kept is packed again from the texts that were scanned,** so nothing travels in the archive's own fields: no
+  owner, no time, no comment. The digest is the packed file's, and packing the same records gives the same one.
+- **What it looks for:** every credential of the deploy (the inventory below), and five shapes (a Langfuse key, an `sk-` key, a
+  GitHub token, a JWT, a private key). Each value is looked for as it is, as JSON escapes it and as an address encodes it. A
+  file's name is read too.
+- **It is a defined scan, and no proof that a text holds no credential.** One that somebody wrote another way, in base64 or
+  split over two lines, isn't found. What the runtime's API writes holds none of those.
+- **What it doesn't look for is named in its answer,** with the reason: a value shorter than six characters, and a public default
+  that the registry lists as one (`committed`).
+- **It never gives a value.** A file whose own name holds a finding is called by its place among the names. It refuses what it
+  can't read: anything but plain files of text, more than 64 MB unpacked, and more than 5,000 files. It names 200 findings at
+  most, and stops there.
+- **It keeps the last 20 files.** The oldest goes.
+
+**A role of its own, `release-preparer`,** holds both scopes and nothing else. The reviewer and the owner may fetch. No role
+that can deploy has either, and neither scope reads anything of a deploy.
+
+**The evidence.**
+- The runtime holds 8 of the deploy's 27 secret values, by the design's count of 2026-12-22. Giving it the rest, to look for
+  them, would be the larger risk.
+- **Tried on the box on 2026-12-25,** in a process of its own, with nothing installed. It read 25 secrets of the running
+  deploy and looks for 23. The other two are published by main already, and it says so. Each of the 23 was planted in a real
+  records file, one at a time, and was found at its file and line. A file with nothing planted was kept.
+- `tests/unit/deploy/test_release_files.py`.
+
+**What the outside review changed** (2026-12-26, of #3843 at `43588889b`). Each finding was reproduced against that code first.
+- **One inventory of a deploy's credentials, whole or refused** (`squadops.bootstrap.setup.credential_inventory`). Its places are
+  the registry, `.env`, `secrets/`, and the environment of each of the deploy's containers, which keeps an old value until the
+  container is made again.
+  - A source that has to be there and isn't, one that can't be read, and one whose text could mean two things each stop the scan.
+    Nothing is kept, and the answer (503) names the source. A deploy with no `.env` read as a deploy with no credentials.
+  - The log archive (#3536) and the upload of the Release's records read the same inventory.
+- **The engine's key file has one parser** (`squadops.llm.engine_keys`), with the engine's own rule. The runtime reads by it as it
+  switches clients (SIP-0109 §24fv). A key with no space after its label, and one of 6 to 15 characters that was switched off,
+  were unknown to the scan. A comment that may hold a key, and isn't a line switched off, stops the scan until somebody rewrites it.
+- **A live credential that main publishes stops the scan,** unless the registry lists the value as a public default. It was left
+  out of the scan as public already, which hid that it had to be rotated. The answer names the credential, and only the
+  service's own log says which file of main holds it.
+- **Whoever may submit could learn whether a text holds a credential,** so:
+  - each submission is on a record of its own before the file is read, with who, when, how many in the hour, and what came of
+    it (`release-file-submissions.jsonl`). It holds no text, no name and no digest of a file that wasn't kept;
+  - one caller sends 12 in an hour at most, and one file is received and scanned at a time. The next is told when to come back.
+
+  A single file can hold many guesses, so this makes tries visible and slow. What keeps a credential from being guessed is its
+  length.
+- **A product is public only when the runtime's answer says so.** `release_records.py` took a missing `source` for a sample
+  application's null. Now `source` and `ownership` are both there and both null, or the source has an address that answers with no
+  sign-in, or it isn't attached. An answer that says neither collects nothing.
+- **Tried on the box on 2026-12-26,** in a process of its own and read-only: 28 values, of which 26 are looked for and two are public
+  defaults. Each of the 26 was planted in a records file and found at its file and line, and none was in an answer or on the
+  submissions' record.
+
+**Who ruled.** The owner, 2026-12-25: the design of #3547 and its three decisions, of which this is the second. The outside review
+asked for each change of 2026-12-26, and the implementer chose the numbers, for the review's second reading.
+
+### 6.6 A stored document says how it rolls back (2026-12-26)
 
 This is the pull request that §6.4 names under "Stored documents".
 

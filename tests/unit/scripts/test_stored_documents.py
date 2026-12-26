@@ -1,4 +1,4 @@
-"""``scripts/dev/stored_documents.py`` (SIP-0119 §6.5): what its author's next step rests on."""
+"""``scripts/dev/stored_documents.py`` (SIP-0119 §6.6): what its author's next step rests on."""
 
 from __future__ import annotations
 

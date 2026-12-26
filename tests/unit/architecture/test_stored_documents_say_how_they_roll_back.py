@@ -1,4 +1,4 @@
-"""A stored document whose shape changed is declared by a migration (SIP-0119 §6.5).
+"""A stored document whose shape changed is declared by a migration (SIP-0119 §6.6).
 
 A rollback puts the revision before back in service, and that revision reads the documents the newer one
 wrote. ``-- rollback:`` covers the schema; a document can change on an unchanged schema. Bug caught: a

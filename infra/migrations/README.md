@@ -41,7 +41,7 @@ If your work doesn't fit a reserved range, pick the next free hundred and add a 
 
   When in doubt it is `restore`. `tests/unit/architecture/test_new_migrations_say_how_they_roll_back.py` refuses a new
   file without the line, or with another word. The files that were there before the rule stay as they are.
-- **Declare a stored document whose shape you changed** (SIP-0119 §6.5), in the comment lines above the file's first
+- **Declare a stored document whose shape you changed** (SIP-0119 §6.6), in the comment lines above the file's first
   statement:
 
   ```sql

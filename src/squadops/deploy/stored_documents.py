@@ -1,4 +1,4 @@
-"""The JSON documents a deployment stores, and what gives each its shape (SIP-0119 §6.5).
+"""The JSON documents a deployment stores, and what gives each its shape (SIP-0119 §6.6).
 
 One entry per ``json`` or ``jsonb`` column, and one for each file the framework reads back with a strict
 or a versioned reader. The columns are held to the migrations by a test. The files are listed by hand. An

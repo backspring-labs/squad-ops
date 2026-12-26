@@ -37,6 +37,8 @@ changes it. Read that change as a change of access.
 | memory:read | admin, campaign-supervisor, campaign-triage, operator, viewer |
 | memory:replay | admin, campaign-supervisor |
 | operations:request | agent |
+| release-files:read | admin, outcome-reviewer, release-preparer |
+| release-files:submit | release-preparer |
 | scenarios:approve | admin |
 | scenarios:draft | admin, campaign-supervisor |
 | scenarios:read | admin, campaign-supervisor, campaign-triage, outcome-reviewer |

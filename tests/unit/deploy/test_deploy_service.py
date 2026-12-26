@@ -512,7 +512,7 @@ def test_a_compatible_migration_stays_and_only_the_revision_before_it_is_a_targe
 
 @pytest.mark.parametrize("said", ["restore", "compatible"])
 def test_a_rollback_over_a_document_that_changed_with_no_ddl_does_what_its_migration_says(d, said):
-    """§6.5. Bug caught: a migration that holds only its header passed over, as if nothing had changed,
+    """§6.6. Bug caught: a migration that holds only its header passed over, as if nothing had changed,
     so the older revision reads documents it can't."""
     migration = (
         f"-- 2402_policy.sql\n-- rollback: {said}\n-- document: campaigns.policy refuses-1a2b3c4d5e6f\n"

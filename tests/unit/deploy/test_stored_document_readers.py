@@ -1,4 +1,4 @@
-"""What each stored document's reader does with a key it doesn't know (SIP-0119 §6.5).
+"""What each stored document's reader does with a key it doesn't know (SIP-0119 §6.6).
 
 ``stored_documents.py`` says ``IGNORES`` or ``REFUSES`` of each, and a rollback without the owner's word
 rests on it: a document called ``IGNORES`` that is refused is found by the older revision, once it is

@@ -26,7 +26,14 @@ class Revisions:
     def __init__(self, shell: Shell, *, clone: Path, deploy: Path) -> None:
         self._shell, self._clone, self._deploy = shell, clone, deploy
 
-    def _git(self, where: Path, *args: str, ok: Sequence[int] = (0,), timeout: float = 120):
+    def _git(
+        self,
+        where: Path,
+        *args: str,
+        ok: Sequence[int] = (0,),
+        timeout: float = 120,
+        stdin: str | None = None,
+    ):
         # No hook of either directory runs, and nothing asks for a password.
         return self._shell.run(
             ["git", "-C", str(where), "-c", "core.hooksPath=/dev/null", *args],
@@ -34,6 +41,7 @@ class Revisions:
             env={"GIT_TERMINAL_PROMPT": "0"},
             ok=ok,
             timeout=timeout,
+            stdin=stdin,
         )
 
     def _read(self, *args: str) -> str:
@@ -50,6 +58,18 @@ class Revisions:
             self._clone, "merge-base", "--is-ancestor", revision, _MAIN, ok=(0, 1, 128)
         )
         return done.returncode == 0
+
+    def published_in(self, value: str) -> str | None:
+        """A file of main that holds this text, or ``None``. It goes in on git's input: any account
+        on the box can read an argument."""
+        done = self._git(
+            self._clone,
+            *("grep", "-F", "-l", "-z", "-f", "-", _MAIN, "--"),
+            ok=(0, 1),
+            stdin=f"{value}\n",
+        )
+        first = done.stdout.decode(errors="replace").split("\0")[0]
+        return first.removeprefix(f"{_MAIN}:") or None
 
     def full_commit(self, label: str) -> str | None:
         done = self._git(

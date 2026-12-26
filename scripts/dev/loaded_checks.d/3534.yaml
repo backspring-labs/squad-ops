@@ -16,7 +16,7 @@ checks:
       reads = (scenarios.get_suite_content, scenarios.get_evidence)
       print(
           {r for r, held in ROLE_SCOPES.items() if "scenarios:review" in held} == {Role.ADMIN, Role.OUTCOME_REVIEWER},
-          ROLE_SCOPES[Role.OUTCOME_REVIEWER] == {"scenarios:read", "scenarios:review"},
+          ROLE_SCOPES[Role.OUTCOME_REVIEWER] == {"scenarios:read", "scenarios:review", "release-files:read"},
           all("Scope.SCENARIOS_REVIEW" in inspect.getsource(f) and "await admit_reviewer(" in inspect.getsource(f) for f in reads),
           refused(Role.OUTCOME_REVIEWER, Role.CAMPAIGN_SUPERVISOR),
           refused(Role.OUTCOME_REVIEWER), refused(Role.ADMIN, Role.OPERATOR, Role.VIEWER),

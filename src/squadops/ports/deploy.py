@@ -1,4 +1,5 @@
-"""The deploy service's two ports (SIP-0119 §3.1): the host it deploys on, and its journal's file.
+"""The deploy service's ports (SIP-0119 §3.1): the host it deploys on, its journal's file, and what a
+release's records file is scanned against and kept in (#3547).
 
 ``DeployHostPort`` is at the grain where order matters. The service decides the order, and the
 adapter does one thing at a time, so what keeps a writer out of a restored database is decided and
@@ -11,7 +12,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
-from squadops.deploy.models import Backup, Caller
+from squadops.deploy.models import Backup, Caller, ReleaseFile, Secret, Submission
 from squadops.deploy.readings import (
     CheckRow,
     FileReading,
@@ -253,3 +254,35 @@ class DeployJournalPort(ABC):
 
     @abstractmethod
     def append(self, line: Mapping[str, object]) -> None: ...
+
+
+class ReleaseFilesPort(ABC):
+    """Every credential of the deploy, the files that were found to hold none of them, and who sent
+    which."""
+
+    @abstractmethod
+    def secrets(self) -> tuple[Secret, ...]:
+        """Each credential once, by what holds it, whatever its length. All of them, or
+        :class:`~squadops.deploy.models.NotScannable`: a list that lacks one looks like a whole one."""
+
+    @abstractmethod
+    def public(self, secrets: Sequence[Secret]) -> Mapping[str, str]:
+        """Those whose value main already publishes, by source, each with the file that holds it."""
+
+    @abstractmethod
+    def keep(self, file: ReleaseFile, content: bytes, *, at_most: int) -> None:
+        """Keep it, and no more than ``at_most`` files: the oldest goes first."""
+
+    @abstractmethod
+    def kept(self, sha256: str) -> ReleaseFile | None: ...
+
+    @abstractmethod
+    def content(self, sha256: str) -> bytes: ...
+
+    @abstractmethod
+    def note(self, submission: Submission) -> None:
+        """Add it to the submissions' record, on the disk when this returns."""
+
+    @abstractmethod
+    def noted(self) -> Sequence[Submission]:
+        """The submissions' record, oldest first."""

@@ -1,4 +1,4 @@
-"""Whether a rollback is told that a stored document changed its shape (SIP-0119 §6.5).
+"""Whether a rollback is told that a stored document changed its shape (SIP-0119 §6.6).
 
 A migration's ``-- rollback:`` line covers the schema. A JSON document can change on an unchanged
 schema: a newer revision adds a key, and the older one's reader refuses it once it is back in service.

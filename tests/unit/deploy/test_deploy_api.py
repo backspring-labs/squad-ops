@@ -24,7 +24,9 @@ from squadops.auth.models import (
 )
 from squadops.deploy.api import create_app, router
 from squadops.deploy.models import Covers
+from squadops.deploy.release_files import ReleaseFiles
 from squadops.ports.auth.authentication import AuthPort
+from squadops.ports.deploy import ReleaseFilesPort
 from tests.unit.deploy.world import A, B, C, Deployment
 
 _NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -57,6 +59,27 @@ class Realm(AuthPort):
     async def close(self) -> None: ...
 
 
+class NoFiles(ReleaseFilesPort):
+    def secrets(self):
+        return ()
+
+    def public(self, secrets):
+        return {}
+
+    def keep(self, file, content, *, at_most): ...
+
+    def kept(self, sha256):
+        return None
+
+    def content(self, sha256):
+        raise AssertionError("no file is kept here")
+
+    def note(self, submission): ...
+
+    def noted(self):
+        return ()
+
+
 def _as(role: str, *, client: str | None = None, subject: str | None = None) -> dict[str, str]:
     token = f"{client or f'{role}-client'}/{subject or f'{role}-subject'}/{role}"
     return {"Authorization": f"Bearer {token}"}
@@ -74,7 +97,13 @@ def d() -> Deployment:
 
 @pytest.fixture
 def app(d: Deployment) -> FastAPI:
-    return create_app(d.service, auth=Realm(), procedure=lambda: "# Recover\n")
+    # The release files' own tests give it a store: here it has none, and a caller gets past the scope.
+    return create_app(
+        d.service,
+        auth=Realm(),
+        procedure=lambda: "# Recover\n",
+        release_files=ReleaseFiles(NoFiles()),
+    )
 
 
 @pytest.fixture
@@ -106,13 +135,26 @@ _ROUTES = [
         {"revision": B, "covers": "deploy", "hours": 1},
         "deploys:authorize",
     ),
+    ("POST", "/api/v1/release-files", None, "release-files:submit"),
+    ("GET", "/api/v1/release-files/x", None, "release-files:read"),
+    ("GET", "/api/v1/release-files/x/content", None, "release-files:read"),
 ]
+
+#: What each resource's path names its one record by.
+_NAMED = {"/api/v1/deploys/x": "{record_id}", "/api/v1/release-files/x": "{sha256}"}
+
+
+def _template(path: str) -> str:
+    for start, name in _NAMED.items():
+        if path.startswith(start):
+            return path.replace("/x", f"/{name}", 1)
+    return path
 
 
 def test_every_route_of_the_service_is_in_the_table_above():
     """A route that is added without its scope being tried fails here."""
     served = {(m, r.path) for r in router.routes if isinstance(r, APIRoute) for m in r.methods}
-    tried = {(m, path.replace("/x", "/{record_id}")) for m, path, _, _ in _ROUTES}
+    tried = {(m, _template(path)) for m, path, _, _ in _ROUTES}
     assert served == tried | {("GET", "/health")}
 
 

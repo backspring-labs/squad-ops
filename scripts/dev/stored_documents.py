@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each stored document's fingerprint, and what a migration still has to say of it (SIP-0119 §6.5).
+"""Each stored document's fingerprint, and what a migration still has to say of it (SIP-0119 §6.6).
 
 A JSON document whose shape changed has to be declared by a migration, or a rollback can't know that the
 revision before may not read it. The rule is in ``infra/migrations/README.md``.
