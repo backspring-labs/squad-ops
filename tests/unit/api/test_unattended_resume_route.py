@@ -123,6 +123,7 @@ class _World:
         )
         cycles.list_runs.return_value = []
         app.state.campaign_progress = CampaignProgress(
+            read_engine=None,
             campaigns=self.campaigns,
             cycles=cycles,
             vault=_Vault(),

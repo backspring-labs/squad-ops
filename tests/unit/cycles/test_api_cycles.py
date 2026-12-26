@@ -1173,6 +1173,44 @@ class TestCreateReadsTheBox:
         )
 
     @pytest.mark.parametrize(
+        ("state", "status"),
+        [("calibrating", 409), ("launch_blocked", 409), ("paused", 201), ("draft", 201)],
+    )
+    async def test_a_cycle_started_by_hand_is_refused_while_a_campaign_asks_for_the_engine(
+        self, client, state, status
+    ):
+        """SIP-0109 §24fv (#3541). Bugs caught: a cycle started by hand beside a counted Campaign,
+        possible until now; one let in while the Campaign still waits, which would keep it waiting;
+        and one refused by a Campaign that isn't running."""
+        from squadops.campaigns.models import CampaignState
+        from tests.unit.campaigns.builders import campaign, move, policy
+
+        audit = SimpleNamespace(events=[])
+        audit.record = audit.events.append
+        client.app.state.audit_port = audit
+        reader = await self._reader("qwen3.8:27b", self._DECLARED, supervisor_holds=False)
+        client.app.state.box_reader = reader
+        await reader._campaigns.create_campaign(
+            campaign("cmp_counted", policy=policy(engine_reserved=True)),
+            actor="o", actor_role="o", reason="r", idempotency_key="counted",
+        )  # fmt: skip
+        if state != "draft":
+            await reader._campaigns.transition("cmp_counted", move(CampaignState.CALIBRATING, "1"))
+        if state in ("launch_blocked", "paused"):
+            await reader._campaigns.transition("cmp_counted", move(CampaignState(state), "2"))
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles", json=self._REQUEST)
+
+        assert resp.status_code == status
+        if status == 409:
+            error = resp.json()["detail"]["error"]
+            assert error["details"] == {
+                "refusal": "engine_reserved",
+                "reasons": ["the engine is reserved for campaign cmp_counted"],
+            }
+            assert len(audit.events) == 1
+
+    @pytest.mark.parametrize(
         ("resident", "digest", "holds", "status", "refusal"),
         [
             ("qwen3.8:27b", _DECLARED, True, 409, "supervisor_holds_the_box"),

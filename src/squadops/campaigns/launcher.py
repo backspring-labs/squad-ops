@@ -54,8 +54,13 @@ from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 #: launch already has a cycle, the stored one wins and the fresh one is discarded.
 BuildCycle = Callable[[LaunchIntent], Awaitable[Cycle]]
 
-#: Whether the box allows a launch now (``BoxReader.verdict``).
-BoxVerdict = Callable[[], Awaitable[LaunchVerdict]]
+#: Whether the box allows a cycle of this campaign, or of none, now (``BoxReader.verdict``). A run's
+#: start asks it.
+BoxVerdict = Callable[[str | None], Awaitable[LaunchVerdict]]
+
+#: Whether the box allows this campaign's launch now: the box's own verdict, then the engine's for a
+#: campaign that has it to itself (``EngineKeeper.ready_for``, §24fv).
+LaunchGate = Callable[[Campaign], Awaitable[LaunchVerdict]]
 
 #: The step before a launch (``BranchRebase.before_launch``): the intent to launch now, which a
 #: rebase may have replaced, or ``None`` when nothing launches now. Raises ``LaunchRefused``.
@@ -100,7 +105,7 @@ class CampaignLauncher:
         build_cycle: BuildCycle,
         *,
         actor: str,
-        box_verdict: BoxVerdict,
+        box_verdict: LaunchGate,
         before_launch: BeforeLaunch | None = None,
     ) -> None:
         self._campaigns = campaigns
@@ -150,7 +155,7 @@ class CampaignLauncher:
         campaign = await self._campaigns.get_campaign(intent.campaign_id)
         if campaign.state in HOLDING_STATES:
             return None
-        verdict = await self._box_verdict()
+        verdict = await self._box_verdict(campaign)
         if not verdict.allowed:
             await self._block(campaign, intent, verdict)
             return None
@@ -243,10 +248,10 @@ class CampaignLauncher:
                 if not launch_blocking.retry_due(campaign, log, now):
                     continue
                 transition = launch_blocking.blocked_launch_step(
-                    campaign, log, await self._box_verdict(), actor=self._actor
+                    campaign, log, await self._box_verdict(campaign), actor=self._actor
                 )
                 if transition is None:
-                    continue  # §24dw, §24fu: still waiting for the box's holder, already recorded
+                    continue  # §24dw, §24fu, §24fv: still waiting for its holder, already recorded
                 result = await self._campaigns.transition(campaign.campaign_id, transition)
                 if not result.replayed:
                     written.append(result.entry)

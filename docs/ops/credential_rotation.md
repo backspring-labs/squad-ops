@@ -233,28 +233,52 @@ attributable by its label on TensorFold's side, and untouched by the deploy key'
   else (`e4a3d20d`).
 
 **Adding, rotating or removing an operator key** is done by hand, with the file kept at mode 0600 and
-no key on a command line, in a log or in a commit. This writes `LABEL`'s line, new or replaced, and
-prints nothing. The client reads its key from the file:
+no key on a command line, in a log or in a commit. This writes `LABEL`'s line and prints nothing. The
+client reads its key from the file. The second word says what to do: `new` writes a new key, in place of
+the one it had if it had one; `keep` writes the key it has again, in the form below; `remove` takes it out.
 
 ```bash
-python3 - LABEL <<'PY'
+python3 - LABEL new <<'PY'
 import re, secrets, sys
 
-label, path = sys.argv[1], "secrets/tensorfold_api_key.txt"
+label, do, path = sys.argv[1], sys.argv[2], "secrets/tensorfold_api_key.txt"
 assert re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", label) and label != "squadops", "not a label to write"
+assert do in ("new", "keep", "remove"), "new, keep or remove"
 with open(path, "r+b", buffering=0) as keys:  # this file, never another put in its place
-    held, at = keys.read(), 0
-    line = f"{label}: {secrets.token_urlsafe(32)}\n"
-    keys.write(line.encode() if held.endswith(b"\n") else b"\n" + line.encode())
+    held, at, had = keys.read(), 0, []
     for old in held.splitlines(keepends=True):
-        if old.partition(b":")[0].strip() == label.encode():
-            keys.seek(at)
-            keys.write(b"#" * len(old.rstrip()))  # the line it had becomes a comment
+        if re.match(rb"(#\t|[ \t]*)" + re.escape(label.encode()) + rb"[ \t]*:", old):
+            had.append((at, old))
         at += len(old)
+    assert had or do == "new", "no line with that label"
+    if do != "remove":
+        key = had[-1][1].partition(b":")[2].strip() if do == "keep" else secrets.token_urlsafe(32).encode()
+        line = b" \t" + label.encode() + b": " + key + b"\n"
+        keys.write(line if held.endswith(b"\n") else b"\n" + line)
+    for at, old in had:
+        keys.seek(at)
+        keys.write(b"#" * len(old.rstrip()))  # the line it had becomes a comment, its key gone
 PY
 ```
 
-To remove a key, run the same program without its first `keys.write` line.
+**An operator's line starts with a space and a tab** (#3541, SIP-0109 §24fv). TensorFold strips both. While a counted
+Campaign has the engine to itself, the runtime switches each such line off by writing `#` over the space, and on again by
+writing the space back. `keep` gives a line written before this its new form, with the same key. What to know:
+- **A line without them can't be switched off,** so a Campaign that asks for the engine waits in `launch_blocked`, and the
+  reason names the line by its number.
+- **The supervisor's line stays on.** `SQUADOPS_ENGINE_SUPERVISOR_CLIENT` in `.env` names its label, and the runtime reads
+  it when its container is created.
+- **To take a key away, use `remove`,** or write over the key. A `#` put in front of a line by hand stays: the runtime
+  switches on only a line that starts with `#` and a tab, which is what its own switch leaves.
+- **A line left switched off** (its runtime is gone, or was moved back to a revision before this) is put back by `keep`.
+- **Don't add, rotate or remove a key while a counted Campaign runs.** A new line is answered until the next sweep, up to a
+  minute, and the Campaign's record then says that its exclusivity is contradicted.
+- **The runtime administers the engine through this file** (SIP-0109 §24fv). Its container can read every client's key here,
+  and change whom the engine answers. So whoever controls the runtime can do both. No other service is given the file. It is
+  an explicit delegation for the commissioning, until the engine has a narrower control for this. After a compromise of the
+  runtime's container, rotate every key in the file, and not the deploy's alone.
+- **The runtime is the one program that may write it by itself.** A second one isn't safe beside it: the runtime checks a line
+  and then writes it, in two steps.
 
 **A change takes effect in about a second, with no restart,** and no other client's request is
 refused meanwhile. TensorFold looks at the file at most once a second, when a request arrives
@@ -274,14 +298,16 @@ Ask the engine whether it took the change. This prints `200` for a key it accept
 doesn't, and puts no key on a command line. For a removed key, ask with the copy the client holds:
 
 ```bash
-sed -n 's/^LABEL: */Authorization: Bearer /p' secrets/tensorfold_api_key.txt \
+sed -n 's/^[[:space:]]*LABEL: */Authorization: Bearer /p' secrets/tensorfold_api_key.txt \
   | curl -s -o /dev/null -w '%{http_code}\n' -H @- http://127.0.0.1:8090/v1/models
 ```
 
 `GET /metrics` with the deploy's key counts the engine's replies since it started, by label and status
 (`tensorfold:requests_total`). A refused request is counted under `unauthenticated`.
 
-**A request on an operator key doesn't hold a Campaign's run.** The launch gate reads the engine's
+**A request on an operator key doesn't hold a Campaign's run,** unless the Campaign asked for the engine to itself
+(`policy.engine_reserved`): then that request is refused with `401` for as long as the Campaign is live, and the client
+waits and asks again. For every other Campaign, the launch gate reads the engine's
 requests in flight and reports them, and since the owner's ruling of 2026-11-01 (SIP-0109 §24cu) a
 busy engine is still a quiet box. So while the operator's client is generating, a Campaign's next
 run starts and the two share the engine. Until that ruling the run waited

@@ -17,6 +17,9 @@
 # - depends_on is replaced, not merged: the Ollama overlay makes every client wait for Ollama, and
 #   compose would start Ollama beside TensorFold for any client it recreated. The engines never run
 #   together (§5.6). Each list is the base file's, restated, and a test holds them equal.
+# - The runtime alone is given the engine's key file, writable (SIP-0109 §24fv, #3541). While a counted
+#   Campaign has the engine to itself it switches the other clients' lines off, one byte each, in
+#   place. It is the same file the engine's container has mounted, so it is mounted and never copied.
 x-on-tensorfold: &on-tensorfold
   SQUADOPS__LLM__PROVIDER: tensorfold
   SQUADOPS__LLM__URL: http://tensorfold:8080
@@ -33,7 +36,14 @@ x-after-infrastructure: &after-infrastructure
 
 services:
   runtime-api:
-    environment: *on-tensorfold
+    environment:
+      <<: *on-tensorfold
+      SQUADOPS__LLM__CLIENTS_FILE: /run/engine_clients
+      # The label of the key a Campaign's supervisor calls the engine with. Empty is allowed: only a
+      # Campaign that asks for the engine to itself needs it, and its launch waits and says so.
+      SQUADOPS__LLM__SUPERVISOR_CLIENT: ${SQUADOPS_ENGINE_SUPERVISOR_CLIENT:-}
+    volumes:
+      - ./secrets/tensorfold_api_key.txt:/run/engine_clients
     depends_on: !override
       postgres:
         condition: service_healthy

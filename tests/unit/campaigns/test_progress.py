@@ -135,6 +135,7 @@ class _World:
         self.verdict = verdict
         self.now = NOW + timedelta(hours=1)
         self.progress = CampaignProgress(
+            read_engine=None,
             campaigns=self.campaigns,
             cycles=self.cycles,
             vault=_Vault(),

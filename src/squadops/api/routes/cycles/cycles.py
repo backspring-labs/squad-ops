@@ -1042,11 +1042,12 @@ async def create_cycle(
 
     SIP-0109 §9.3 (#1802): the box is read first. While the supervisor holds it, or an engine
     holds a model the active deploy did not declare, the launch is refused with a 409 that
-    names the refusal and its reasons, and the refusal is a security-audit event. A campaign's
+    names the refusal and its reasons, and the refusal is a security-audit event. So is one
+    while a live campaign asks for the engine to itself (§24fv). A campaign's
     own launches are refused by its launcher instead, as a ``launch_blocked`` row.
     """
 
-    verdict = await get_box_reader(request).verdict()
+    verdict = await get_box_reader(request).verdict(None)
     if not verdict.allowed:
         _audit_launch_refused(request, identity, project_id, verdict)
         raise HTTPException(

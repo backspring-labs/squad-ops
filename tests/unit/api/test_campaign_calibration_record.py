@@ -185,6 +185,7 @@ def _never_assessed(cycle_id: str):
 
 def _progress(world: _World, vault_dir, branch: CampaignBranch | None = None) -> CampaignProgress:
     return CampaignProgress(
+        read_engine=None,
         campaigns=world.campaigns,
         cycles=world.cycles,
         vault=FilesystemArtifactVault(vault_dir),
