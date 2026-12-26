@@ -503,6 +503,18 @@ class PostgresCycleRegistry(CycleRegistryPort):
             )
         return status.endswith(" 1")
 
+    async def runs_in_status(
+        self, statuses: Sequence[RunStatus]
+    ) -> tuple[tuple[str, str | None], ...]:
+        async with self._retry.acquire(self._pool) as conn:
+            rows = await conn.fetch(
+                "SELECT r.run_id, c.campaign_id FROM cycle_runs r "
+                "JOIN cycle_registry c ON c.cycle_id = r.cycle_id "
+                "WHERE r.status = ANY($1::text[]) ORDER BY c.created_at, r.run_number",
+                [s.value for s in statuses],
+            )
+        return tuple((row["run_id"], row["campaign_id"]) for row in rows)
+
     async def update_run_status(
         self, run_id: str, status: RunStatus, *, failure_reason: str | None = None
     ) -> Run:

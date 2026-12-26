@@ -66,6 +66,9 @@ class BoxLease:
     deploy_id: str | None = None
     #: When a deploy nobody has finished is overdue. The hold goes on past it.
     overdue_at: datetime | None = None
+    #: When the runs were read again after a deploy took the box, and none was running. Until then
+    #: the hold is provisional: it keeps every launch out, and the deploy may change nothing yet.
+    confirmed_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if (self.holder in EXPIRING_HOLDERS) != (self.expires_at is not None):
@@ -77,6 +80,8 @@ class BoxLease:
             raise ValueError(
                 "a deploy's hold, and only one, names its deploy and when it is overdue"
             )
+        if self.confirmed_at is not None and not deploys:
+            raise ValueError("only a deploy's hold is confirmed")
         if deploys and self.campaign_id is not None:
             raise ValueError("a deploy's hold is held outside every campaign")
 

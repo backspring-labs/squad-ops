@@ -4,8 +4,11 @@ with the deploy service's identity."""
 
 from __future__ import annotations
 
+import asyncio
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 
 from squadops.auth.models import Role
@@ -68,15 +71,16 @@ def test_a_deploy_holds_the_box_until_it_gives_it_back_and_every_change_is_kept(
         "seq": 1, "operation": "acquire", "outcome": "applied", "deploy_id": "deploy-7",
         "actor": "svc", "actor_role": "deploy-service", "reason": "a deploy",
         "idempotency_key": "t1", "committed_at": entry["committed_at"], "overdue_at": OVERDUE,
-        "supersedes": None, "refusal": None, "reasons": [],
+        "supersedes": None, "held_since": entry["committed_at"], "refusal": None, "reasons": [],
     }  # fmt: skip
     lease = taken.json()["lease"]
     assert lease == {
         "holder": "deploy", "held_by": "svc", "campaign_id": None,
         "acquired_at": entry["committed_at"], "expires_at": None, "supervisor_holds": False,
         "operator_holds": False, "deploy_holds": True, "deploy_id": "deploy-7",
-        "overdue_at": OVERDUE, "overdue": False,
+        "overdue_at": OVERDUE, "overdue": False, "confirmed_at": lease["confirmed_at"],
     }  # fmt: skip
+    assert lease["confirmed_at"] is not None
     assert (retried.status_code, retried.json()["replayed"], retried.json()["entry"]) == (
         200, True, entry
     )  # fmt: skip
@@ -86,25 +90,27 @@ def test_a_deploy_holds_the_box_until_it_gives_it_back_and_every_change_is_kept(
     )  # fmt: skip
     status, code, details = _refusal(not_its)
     assert (status, code, details["seq"], details["refusal"]) == (
-        409, "DEPLOY_HOLD_REFUSED", 2, "not_hold_holder"
+        409, "DEPLOY_HOLD_REFUSED", 3, "not_hold_holder"
     )  # fmt: skip
     assert [r.split(",")[0] for r in details["reasons"]] == ["the deploy deploy-7 holds the box"]
     assert _refusal(not_its_again)[2] == details
     assert (given.status_code, given.json()["lease"]["holder"]) == (200, "squad")
     assert _refusal(nobodys)[2] == {
-        "seq": 4, "refusal": "not_hold_holder", "reasons": ["the squad holds the box"],
+        "seq": 5, "refusal": "not_hold_holder", "reasons": ["the squad holds the box"],
     }  # fmt: skip
     assert (read["lease"]["holder"], read["log"]) == ("squad", [])
     assert [
         (e["seq"], e["operation"], e["deploy_id"], e["refusal"]) for e in read["deploy_hold_log"]
     ] == [
-        (4, "release", "deploy-7", "not_hold_holder"),
-        (3, "release", "deploy-7", None),
-        (2, "release", "deploy-8", "not_hold_holder"),
+        (5, "release", "deploy-7", "not_hold_holder"),
+        (4, "release", "deploy-7", None),
+        (3, "release", "deploy-8", "not_hold_holder"),
+        (2, "confirm", "deploy-7", None),
         (1, "acquire", "deploy-7", None),
     ]
     assert [(e.action, e.result, dict(e.metadata)["deploy_id"]) for e in world.audit.events] == [
         ("box.deploy_hold_acquire", "success", "deploy-7"),
+        ("box.deploy_hold_confirm", "success", "deploy-7"),
         ("box.deploy_hold_acquire", "denied", "deploy-8"),
         ("box.deploy_hold_release", "denied", "deploy-8"),
         ("box.deploy_hold_release", "denied", "deploy-8"),
@@ -230,25 +236,183 @@ def test_the_operator_cannot_take_or_give_back_a_deploys_box(world):
     assert _refusal(given)[2]["refusal"] == "not_lease_holder"
 
 
-def test_a_run_that_starts_as_the_box_is_taken_gets_the_box_back(world):
-    """Bug caught: a run admitted between the reading of the runs and the hold, whose containers the
-    deploy then stops under it (#3532)."""
-    readings = [(), ("run_late",)]
+class _Readings:
+    """What each reading of the runs finds, in order. An exception is a reading that never came
+    back. The last one stands from then on."""
+
+    def __init__(self, *found: tuple[str, ...] | Exception) -> None:
+        self.found = list(found)
+
+    async def __call__(self) -> tuple[str, ...]:
+        reading = self.found.pop(0) if len(self.found) > 1 else self.found[0]
+        if isinstance(reading, Exception):
+            raise reading
+        return reading
+
+
+LATE = ("run_late",)
+
+
+def _log(world) -> list[tuple[str, str]]:
+    world.identity = _identity(Role.ADMIN, user="ada")
+    rows = world.client.get("/api/v1/box/lease").json()["deploy_hold_log"]
+    world.identity = _identity(Role.DEPLOY_SERVICE, user="svc")
+    return [(e["operation"], e["outcome"]) for e in reversed(rows)]
+
+
+@pytest.mark.parametrize("key", ["t1", "t2"], ids=["the same request again", "a new request"])
+async def test_a_run_that_starts_as_the_box_is_taken_gets_the_box_back_and_stays_the_answer(
+    world, key
+):
+    """Bugs caught: a run admitted between the reading of the runs and the hold, whose containers the
+    deploy then stops under it (#3532); and the refusal lost on a retry, which answered 200 with the
+    squad holding the box (the outside review of #3840)."""
+    world.box.runs_running_or_queued = _Readings((), LATE)
+    refused = _refusal(_take(world, "deploy-7", "t1"))
+    assert refused[:2] == (409, "DEPLOY_HOLD_REFUSED")
+    assert (refused[2]["refusal"], refused[2]["reasons"]) == ("run_in_flight", ["run run_late"])
+    assert (await world.campaigns.box_lease()).holder == "squad"
+
+    again = _refusal(_take(world, "deploy-7", key))
+
+    assert (again[2]["refusal"], again[2]["reasons"]) == ("run_in_flight", ["run run_late"])
+    assert (await world.campaigns.box_lease()).holder == "squad"
+    if key == "t1":
+        assert again == refused
+        assert _log(world) == [("acquire", "applied"), ("confirm", "refused")]
+
+
+async def test_the_answer_of_a_box_given_back_outlives_the_run_and_a_later_hold(world):
+    """Bug caught: the retry of a request that was refused answered from the hold that a later
+    request took, so whoever sent the first one goes on as if it held the box."""
+    world.box.runs_running_or_queued = _Readings((), LATE, ())
+    refused = _refusal(_take(world, "deploy-7", "t1"))
+    assert _take(world, "deploy-7", "t2").json()["lease"]["confirmed_at"] is not None
+
+    assert _refusal(_take(world, "deploy-7", "t1")) == refused
+    assert (await world.campaigns.box_lease()).deploy_id == "deploy-7"
+
+
+@pytest.mark.parametrize("key", ["t1", "t2"], ids=["the same request again", "a new request"])
+@pytest.mark.parametrize("cut_short", [1, 2], ids=["once", "twice"])
+@pytest.mark.parametrize("found", [(), LATE], ids=["nothing runs", "a run started meanwhile"])
+async def test_a_hold_whose_second_reading_never_came_is_read_before_it_is_anybodys(
+    world, key, cut_short, found
+):
+    """Bug caught: the request stopped between taking the box and reading the runs again. The retry
+    found the box taken, and was told that the deploy holds it beside a run that nobody had looked
+    for (the outside review of #3840, reproduced there with both keys)."""
+    lost = ConnectionError("the registry went away")
+    world.box.runs_running_or_queued = _Readings(*[(), lost] * cut_short, found)
+    for earlier in ("t1", "t5")[:cut_short]:
+        with pytest.raises(ConnectionError):
+            _take(world, "deploy-7", earlier)
+    provisional = await world.campaigns.box_lease()
+    assert (provisional.deploy_id, provisional.confirmed_at) == ("deploy-7", None)
+
+    response = _take(world, "deploy-7", key)
+
+    held = await world.campaigns.box_lease()
+    if found:
+        assert _refusal(response)[2]["refusal"] == "run_in_flight"
+        assert held.holder == "squad"
+    else:
+        assert response.status_code == 200, response.json()
+        assert response.json()["lease"]["confirmed_at"] is not None
+        assert (held.deploy_id, held.acquired_at) == ("deploy-7", provisional.acquired_at)
+
+
+@pytest.mark.parametrize(
+    "ended_by", ["a takeover", "its release", "its release, and the box taken anew"]
+)
+async def test_a_hold_that_ended_before_it_was_confirmed_is_never_answered_with_success(
+    world, ended_by
+):
+    """Bug caught: the retry of a request that was cut short, answered from its row in the log when
+    the box is another deploy's or the squad's by then."""
+    world.box.runs_running_or_queued = _Readings((), ConnectionError("gone"), ())
+    with pytest.raises(ConnectionError):
+        _take(world, "deploy-7", "t1")
+    if ended_by == "a takeover":
+        assert _take(world, "deploy-8", "t2", supersedes="deploy-7").status_code == 200
+    else:
+        assert _give_back(world, "deploy-7", "r1").status_code == 200
+    if ended_by.endswith("taken anew"):
+        assert _take(world, "deploy-7", "t2").status_code == 200
+    held = await world.campaigns.box_lease()
+
+    first, again = (_refusal(_take(world, "deploy-7", "t1")) for _ in range(2))
+
+    assert (first[2]["refusal"], again) == ("not_hold_holder", first)
+    assert await world.campaigns.box_lease() == held
+
+
+async def test_a_takeover_of_a_hold_nobody_confirmed_makes_the_reading_that_is_missing(world):
+    """Bug caught: a second try of a deploy, which takes the hold over from the first and never reads
+    the runs, so a request that was cut short is all it takes to deploy beside one."""
+    world.box.runs_running_or_queued = _Readings((), ConnectionError("gone"), LATE)
+    with pytest.raises(ConnectionError):
+        _take(world, "deploy-7", "t1")
+
+    refused = _refusal(_take(world, "deploy-8", "t2", supersedes="deploy-7"))
+
+    assert (refused[2]["refusal"], refused[2]["reasons"]) == ("run_in_flight", ["run run_late"])
+    assert (await world.campaigns.box_lease()).holder == "squad"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "answers", "holder"),
+    [
+        (LATE, (), (409, 409), "squad"),
+        ((), LATE, (200, 200), "deploy"),
+        (LATE, LATE, (409, 409), "squad"),
+        ((), (), (200, 200), "deploy"),
+    ],
+    ids=["the first finds a run", "the second finds one", "both do", "neither does"],
+)
+async def test_two_requests_of_one_deploy_at_once_get_one_answer(
+    world, first, second, answers, holder
+):
+    """Both have the box taken and neither has read again when the other does. Bugs caught: the one
+    that found nothing told it holds a box that the other gave back; and a hold that one was told is
+    confirmed, given back under it by the other."""
+    app = world.client.app
+    asking: ContextVar[str] = ContextVar("asking")
+    both_in, first_done = asyncio.Event(), asyncio.Event()
+    seen: list[str] = []
 
     async def read() -> tuple[str, ...]:
-        return readings.pop(0)
+        """The first reading of each request finds nothing. The second waits until both are in, and
+        the second request's until the first's answer is out."""
+        name = asking.get()
+        seen.append(name)
+        if seen.count(name) == 1:
+            return ()
+        if sum(seen.count(n) == 2 for n in ("a", "b")) == 2:
+            both_in.set()
+        await both_in.wait()
+        if name == "b":
+            await first_done.wait()
+        return first if name == "a" else second
 
     world.box.runs_running_or_queued = read
-    status, code, details = _refusal(_take(world, "deploy-7", "t1"))
-    assert (status, code) == (409, "DEPLOY_HOLD_REFUSED")
-    assert (details["refusal"], details["reasons"]) == ("run_in_flight", ["run run_late"])
-    world.identity = _identity(Role.ADMIN, user="ada")
-    held = world.client.get("/api/v1/box/lease").json()
-    assert held["lease"]["holder"] == "squad"
-    assert [(e["operation"], e["outcome"]) for e in held["deploy_hold_log"]] == [
-        ("release", "applied"),
-        ("acquire", "applied"),
-    ]
+
+    async def ask(name: str) -> int:
+        asking.set(name)
+        change = {"deploy_id": "deploy-7", "overdue_at": OVERDUE, "reason": "a deploy"}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://runtime"
+        ) as client:
+            answer = await client.post(URL, json=change | {"idempotency_key": name})
+        if name == "a":
+            first_done.set()
+        return answer.status_code
+
+    got = await asyncio.wait_for(asyncio.gather(ask("a"), ask("b")), timeout=20)
+
+    assert tuple(got) == answers
+    lease = await world.campaigns.box_lease()
+    assert (lease.holder, lease.confirmed_at is not None) == (holder, holder == "deploy")
 
 
 def test_a_deploy_that_holds_the_box_moves_with_runs_waiting_behind_it(world):

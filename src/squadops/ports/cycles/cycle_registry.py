@@ -134,6 +134,16 @@ class CycleRegistryPort(ABC):
         """
 
     @abstractmethod
+    async def runs_in_status(
+        self, statuses: Sequence[RunStatus]
+    ) -> tuple[tuple[str, str | None], ...]:
+        """Every run in one of ``statuses`` now, in any project and however many there are: its id,
+        and its cycle's campaign or ``None``. In the order their cycles were created.
+
+        One reading, with no page: whoever gives the box away reads this, and a run left out is one
+        whose services are stopped under it."""
+
+    @abstractmethod
     async def update_run_status(
         self, run_id: str, status: RunStatus, *, failure_reason: str | None = None
     ) -> Run:

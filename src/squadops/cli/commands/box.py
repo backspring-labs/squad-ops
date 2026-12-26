@@ -66,6 +66,7 @@ def deploy_hold_line(lease: dict | None) -> str | None:
     return (
         f"the deploy {lease['deploy_id']} holds the box since {lease['acquired_at']}, until the "
         f"deploy service gives it back; {overdue}"
+        + ("" if lease["confirmed_at"] else "; not confirmed, so the deploy has changed nothing")
     )
 
 

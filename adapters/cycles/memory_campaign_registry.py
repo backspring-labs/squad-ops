@@ -131,13 +131,15 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
             refusal, reasons = deploy_hold.deploy_hold_refusal(
                 change, self._lease, now, runs_in_flight=runs_in_flight, live_campaigns=live
             )
+            lease = deploy_hold.deploy_held(change, self._lease, now, refusal)
             entry = deploy_hold.deploy_hold_entry(
-                change, len(self._deploy_hold_log) + 1, now, refusal, reasons
+                change, len(self._deploy_hold_log) + 1, now, refusal, reasons, lease=lease
             )
             self._deploy_hold_log.append(entry)
+            if lease is not None:
+                self._lease = lease
             if refusal is not None:
                 raise deploy_hold.DeployHoldRefused(entry)
-            self._lease = deploy_hold.deploy_held(change, self._lease, now)
             return deploy_hold.DeployHoldResult(entry, False, self._lease)
 
     async def pending_launch_intents(self) -> list[LaunchIntent]:

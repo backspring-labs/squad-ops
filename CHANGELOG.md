@@ -25,7 +25,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
     launches and no run starts. The hold has no expiry: a Campaign's launch waits without spending its attempts, and a
     queued run waits for as long as it lasts. It is refused while a run is in flight or a Campaign is live, a paused or an
-    escalated one included.
+    escalated one included. The runs are read again once the box is taken, and the request succeeds only when that reading
+    found none (`confirmed_at`), however often it was cut short and sent again.
+  - What is running or queued is read by one query over every run. A run in a cycle behind its project's 500 newest was
+    missed, and the box read as free: for a deploy, for the operator's lease and for a launch.
   - `GET /health/deploy`, with no login: the latest deploy record, each service's revision, what its verification read, and
     the deploy that holds the box.
   - `POST /api/v1/deploy-records/{id}/verifications` records what a verifier read. The deploy record isn't changed.
