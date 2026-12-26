@@ -110,9 +110,24 @@ def _long_running() -> list[Path]:
     return [u for u in _units() if not u.with_suffix(".timer").exists()]
 
 
-def test_the_watchdog_is_a_long_running_unit():
+def test_the_long_running_units_are_these():
     """The list below is the units with no timer; an empty one would pass vacuously."""
-    assert [u.name for u in _long_running()] == ["squadops-memory-watchdog.service"]
+    assert [u.name for u in _long_running()] == [
+        "squadops-campaign-logs.service",
+        "squadops-memory-watchdog.service",
+    ]
+
+
+def test_the_log_archives_unit_can_write_its_own_directory_and_nothing_else():
+    """It runs as the deploy's account, beside every checkout and key that account holds, and all it
+    does is copy logs (#3536). Bug caught: an edit that gives it the run of the disk."""
+    body = _SYSTEMD.joinpath("squadops-campaign-logs.service").read_text(encoding="utf-8")
+
+    assert re.findall(r"^(ProtectSystem|ReadWritePaths|NoNewPrivileges)=(.*)$", body, re.M) == [
+        ("NoNewPrivileges", "yes"),
+        ("ProtectSystem", "strict"),
+        ("ReadWritePaths", "__REPO_ROOT__/var/campaign_logs"),
+    ]
 
 
 @pytest.mark.parametrize("unit", _long_running(), ids=lambda p: p.name)
