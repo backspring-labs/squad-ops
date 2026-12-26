@@ -317,12 +317,14 @@ def campaigns(box, monkeypatch):
         ),
     )
     runs, logs = box / "var" / "campaigns", box / "var" / "campaign_logs"
-    _write(logs / "cmp_line" / "cyc_1" / "squadops-neo.log", "a window\n")
+    _write(logs / "cmp_line" / "cyc_1" / "squadops-neo.0123456789abcdef.log", "a window\n")
     _write(runs / "cmp_line" / "proofs" / "1802-live-lease-proof.log", "5 of 5\n")
     _write(runs / "cmp_line.archive.log", "cyc_1: 10 bytes\n")
     _write(runs / "cmp_prior" / "logs" / "x.log", "an earlier line's\n")
     _write(runs / "cmp_next" / "logs" / "x.log", "a later line's\n")
-    _write(logs / "cmp_operator" / "cyc_9" / "squadops-neo.log", "an operator's own\n")
+    _write(
+        logs / "cmp_operator" / "cyc_9" / "squadops-neo.0123456789abcdef.log", "an operator's own\n"
+    )
     window = (datetime.fromisoformat(_SINCE), datetime.fromisoformat(_UNTIL))
     monkeypatch.setattr(attach, "tag_window", lambda _main, _tag: window)
     return box
@@ -348,7 +350,7 @@ def test_the_lines_campaigns_are_carried_and_every_other_is_left_and_named(
     with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
         names = sorted(n.removeprefix("squadops-1.8.1-records/") for n in tar.getnames())
     assert [n for n in names if n.startswith("var/campaign")] == [
-        "var/campaign_logs/cmp_line/cyc_1/squadops-neo.log",
+        "var/campaign_logs/cmp_line/cyc_1/squadops-neo.0123456789abcdef.log",
         "var/campaigns/cmp_line.archive.log",
         "var/campaigns/cmp_line/proofs/1802-live-lease-proof.log",
     ]
@@ -366,7 +368,7 @@ def test_a_credential_in_a_campaigns_log_refuses_the_upload(
     """Bug this catches: the campaigns' log windows (container logs, the likeliest place for a
     token) added to a public tarball outside the scan."""
     jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJlLXZhbHVl"
-    log = "var/campaign_logs/cmp_line/cyc_1/squadops-neo.log"
+    log = "var/campaign_logs/cmp_line/cyc_1/squadops-neo.0123456789abcdef.log"
     _write(campaigns / log, f"ok\nBearer {jwt}\n")
     monkeypatch.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
 

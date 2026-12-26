@@ -84,7 +84,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     It leaves out every entry that names other work or a held-out evaluation, and every one that names nothing if
     another cycle ran just then. It takes every credential out.
   - A window stays open until its last margin is over and every container's log was read. A log that couldn't be read is
-    named, never written as an empty one, and what was read of it before stays.
+    named, never written as an empty one, and what was read of it before stays. A pass can be stopped at any point: a
+    log's file is never changed, and the manifest names the current one.
   - The archive and the scan of a release's records refuse to go on when one container's credentials can't be read. They
     class each value by itself, so a published value no longer hides a private one that has the same name.
   - The scan of a release's records also looks for GitHub tokens.

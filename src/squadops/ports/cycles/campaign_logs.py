@@ -26,8 +26,8 @@ class ArchivedLog:
     sha256: str
     #: How far into the window it goes. The rest is read at a later pass.
     read_to: datetime
-    #: The container was recreated after the window opened. Of the lines from before, it holds only
-    #: what a pass had read by then.
+    #: The container was recreated after the window opened. Of the lines from before, it holds at
+    #: most what a pass had read by then.
     lost: bool
     #: Entries left out: they name other work, or name nothing and another cycle ran just then.
     left_out: int

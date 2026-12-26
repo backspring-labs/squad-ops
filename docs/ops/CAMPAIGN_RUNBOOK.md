@@ -84,10 +84,12 @@ version names its backlog item and carries the goal and expected results it is j
 
 **Start the log archive with the campaign** (#1710). The containers' logs are the triage
 evidence, and the next rebuild destroys them. The archive keeps each cycle's window under
-`var/campaign_logs/<campaign_id>/<cycle_id>/`, with a manifest naming its window, each file's
-sha256, and any window already lost to a rebuild. A run's revision forms do not depend on it: they
-are kept on the run's summary and carried in the evidence package. `--follow` ends about five minutes after the
-campaign's last run, when each window is whole.
+`var/campaign_logs/<campaign_id>/<cycle_id>/`, with a manifest naming its window, each container's file and its
+sha256, and any window already lost to a rebuild. A file's name carries the start of its digest, so read the manifest to
+know which file is a container's. The archive can be stopped at any point: the logs it last published stay whole, and
+the next pass goes on from them. A run's revision forms do not depend on it: they are kept on the run's summary and
+carried in the evidence package. `--follow` ends about five minutes after the campaign's last run, when each window is
+whole.
 
 - **The host unit does this for every campaign,** once it is installed on the box:
   `scripts/dev/ops/install_host_unit.sh squadops-campaign-logs` (it needs sudo). Without it, somebody with a shell on
@@ -101,6 +103,8 @@ campaign's last run, when each window is whole.
   container isn't there, or Docker refused. It isn't a quiet container. The next pass asks again, so read why before the
   next rebuild. `nothing was archived on this pass` means that Docker, Postgres or the deploy's credentials couldn't be
   read. What was archived before stays.
+- **`isn't as it was written` in its output** means that somebody or something changed a log's file, or removed it.
+  Nothing of it is kept. Docker is asked again for all it still holds, and the log is `lost` when that isn't everything.
 
 ---
 

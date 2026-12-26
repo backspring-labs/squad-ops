@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -73,20 +74,34 @@ class _Audit:
 
 def _archive(root: Path, campaign_id: str, cycle_id: str, text: str, **manifest) -> Path:
     folder = root / campaign_id / cycle_id
-    folder.mkdir(parents=True)
-    (folder / "squadops-neo.log").write_text(text)
+    folder.mkdir(parents=True, exist_ok=True)
+    sha256 = hashlib.sha256(text.encode()).hexdigest()
+    file = f"squadops-neo.{sha256[:16]}.log"
+    (folder / file).write_text(text)
     stamp = datetime(2026, 10, 3, 15, tzinfo=UTC).isoformat()
     log = {
-        "bytes": len(text), "sha256": hashlib.sha256(text.encode()).hexdigest(),
+        "file": file, "bytes": len(text), "sha256": sha256,
         "read_to": stamp, "lost": False, "left_out": 3, "credentials_removed": 1,
     }  # fmt: skip
     whole = {
-        "format": 3, "campaign_id": campaign_id, "cycle_id": cycle_id, "since": stamp,
+        "format": 4, "campaign_id": campaign_id, "cycle_id": cycle_id, "since": stamp,
         "until": stamp, "ended": True, "complete": True, "archived_at": stamp, "not_collected": [],
         "files": {"squadops-neo": log},
     }  # fmt: skip
     (folder / "manifest.json").write_text(json.dumps(whole | manifest))
     return folder
+
+
+def _log(folder: Path) -> Path:
+    """The file the manifest there names."""
+    manifest = json.loads((folder / "manifest.json").read_text())
+    return folder / manifest["files"]["squadops-neo"]["file"]
+
+
+def _recorded(folder: Path, **changes) -> None:
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["files"]["squadops-neo"] |= changes
+    (folder / "manifest.json").write_text(json.dumps(manifest))
 
 
 class _World:
@@ -241,19 +256,30 @@ def test_another_campaigns_folder_under_ours_is_not_served(w):
 
 
 def _changed(w):
-    (w.ours / "squadops-neo.log").write_text(LINE + "added by hand\n")
+    _log(w.ours).write_text(LINE + "added by hand\n")
+
+
+def _secret(w) -> tuple[Path, str]:
+    secret = w.root.parent / "db_password"
+    secret.write_text("wax-lantern-9")
+    return secret, hashlib.sha256(secret.read_bytes()).hexdigest()
 
 
 def _linked(w):
     """Whoever can plant a link can write its target's digest beside it."""
-    secret = w.root.parent / "db_password"
-    secret.write_text("wax-lantern-9")
-    (w.ours / "squadops-neo.log").unlink()
-    (w.ours / "squadops-neo.log").symlink_to(secret)
-    manifest = json.loads((w.ours / "manifest.json").read_text())
-    digest = hashlib.sha256(secret.read_bytes()).hexdigest()
-    manifest["files"]["squadops-neo"]["sha256"] = digest
-    (w.ours / "manifest.json").write_text(json.dumps(manifest))
+    secret, digest = _secret(w)
+    _log(w.ours).unlink()
+    _log(w.ours).symlink_to(secret)
+    _recorded(w.ours, sha256=digest)
+
+
+def _named_outside(w):
+    _recorded(w.ours, sha256=_secret(w)[1], file="../../../db_password")
+
+
+def _named_by_its_whole_path(w):
+    secret, digest = _secret(w)
+    _recorded(w.ours, sha256=digest, file=str(secret))
 
 
 def _folder_linked(w):
@@ -277,7 +303,7 @@ def _undated(w):
 
 
 def _cut_short(w):
-    (w.ours / "manifest.json").write_text('{"format": 3, "files"')
+    (w.ours / "manifest.json").write_text('{"format": 4, "files"')
 
 
 @pytest.mark.parametrize(
@@ -285,21 +311,21 @@ def _cut_short(w):
     [
         (_changed, "windows"),
         (_linked, "windows"),
+        (_named_outside, "unreadable"),
+        (_named_by_its_whole_path, "unreadable"),
         (_folder_linked, "unreadable"),
         (_older, "unreadable"),
         (_another_cycles, "unreadable"),
         (_cut_short, "unreadable"),
         (_undated, "unreadable"),
     ],
-    ids=["edited", "a-link-to-a-secret", "a-linked-folder", "from-before-anything-was-taken-out",
-         "another-cycles-manifest", "a-manifest-cut-short", "a-date-that-isnt-one"],
+    ids=["edited", "a-link-to-a-secret", "a-name-that-leads-out", "a-whole-path", "a-linked-folder",
+         "from-before-anything-was-taken-out", "another-cycles-manifest", "a-manifest-cut-short", "a-date-that-isnt-one"],
 )  # fmt: skip
-def test_a_file_that_isnt_the_one_the_archive_recorded_is_never_served(
-    w, monkeypatch, broken, listed_as
-):
+def test_a_file_that_isnt_the_one_the_archive_recorded_is_never_served(w, broken, listed_as):
     """Bugs caught: a file with a credential in it, put there by hand or by the archive before it
-    took them out; and a link, which in the container leads to the runtime's own secrets."""
-    monkeypatch.setattr("adapters.cycles.filesystem_campaign_logs._REPLACING_S", 0)
+    took them out; and a link or a file's name, which in the container leads to the runtime's own
+    secrets."""
     broken(w)
     reader = w.as_("reader", Role.OUTCOME_REVIEWER)
 
@@ -311,22 +337,21 @@ def test_a_file_that_isnt_the_one_the_archive_recorded_is_never_served(
     assert named == [CYCLE]
 
 
-def test_a_log_read_while_the_archive_replaces_it_is_read_again(w, monkeypatch):
-    """The archive moves the files, then the manifest. Bug caught: a reader that meets the moment
-    between the two told that the file was tampered with."""
-    from adapters.cycles import filesystem_campaign_logs as reading
+def test_a_log_that_a_newer_one_replaces_while_it_is_read_is_read_again(w, monkeypatch):
+    """The archive publishes a new manifest, then removes the files it doesn't name. Bug caught: a
+    reader that had read the manifest before it told that the file was tampered with."""
+    newer, old, opened = LINE + "2026-10-03 and lit\n", _log(w.ours), os.open
 
-    newer = LINE + "2026-10-03 and lit\n"
-    (w.ours / "squadops-neo.log").write_text(newer)
+    def after_a_pass(path, *args, **kwargs):
+        if Path(path) == old and old.exists():
+            _archive(w.root, OURS, CYCLE, newer)
+            old.unlink()
+        return opened(path, *args, **kwargs)
 
-    async def the_archive_finishes(_seconds):
-        manifest = json.loads((w.ours / "manifest.json").read_text())
-        manifest["files"]["squadops-neo"]["sha256"] = hashlib.sha256(newer.encode()).hexdigest()
-        (w.ours / "manifest.json").write_text(json.dumps(manifest))
-
-    monkeypatch.setattr(reading.asyncio, "sleep", the_archive_finishes)
+    monkeypatch.setattr(os, "open", after_a_pass)
 
     assert w.as_("reader", Role.OUTCOME_REVIEWER).get(LOG).text == newer
+    assert not old.exists()
 
 
 def test_a_deploy_with_no_archive_says_so_and_an_unknown_campaign_is_not_found(tmp_path, w):

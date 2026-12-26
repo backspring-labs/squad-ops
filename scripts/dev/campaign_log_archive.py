@@ -8,9 +8,16 @@ recreated, and a framework fix between campaigns recreates every one.
 
 For each cycle the campaign launched, every container's log window (the cycle's first run start
 to its last run end, with a margin either side) is written to
-``var/campaign_logs/<campaign>/<cycle>/<container>.log``. A ``manifest.json`` beside them records
-each file's window, size and sha256. A cycle's window is read again on each pass, until its runs have
-all ended, its last margin is over and every container's log was read whole. Then it is left alone.
+``var/campaign_logs/<campaign>/<cycle>/``. A ``manifest.json`` beside the logs names each container's
+file, and records its window, size and sha256. A cycle's window is read again on each pass, until its
+runs have all ended, its last margin is over and every container's log was read whole. Then it is left
+alone.
+
+**A pass can be stopped at any point, and nothing that was published is lost.** A log's file is written
+once and never changed: its name carries its digest (``<container>.<start of its sha256>.log``), so a
+newer log is a new file. Replacing ``manifest.json`` publishes them all at once. The files it no longer
+names are removed after that. A pass that is stopped before it leaves the last manifest, and each file
+that one names, whole for the next pass and for a reader.
 
 **A log that couldn't be read is never written as an empty one.** The manifest names its container
 (``not_collected``), what an earlier pass read of it stays, and the next pass asks again. What was
@@ -86,7 +93,7 @@ REPO = main_checkout(Path(__file__).resolve().parents[2])
 ARCHIVE = Path("var") / "campaign_logs"
 #: The manifest's shape. The runtime serves this one only, so a file written before the lines and
 #: credentials were taken out is never served.
-FORMAT = 3
+FORMAT = 4
 CONTAINERS = (
     "squadops-runtime-api",
     "squadops-max",
@@ -96,6 +103,10 @@ CONTAINERS = (
     "squadops-eve",
     "squadops-data",
 )
+#: A log's file, as this script names it. No other name in a manifest is read, and no other file in the
+#: folder is removed, but for what a stopped pass left half-written (``.part``).
+_LOG_FILE = re.compile(rf"(?:{'|'.join(CONTAINERS)})\.[0-9a-f]{{16}}\.log")
+MANIFEST = "manifest.json"
 #: Before a cycle's first run and after its last: a dispatch logged a moment before the run's
 #: start stamp, and a reply logged after its end, are the cycle's lines too.
 MARGIN = timedelta(minutes=2)
@@ -298,7 +309,7 @@ def already_archived(manifest: dict | None, window: CycleWindow) -> bool:
 def _manifest(folder: Path) -> dict | None:
     """The manifest a pass left there, or None when there is none that this script would write now."""
     try:
-        manifest = json.loads((folder / "manifest.json").read_text())
+        manifest = json.loads((folder / MANIFEST).read_text())
         return manifest if manifest["format"] == FORMAT else None
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         return None
@@ -434,11 +445,13 @@ def archive_cycle(
 
     A container recreated after the window opened (a rebuild) no longer holds its lines. The
     manifest says so (``lost``), so an empty file never reads as a quiet cycle, and what an earlier
-    pass had read of the one before it is kept.
+    pass had read of the one before it is kept. That is read from the file the last manifest names, and
+    only when it is still the one that was written. A changed one is no evidence: nothing of it is
+    kept, and Docker is asked again for all it holds.
 
-    Every file is written whole beside its place and moved there, and the manifest last. A reader
-    that meets the moment between the two finds a file whose sha256 isn't the manifest's, and asks
-    again (``CampaignLogPort.read``)."""
+    The logs are written first, each to a file of its own, and are on the disk before the manifest that
+    names them. What it doesn't name goes last. A reader that has read the manifest before this one can
+    find its file gone, and reads the manifest again (``CampaignLogPort.read``)."""
     folder = root / window.cycle_id
     folder.mkdir(parents=True, exist_ok=True)
     before = _manifest(folder)
@@ -447,10 +460,15 @@ def archive_cycle(
     final = window.until is not None and seen_to >= window.until + MARGIN
     files: dict[str, dict] = {}
     not_collected: list[str] = []
-    ready: list[tuple[Path, Path]] = []
     removed: Counter[str] = Counter()
     for container in CONTAINERS:
-        was, target = held.get(container), folder / f"{container}.log"
+        was = held.get(container)
+        written = _as_written(folder, was) if was else None
+        if was and written is None:
+            print(
+                f"{window.cycle_id}: {container}'s log isn't as it was written: none of it is kept"
+            )
+            was = None
         if was and was["final"] and was["read_to"] == read_to.isoformat():
             files[container] = was
             continue
@@ -469,14 +487,13 @@ def archive_cycle(
         ]
         text, found = without_credentials("".join(kept for kept, _out in read), secrets)
         removed += found
-        earlier, counted = _earlier(target, was, got.created)
+        earlier, counted = _earlier(was, written, got.created)
         data = earlier + text.encode()
-        part = folder / f"{container}.log.part"
-        part.write_bytes(data)
-        ready.append((part, target))
+        sha256 = hashlib.sha256(data).hexdigest()
         files[container] = {
+            "file": f"{container}.{sha256[:16]}.log",
             "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
+            "sha256": sha256,
             "container_created": got.created.isoformat(),
             "read_to": read_to.isoformat(),
             "final": final,
@@ -487,6 +504,8 @@ def archive_cycle(
             "credentials_removed": counted["credentials_removed"] + found.total(),
             "earlier": counted,
         }
+        if _as_written(folder, files[container]) is None:  # new, or changed since it was written
+            _put(folder / files[container]["file"], data)
     manifest = {
         "format": FORMAT,
         "campaign_id": own.campaign_id,
@@ -500,25 +519,65 @@ def archive_cycle(
         "not_collected": not_collected,
         "files": files,
     }
-    part = folder / "manifest.json.part"
-    part.write_text(json.dumps(manifest, indent=2) + "\n")
-    for source, target in [*ready, (part, folder / "manifest.json")]:
-        os.replace(source, target)
+    _sync(folder)
+    _put(folder / MANIFEST, (json.dumps(manifest, indent=2) + "\n").encode())
+    _sync(folder)
+    _remove_unnamed(folder, manifest)
     for source, n in sorted(removed.items()):
         print(f"{window.cycle_id}: a credential was in a log and was removed: {source} x{n}")
     return manifest
 
 
-def _earlier(log: Path, was: dict | None, created: datetime) -> tuple[bytes, dict]:
+def _earlier(was: dict | None, data: bytes | None, created: datetime) -> tuple[bytes, dict]:
     """What the archive holds of containers that have since been replaced, which Docker has no more,
-    and what was counted in it. It is the start of the file: all of it when the container was
-    replaced since that pass, otherwise as much as that pass had found there."""
-    data = log.read_bytes() if was and log.is_file() else b""
-    if was is None or hashlib.sha256(data).hexdigest() != was["sha256"]:
+    and what was counted in it. It is the start of the last pass's file: all of it when the container
+    was replaced since that pass, otherwise as much as that pass had found there."""
+    if was is None or data is None:
         return b"", {"bytes": 0, "left_out": 0, "credentials_removed": 0}
     if was["container_created"] == created.isoformat():
         return data[: was["earlier"]["bytes"]], was["earlier"]
     return data, {k: was[k] for k in ("bytes", "left_out", "credentials_removed")}
+
+
+def _as_written(folder: Path, log: dict) -> bytes | None:
+    """The bytes of a log's file, or None when it isn't there as a manifest records it: gone, changed,
+    a link, or a name that isn't this script's, which could lead out of the folder."""
+    if not _LOG_FILE.fullmatch(log["file"]) or (folder / log["file"]).is_symlink():
+        return None
+    try:
+        data = (folder / log["file"]).read_bytes()
+    except FileNotFoundError:
+        return None
+    return data if hashlib.sha256(data).hexdigest() == log["sha256"] else None
+
+
+def _put(target: Path, data: bytes) -> None:
+    """A file that is there whole or not at all: on the disk before it has its name."""
+    part = target.with_name(f"{target.name}.part")
+    with part.open("wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(part, target)
+
+
+def _sync(folder: Path) -> None:
+    """The folder's names, on the disk."""
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _remove_unnamed(folder: Path, manifest: dict) -> None:
+    """The logs the published manifest replaced, and what a stopped pass left."""
+    named = {log["file"] for log in manifest["files"].values()}
+    for path in sorted(folder.iterdir()):
+        whole = path.name.removesuffix(".part")
+        ours = _LOG_FILE.fullmatch(whole) or path.name == f"{MANIFEST}.part"
+        if ours and path.name not in named:
+            path.unlink()
 
 
 def archive_root(main: Path) -> Path:
@@ -538,8 +597,7 @@ def archive_root(main: Path) -> Path:
 @contextlib.contextmanager
 def _alone(root: Path) -> Iterator[None]:
     """One archive writes at a time, the host unit's or one started by hand. Two would move each
-    other's half-written files, and an ended cycle left with one's log and the other's manifest is
-    never written again."""
+    other's half-written files, and one would remove the logs that the other is about to name."""
     fd = os.open(root, os.O_RDONLY)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
@@ -566,7 +624,14 @@ def _one_pass(campaign_id: str, root: Path) -> Passed:
     seen_to = datetime.now(UTC) - SETTLED
     state, project_id, cycles = _campaign(campaign_id)
     windows = [w for c in cycles if (w := cycle_window(c, _runs(c))) is not None]
-    waiting = [w for w in windows if not already_archived(_manifest(root / w.cycle_id), w)]
+    waiting = []
+    for window in windows:
+        manifest = _manifest(root / window.cycle_id)
+        if manifest and already_archived(manifest, window):
+            # Its last pass may have been stopped between publishing it and this.
+            _remove_unnamed(root / window.cycle_id, manifest)
+        else:
+            waiting.append(window)
     if not waiting:
         return Passed(state == "completed", complete=True, missed=False)
     containers = {c.name: c for c in deploy_containers()}

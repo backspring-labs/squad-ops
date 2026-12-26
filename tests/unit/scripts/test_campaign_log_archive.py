@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import fcntl
+import hashlib
 import importlib.util
 import json
 import os
@@ -53,6 +54,12 @@ LATE = T0 + timedelta(days=1)
 def _archived(root, window, text="quiet\n", *, secrets=(), created=BORN):
     collected = archive.Collected((_docker(text).encode(), b""), created)
     return archive.archive_cycle(root, window, OWN, (), secrets, LATE, lambda *_: collected)
+
+
+def _file(folder, container="squadops-neo") -> Path:
+    """Where a container's log is, as the manifest there says."""
+    manifest = json.loads((folder / "manifest.json").read_text())
+    return folder / manifest["files"][container]["file"]
 
 
 @pytest.mark.parametrize(
@@ -108,7 +115,7 @@ def test_an_ended_cycle_is_archived_once_and_a_running_one_again(tmp_path):
     live = archive.archive_cycle(tmp_path, running, OWN, (), (), LATE, collect)
 
     assert stored == manifest and set(stored["files"]) == set(archive.CONTAINERS)
-    assert (tmp_path / "cyc_1" / "squadops-neo.log").read_bytes().startswith(b"squadops-neo ")
+    assert _file(tmp_path / "cyc_1").read_bytes().startswith(b"squadops-neo ")
     assert archive.already_archived(stored, ended) is True
     assert archive.already_archived(live, running) is False
     assert len(reads) == 2 * len(archive.CONTAINERS)
@@ -116,7 +123,7 @@ def test_an_ended_cycle_is_archived_once_and_a_running_one_again(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "written", ['{"format": 1, "complete": true}', '{"complete": true}', '{"format": 3, "fi', "[]"],
+    "written", ['{"format": 1, "complete": true}', '{"complete": true}', '{"format": 4, "fi', "[]"],
     ids=["an-older-format", "from-before-anything-was-taken-out", "cut-short", "not-a-manifest"],
 )  # fmt: skip
 def test_a_manifest_this_script_wouldnt_write_is_written_again(tmp_path, written):
@@ -300,7 +307,7 @@ def test_a_credential_never_reaches_the_file_and_is_counted(tmp_path, line, leak
     manifest = _archived(
         tmp_path, window, f"{STAMP}before\n{STAMP}{line}\n", secrets=[Secret(".env WAX", KNOWN)]
     )
-    written = (tmp_path / "cyc_1" / "squadops-neo.log").read_text()
+    written = _file(tmp_path / "cyc_1").read_text()
 
     assert leak not in written and written.startswith(f"{STAMP}before\n{STAMP}")
     assert manifest["files"]["squadops-neo"]["credentials_removed"] == 1
@@ -336,9 +343,7 @@ def test_a_credential_across_dockers_own_break_in_a_long_line_is_found(tmp_path)
         tmp_path, window, OWN, (), [Secret(".env WAX", KNOWN)], LATE, lambda *_: logs
     )
 
-    assert (tmp_path / "cyc_1" / "squadops-neo.log").read_text() == line.replace(
-        KNOWN, archive.REMOVED
-    )
+    assert _file(tmp_path / "cyc_1").read_text() == line.replace(KNOWN, archive.REMOVED)
 
 
 def test_a_line_that_only_speaks_of_a_credential_is_kept():
@@ -735,19 +740,229 @@ def test_what_was_read_before_a_rebuild_stays_before_the_new_containers_lines(bo
     assert box.window.complete
 
 
-def test_a_window_goes_on_from_a_container_whose_earlier_log_was_changed_by_hand(box):
-    """Bug caught: a line that somebody added to the served file, kept as if a container wrote it."""
+def _edited(folder):
+    _file(folder).write_text("added by hand\n")
+
+
+def _removed(folder):
+    _file(folder).unlink()
+
+
+def _recorded(folder, **changes):
+    """The manifest changed too, so that it records a file that isn't the archive's."""
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["files"]["squadops-neo"] |= changes
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+
+
+def _planted(folder) -> str:
+    (folder.parent / "planted").write_text("added by hand\n")
+    return hashlib.sha256(b"added by hand\n").hexdigest()
+
+
+def _a_link(folder):
+    digest = _planted(folder)
+    _file(folder).unlink()
+    _file(folder).symlink_to(folder.parent / "planted")
+    _recorded(folder, sha256=digest)
+
+
+def _named_outside(folder):
+    _recorded(folder, sha256=_planted(folder), file="../planted")
+
+
+def _same_container(box):
+    pass
+
+
+def _rebuilt_again(box):
+    box.recreate("squadops-neo", T0 + timedelta(minutes=5))
+    box.write("squadops-neo", f"{STAMP}run {RUN} third", T0 + timedelta(minutes=5))
+
+
+@pytest.mark.parametrize("changed", [_edited, _removed, _a_link, _named_outside])
+@pytest.mark.parametrize(
+    ("then", "said"), [(_same_container, "second"), (_rebuilt_again, "third"), (_refused, None)]
+)
+def test_a_log_changed_since_it_was_written_is_no_evidence(box, capsys, changed, then, said):
+    """What Docker still holds is all there is, and the log says that it has lost the rest. Bugs
+    caught: a line that somebody added to the served file, kept as if a container wrote it; a file
+    from outside the folder, copied into one that a reviewer reads; and a log that has a gap, shown as
+    whole."""
+    folder = box.root / "var" / "campaign_logs" / CAMPAIGN / CYCLE
     box.now, box.runs = T0 + timedelta(minutes=2), [("running", T0, None)]
+    box.write("squadops-neo", f"{STAMP}run {RUN} first", T0 + timedelta(minutes=1))
     archive.one_pass(CAMPAIGN)
-    kept = box.root / "var" / "campaign_logs" / CAMPAIGN / CYCLE / "squadops-neo.log"
-    kept.write_text("added by hand\n")
     box.recreate("squadops-neo", T0 + timedelta(minutes=3))
-    box.now = T0 + timedelta(minutes=5)
+    box.write("squadops-neo", f"{STAMP}run {RUN} second", T0 + timedelta(minutes=3))
+    box.now = T0 + timedelta(minutes=4)
+    archive.one_pass(CAMPAIGN)
+    assert box.log() == f"{STAMP}run {RUN} first\n{STAMP}run {RUN} second\n"
+    changed(folder)
+    then(box)
+    box.now, box.runs = WHOLE, [("completed", T0, ENDS)]
+
+    archive.one_pass(CAMPAIGN)
+
+    lost = {x.service: x.lost for x in box.window.logs}
+    assert box.log() == (said and f"{STAMP}run {RUN} {said}\n")
+    # Nothing more can be read of a log that is lost, so its window can be complete.
+    assert (lost.get("squadops-neo"), box.window.complete) == (
+        (True, True) if said else (None, False)
+    )
+    assert "squadops-neo's log isn't as it was written" in capsys.readouterr().out
+
+
+def test_a_final_log_that_was_changed_is_read_from_docker_again(box):
+    """A final log is left alone while its window waits for another container's. Bug caught: the
+    manifest naming a changed file for good, which no reader is given."""
+    said = f"{STAMP}run {RUN}"
+    box.write("squadops-neo", said, T0 + timedelta(minutes=1))
+    waited_for = box.containers.pop("squadops-max")
+    archive.one_pass(CAMPAIGN)
+    _edited(box.root / "var" / "campaign_logs" / CAMPAIGN / CYCLE)
+    box.containers["squadops-max"] = waited_for
 
     archive.one_pass(CAMPAIGN)
 
     log = next(x for x in box.window.logs if x.service == "squadops-neo")
-    assert (box.log(), log.lost) == ("", True)
+    assert (box.log(), log.lost, box.window.complete) == (f"{said}\n", False, True)
+
+
+# --- a pass that is stopped (the review of 2026-12-26)
+
+
+class _Stopped(BaseException):
+    """The process killed, or the power cut."""
+
+
+@contextlib.contextmanager
+def _stopped_before(act: int | str):
+    """A pass that ends just before one of its changes to the names in the folder: the ``act``-th, or
+    the first that starts with ``act``."""
+    acts: list[str] = []
+
+    def stopping(word, real):
+        def change(*paths):
+            acts.append(f"{word} {Path(paths[-1]).name}")
+            if len(acts) - 1 == act or (isinstance(act, str) and acts[-1].startswith(act)):
+                raise _Stopped
+            return real(*paths)
+
+        return change
+
+    with pytest.MonkeyPatch.context() as patched:
+        for word in ("replace", "unlink"):
+            patched.setattr(os, word, stopping(word, getattr(os, word)))
+        with pytest.raises(_Stopped):
+            yield
+
+
+def _served(root) -> dict[str, str | None]:
+    """Every container's log as the runtime serves it. It refuses one that isn't its manifest's."""
+    logs = FilesystemCampaignLogs(root)
+    return {c: asyncio.run(logs.read(CAMPAIGN, CYCLE, c)) for c in archive.CONTAINERS}
+
+
+LOGS = len(archive.CONTAINERS)
+
+
+@pytest.mark.parametrize("again", [False, True], ids=["once", "twice"])
+@pytest.mark.parametrize(
+    "act",
+    range(2 * LOGS + 1),
+    ids=[
+        *(f"before-log-{n}-is-in-place" for n in range(LOGS)),
+        "before-the-manifest",
+        *(f"before-old-log-{n}-is-removed" for n in range(LOGS)),
+    ],
+)
+def test_a_pass_stopped_anywhere_loses_nothing_that_was_published(tmp_path, act, again):
+    """The review of 2026-12-26: a rebuild took the first container's log from Docker, and a pass that
+    had replaced the file and not the manifest took it from the archive. Bugs caught: that; a file
+    removed while the manifest still names it; what was kept, there twice; and what a stopped pass
+    left, there for ever."""
+    root, folder = tmp_path / CAMPAIGN, tmp_path / CAMPAIGN / CYCLE
+    first, second = f"{STAMP}run {RUN} first\n", f"{STAMP}run {RUN} second\n"
+    running = archive.cycle_window(CYCLE, [("running", T0, None)])
+    ended = archive.cycle_window(CYCLE, [("completed", T0, T0 + timedelta(minutes=5))])
+    rebuilt = T0 + timedelta(minutes=1)
+    _archived(root, running, first)
+
+    with _stopped_before(act):
+        _archived(root, ended, second, created=rebuilt)
+    published = first if act <= LOGS else first + second
+    assert _served(tmp_path) == dict.fromkeys(archive.CONTAINERS, published)
+    if again:
+        with _stopped_before("replace manifest.json"):
+            _archived(root, ended, second, created=rebuilt)
+        assert _served(tmp_path) == dict.fromkeys(archive.CONTAINERS, published)
+
+    manifest = _archived(root, ended, second, created=rebuilt)
+
+    assert _served(tmp_path) == dict.fromkeys(archive.CONTAINERS, first + second)
+    assert (manifest["complete"], manifest["lost"]) == (True, sorted(archive.CONTAINERS))
+    named = {log["file"] for log in manifest["files"].values()}
+    assert {p.name for p in folder.iterdir()} == {"manifest.json", *named}
+
+
+def test_a_manifest_is_published_once_all_it_names_is_on_the_disk(tmp_path, monkeypatch):
+    """Bug caught: a power cut that keeps the new manifest, and loses a file that it names or the one
+    before it, because the disk was given them in another order."""
+    monkeypatch.setattr(archive, "CONTAINERS", ("squadops-neo",))
+    window = archive.cycle_window(CYCLE, [("running", T0, None)])
+    _archived(tmp_path, window, f"{STAMP}run {RUN}\n")
+    folder, done = tmp_path / CYCLE, []
+    old = _file(folder).name
+
+    def noted(word, real):
+        def act(*of):
+            if word == "fsync":
+                there = {p.stat().st_ino: p.name for p in (folder, *folder.iterdir())}
+                done.append(f"fsync {there[os.fstat(of[0]).st_ino]}")
+            else:
+                done.append(f"{word} {Path(of[-1]).name}")
+            return real(*of)
+
+        return act
+
+    for word in ("fsync", "replace", "unlink"):
+        monkeypatch.setattr(os, word, noted(word, getattr(os, word)))
+    _archived(tmp_path, window, f"{STAMP}run {RUN} and more\n")
+
+    new = _file(folder).name
+    assert new != old and done == [
+        f"fsync {new}.part", f"replace {new}", f"fsync {CYCLE}",
+        "fsync manifest.json.part", "replace manifest.json", f"fsync {CYCLE}",
+        f"unlink {old}",
+    ]  # fmt: skip
+
+
+def test_only_what_the_script_left_itself_is_removed_and_from_a_complete_window_too(box):
+    """No pass writes a complete window again. Bugs caught: what its last pass left when it was stopped,
+    there for ever and in the Release's records; and somebody's own file removed with it."""
+    folder = box.root / "var" / "campaign_logs" / CAMPAIGN / CYCLE
+    box.now, box.runs = T0 + timedelta(minutes=2), [("running", T0, None)]
+    archive.one_pass(CAMPAIGN)
+    box.write("squadops-neo", f"{STAMP}run {RUN}", T0 + timedelta(minutes=1))
+    box.now, box.runs = WHOLE, [("completed", T0, ENDS)]
+    with _stopped_before("unlink"):
+        archive.one_pass(CAMPAIGN)
+    theirs = {"notes.txt", "squadops-neo.log", "squadops-neo.copy.log", "others.part"}
+    left = {
+        f"squadops-neo.{'0' * 16}.log.part",
+        f"squadops-max.{'1' * 16}.log",
+        "manifest.json.part",
+    }
+    for name in theirs | left:
+        (folder / name).write_text("left here\n")
+    assert box.window.complete
+
+    archive.one_pass(CAMPAIGN)
+
+    named = {_file(folder, c).name for c in archive.CONTAINERS}
+    assert {p.name for p in folder.iterdir()} == {"manifest.json", *named, *theirs}
+    assert box.log() == f"{STAMP}run {RUN}\n"
 
 
 # --- a window's end, and the moment a pass reads up to
@@ -858,8 +1073,8 @@ def test_following_a_long_closed_campaign_with_a_missing_log_ends_and_says_so(bo
 
 
 def test_a_pass_waits_for_the_one_already_writing(tmp_path, monkeypatch):
-    """The host unit and a hand-started archive can run together. Bug caught: an ended cycle left
-    with one's log and the other's manifest, which nothing writes again and no reader is given."""
+    """The host unit and a hand-started archive can run together. Bug caught: one removing the logs
+    that the other is about to name."""
     monkeypatch.setattr(archive, "REPO", tmp_path)
     ran = threading.Event()
     monkeypatch.setattr(archive, "_one_pass", lambda *_: ran.set())

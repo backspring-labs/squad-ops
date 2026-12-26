@@ -8968,13 +8968,20 @@ independent reviewer has no shell there, so a diagnosis could not cite a log.
     has. When one container's environment can't be read, nothing is written. A log is read from the very container whose
     credentials were read, by its id.
   - The manifest counts both, by file, and the list shows the counts.
+- **A pass can be stopped at any point, and nothing that was published is lost.** A log's file is written once and never
+  changed, and its name carries the start of its sha256 (`<container>.<16 hex digits>.log`). The manifest names each
+  container's file, so replacing `manifest.json` is the one act that publishes a pass. Every file it names is on the disk
+  by then, and the files it no longer names are removed after it. A pass that is stopped before it leaves the last
+  manifest and its files whole, and the next pass goes on from them. A file whose sha256 isn't the manifest's is no
+  evidence: nothing of it is kept, and Docker is asked again for all it holds.
 - **A log that couldn't be read is never an empty one.** The window names its container (`not_collected`), what an
   earlier pass had read of it stays, and the next pass asks again. What was read before a rebuild replaced a container
   stays too, before the new one's lines, and that log is marked `lost`. Each log says how far it goes (`read_to`).
 - **A window is `complete` once** its runs are over, its last margin has passed, a neighbour that starts just after it
   would show, and every container's log was read. Until then each pass reads it again, and after that none does.
 - **The runtime mounts that directory, and only that one, read-only.** It has no Docker socket and no view of the host's
-  logs. It serves a file only when its sha256 is the manifest's, and it follows no link.
+  logs. It serves a file only when its sha256 is the manifest's. It follows no link, and no name that leads out of the
+  cycle's folder.
 - **One service can keep every Campaign's logs** (`infra/systemd/squadops-campaign-logs.service`), in place of a script
   started beside each one. Installing it on a box is that box's owner's. It runs as the deploy's own account, which can
   use Docker, and that is as good as root. Its sandbox lets it write one directory: that guards against a mistake in
@@ -9012,6 +9019,11 @@ It also asked that the reading of what else ran and the reading of Docker cover 
 same kind were found on the way. Git reads one pattern a line, so a private key was a published value wherever its first
 line was. And a container's two streams were read as one text, so the tail of a neighbour's traceback could join the
 Campaign's last access line. The 826 logs of the reading above come out the same, byte for byte.
+
+**What its next reading changed (2026-12-26).** A pass used to replace each log's file and then the manifest. One that was
+stopped between the two left a log that the manifest didn't record, and the next pass threw it away as a changed file.
+What it held of a container that a rebuild had replaced was in no other place. That is why a log's file now has a name of
+its own, and is never replaced.
 
 ### 24fj. A definition is checked without creating its Campaign, and a misspelled field is refused (2026-12-23, §13, §24da, §24cc; #3549, #3703)
 
