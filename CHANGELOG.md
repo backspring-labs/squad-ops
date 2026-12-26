@@ -6,7 +6,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
-- **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.4; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
+- **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.5; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
   - The deploy service scans a release's records file for the deploy's secrets, answers by file, line and kind, and keeps a
     clean one under its sha256: `squadops release-files submit`, `show` and `fetch`. The realm has one role more,
     `release-preparer`, with two scopes of its own.
@@ -29,6 +29,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     backup by the owner's word, with everything that writes stopped and refused by the database until the older runtime
     starts.
   - A rehearsal builds a revision and starts it on a copy of the last backup, on a network with no way out.
+  - A restore that stops or fails goes on from what it still owes when the rollback is asked for again. Until the withheld
+    plays are emptied and every table reads as the backup has it, the database lets no writer in.
   - Every step is in a journal before it starts. How to recover: `docs/ops/deploy_recovery.md`, which the service serves too.
   - `squadops box deploy-hold release` is the owner's own way to give the box back, after a recovery by hand.
   - `withhold_stored_plays.py --listed` empties the plays that a restore of an older backup brings back.
@@ -37,7 +39,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
     launches and no run starts. The hold has no expiry: a Campaign's launch waits without spending its attempts, and a
     queued run waits for as long as it lasts. It is refused while a run is in flight or a Campaign is live, a paused or an
-    escalated one included.
+    escalated one included. The runs are read again once the box is taken, and the request succeeds only when that reading
+    found none (`confirmed_at`), however often it was cut short and sent again.
+  - What is running or queued is read by one query over every run. A run in a cycle behind its project's 500 newest was
+    missed, and the box read as free: for a deploy, for the operator's lease and for a launch.
   - `GET /health/deploy`, with no login: the latest deploy record, each service's revision, what its verification read, and
     the deploy that holds the box.
   - `POST /api/v1/deploy-records/{id}/verifications` records what a verifier read. The deploy record isn't changed.

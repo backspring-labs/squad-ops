@@ -1,4 +1,4 @@
-"""``squadops release-files``: a release's records file at the deploy service (SIP-0119 §6.4; #3547).
+"""``squadops release-files``: a release's records file at the deploy service (SIP-0119 §6.5; #3547).
 
 The service scans the file for the deploy's secrets, which are on its box, and keeps one that holds
 none under its sha256. Whoever reviews or publishes fetches it by that digest.

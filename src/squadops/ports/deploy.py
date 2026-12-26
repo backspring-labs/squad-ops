@@ -186,13 +186,18 @@ class DeployHostPort(ABC):
         one that had it as ``kept_as``."""
 
     @abstractmethod
+    def has_database(self, name: str) -> bool:
+        """Whether the server holds a database of this name."""
+
+    @abstractmethod
     def empty_withheld_plays(self) -> int:
         """Take the withheld plays' content out of the database again
-        (``docs/ops/database_restore.md`` §5), and return how many were emptied."""
+        (``docs/ops/database_restore.md`` §5), and return how many were emptied. Safe to repeat."""
 
     @abstractmethod
     def write_hold(self, record_id: str, *, overdue_at: datetime, reason: str) -> None:
-        """Write the deploy's hold in the database itself."""
+        """Write the deploy's hold in the database itself, as confirmed: the caller knows that
+        nothing runs."""
 
     @abstractmethod
     def change_password(self) -> None:

@@ -60,7 +60,7 @@ class Role:
     DEPLOYER = "deployer"
     DEPLOY_VERIFIER = "deploy-verifier"
     DEPLOY_SERVICE = "deploy-service"
-    # SIP-0119 §6.4 (#3547): whoever prepares a release. It hands the release's records file to the
+    # SIP-0119 §6.5 (#3547): whoever prepares a release. It hands the release's records file to the
     # deploy service to be scanned, and fetches the file that was. It reads what the records are made
     # from as a viewer, and can't publish.
     RELEASE_PREPARER = "release-preparer"
@@ -137,7 +137,7 @@ class Scope:
     DEPLOYS_EXECUTE = "deploys:execute"
     DEPLOYS_VERIFY = "deploys:verify"
     DEPLOYS_AUTHORIZE = "deploys:authorize"
-    # SIP-0119 §6.4 (#3547), the deploy service's too: have a release's records file scanned for the
+    # SIP-0119 §6.5 (#3547), the deploy service's too: have a release's records file scanned for the
     # deploy's secrets; read what a scanned file is, and fetch it. Neither reads anything of a deploy.
     RELEASE_FILES_SUBMIT = "release-files:submit"
     RELEASE_FILES_READ = "release-files:read"

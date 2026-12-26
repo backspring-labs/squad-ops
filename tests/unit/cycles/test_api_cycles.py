@@ -1169,7 +1169,6 @@ class TestCreateReadsTheBox:
             campaigns=campaigns,
             deploy_registry=deploys,
             engines={"ollama": ollama},
-            project_registry=None,
             cycle_registry=None,
         )
 

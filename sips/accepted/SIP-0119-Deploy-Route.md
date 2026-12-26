@@ -15,7 +15,7 @@ original_filename: SIP-Deploy-Route.md
 2.11 gap assessment's gate, with one correction (`docs/plans/2-11-0-plan.md` §1, §6; the owner's D7 of 2026-12-10).
 
 **Amended on 2026-12-25** (§6.1): the signed decision of §3.9 is built with its reader, and not with the service.
-**And the same day** (§6.4): the service also scans a release's records file for the deploy's secrets.
+**And the same day** (§6.5): the service also scans a release's records file for the deploy's secrets.
 
 **Revised on 2026-12-20,** after the worker's lifecycle design (#3637) and both lanes' readings of it that day:
 `/health/deploy` serves the latest record's verification and its outcome (§3.2, §3.6). The worker's design read it then.
@@ -88,7 +88,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | The deploy service, its interface, its journal, its identities, its hold on the box and its verification (§3.1 to §3.6) | **shipped** | 2.11: the runtime's side #3840, the service #3841 (its installation is the demonstration's first step) |
 | Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
-| The scan of a release's records file (§6.4) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
+| The scan of a release's records file (§6.5) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
@@ -715,16 +715,55 @@ A second scope would be held by the same two, the service and admin, and would s
 - **The scratch runtime keeps its sign-in on,** at a realm it can't reach, so another account on the box can't read the copy
   through it. Its scheduler and its remote execution are off, so it launches nothing that the copy has waiting.
 
-**Not settled, for the owner:** nothing says whether the previous revision can read a stored document that the newer one wrote
-in a shape of its own. A migration's declaration covers the schema and not that. Recommended: a pull request that changes such a
-shape says it, as a migration does.
+**Not settled here:** nothing says whether the previous revision can read a stored document that the newer one wrote
+in a shape of its own. A migration's declaration covers the schema and not that. §6.4 says what is asked of it.
 
 **Not yet shown,** and said so that nobody reads the above as more: the build and start of the whole deploy through the
 service, and everything of §4 that needs the running deploy.
 
 **Who ruled.** The implementer, for the owner's review.
 
-### 6.4 The service scans a release's records file (2026-12-25)
+### 6.4 What the outside review of the service changed (2026-12-26)
+
+The review read #3840 at `3a1950b25` and #3841 at `977bc0acd`, and each finding below was reproduced against that code before
+it was fixed.
+
+**Changed:**
+
+| section | what was wrong | now | what shows it |
+|---|---|---|---|
+| §3.5, the hold | A request that was cut short between taking the box and reading the runs again was answered as held when it was sent again | The hold is provisional until a reading made after it is confirmed (SIP-0109 §24fu). The service counts only a confirmed hold. One found at its start that nobody confirmed is given back, because nothing was changed under it | `test_deploy_hold_routes.py`; `test_deploy_service.py` |
+| §3.6, a verification | An old record's verification, sent again, gave back the box that a newer deploy held | A verification settles its own record, and gives back its own record's hold. A record that something came after isn't verified at all (`not_waiting_for_verification`). A backup or an image is let go only by the known-good revision's own verification, with nothing running and nothing unsettled | `test_deploy_service.py`, over a newer deploy, a newer rollback and a newer failure |
+| §3.7, a restore | A rollback asked for again after a failed restore worked out afresh what to do. The migration was gone with the restored database, so the retry skipped what the first one still owed, and let writers in | **A restore is open in the journal from before its first act until its last, with what it owes** (below) | `test_stopped_anywhere.py`, which stops or fails a restore at every step, and then its retry at every step |
+
+**What an unfinished restore owes,** each a line of its own in the journal, written once it is done:
+1. **The exchange of the databases,** which uses the owner's authorization. When the line is missing, the service reads from the
+   server whether the exchange was made: the database it replaced is there under its kept name, or it isn't.
+2. **The withheld plays emptied** in the restored database.
+3. **Every table's rows read against the backup.**
+4. **Leave for writers to return.**
+
+- **The next rollback goes on from what is owed,** after a restart of the service too. It repeats what is safe to repeat, and
+  restores nothing a second time, so it needs no second word of the owner's.
+- **Nothing lets the login back while the first three are owed** (`restore_unfinished`), whatever step asks. `current` names
+  the restore and what it still owes.
+- **A restored database whose rows don't read as the backup's stays shut,** however often the rollback is asked for. The way out
+  is the owner's: a new authorization for the same backup, given since that restore began, restores it again.
+- **A recovery by hand** that opened the database and released the box ends the open restore, since the owner took it over. If the
+  withheld plays were still owed, the service empties them before it deploys or verifies anything.
+
+**The limit of a rehearsal, said plainly.** Its build has the network that every build has (§6.3), and runs what the revision's
+own build files say. **So a rehearsal is for a revision that somebody trusted has reviewed.** It isn't a place to try a stranger's
+code. The authorization that a rehearsal needs is where that is decided.
+
+**Stored documents.** An older runtime can fail to read a document that a newer one wrote, on a schema that stayed compatible. A
+sentence in a pull request isn't enough for that. **Before this service is installed on a box,** a change to the shape of a stored
+document declares its disposition as a migration does, a machine reads it, and a rollback over one that isn't declared, or that
+says `restore`, is refused without the owner's word. It is a pull request of its own.
+
+**Who ruled.** The owner's independent outside review asked for each. The implementer chose how, for the review's second reading.
+
+### 6.5 The service scans a release's records file (2026-12-25)
 
 **What changes.** The service has one interface more, which has nothing to do with a deploy. It looks for the deploy's
 secrets in a file that a release would publish, because it is the only program with an interface that already sits where

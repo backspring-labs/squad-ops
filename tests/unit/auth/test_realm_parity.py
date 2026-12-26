@@ -157,7 +157,7 @@ class TestDeployRoleScopes:
         assert scopes_for_roles((Role.DEPLOY_SERVICE,)) == {"box:deploy"}
 
     def test_whoever_prepares_a_release_has_its_file_scanned_and_the_reviewer_only_reads_it(self):
-        """SIP-0119 §6.4 (#3547). Bugs caught: the reviewer, or a deployer, able to put a file in the
+        """SIP-0119 §6.5 (#3547). Bugs caught: the reviewer, or a deployer, able to put a file in the
         scan's place; and a preparer that can read the held-out suites or anything of a deploy."""
         holders = {
             scope: {role for role, held in ROLE_SCOPES.items() if scope in held}
@@ -228,7 +228,7 @@ class TestReviewerRoleScopes:
         assert ROLE_SCOPES[Role.OUTCOME_REVIEWER] == {
             Scope.SCENARIOS_READ,
             Scope.SCENARIOS_REVIEW,
-            # SIP-0119 §6.4: it scans a release's file, which it fetches by its digest.
+            # SIP-0119 §6.5: it scans a release's file, which it fetches by its digest.
             Scope.RELEASE_FILES_READ,
         }
 

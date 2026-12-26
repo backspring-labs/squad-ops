@@ -267,6 +267,9 @@ class ComposeHost(DeployHostPort):
     def restore(self, backup: Backup, *, kept_as: str) -> None:
         self._database.restore(backup, kept_as=kept_as)
 
+    def has_database(self, name: str) -> bool:
+        return self._database.exists(name)
+
     def empty_withheld_plays(self) -> int:
         """The page's own command (§5), with the rule from the service's clone, since an older
         revision's image doesn't have it. The fence is up, so it goes in as the recovery role, from

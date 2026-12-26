@@ -1,4 +1,4 @@
-"""``squadops release-files`` (SIP-0119 §6.4; #3547), against the deploy service's own routes, scan and
+"""``squadops release-files`` (SIP-0119 §6.5; #3547), against the deploy service's own routes, scan and
 store."""
 
 from __future__ import annotations

@@ -59,7 +59,7 @@ FREE = {
 }  # fmt: skip
 DEPLOYS = FREE | {
     "holder": "deploy", "held_by": "svc", "deploy_holds": True, "deploy_id": "deploy-7",
-    "overdue_at": "2026-12-25T10:00:00Z", "overdue": False,
+    "overdue_at": "2026-12-25T10:00:00Z", "overdue": False, "confirmed_at": "2026-12-25T09:00:01Z",
 }  # fmt: skip
 
 
@@ -76,17 +76,22 @@ DEPLOYS = FREE | {
             "the deploy deploy-7 holds the box since 2026-12-25T09:00:00Z, until the deploy service "
             "gives it back; its recovery is overdue since 2026-12-25T10:00:00Z",
         ),
+        (
+            DEPLOYS | {"confirmed_at": None},
+            "gives it back; overdue from 2026-12-25T10:00:00Z; not confirmed, so the deploy has "
+            "changed nothing",
+        ),
         (FREE, None),
     ],
-    ids=["in its time", "overdue", "a runtime from before the field"],
+    ids=["in its time", "overdue", "provisional", "a runtime from before the field"],
 )
 @pytest.mark.parametrize(
     "command", [["box", "lease", "show"], ["campaigns", "lease", "show", "cmp_a"]]
 )
 def test_every_reading_of_the_lease_says_that_a_deploy_holds_it(command, lease, said):
     """§24fu (#3532). Bugs caught: a box a deploy holds read as free to take, or as held ``until
-    None``; and the campaign's reading of the same lease saying that a deploy, or the squad, doesn't
-    hold it."""
+    None``; the campaign's reading of the same lease saying that a deploy, or the squad, doesn't hold
+    it; and a hold nobody confirmed read as one that a deploy works under."""
     row = {
         "seq": 3, "operation": "acquire", "outcome": "refused", "refusal": "run_in_flight",
         "deploy_id": "deploy-6", "actor": "svc", "committed_at": "2026-12-25T08:00:00Z",
@@ -109,6 +114,7 @@ def test_every_reading_of_the_lease_says_that_a_deploy_holds_it(command, lease, 
         assert "the squad holds the box" in printed
     else:
         assert said in printed
+        assert ("not confirmed" in printed) is (lease["confirmed_at"] is None)
         shown = [w in printed for w in ("deploy-6", "refused (run_in_flight)", "an earlier try")]
         assert shown == [command[0] == "box"] * 3
 

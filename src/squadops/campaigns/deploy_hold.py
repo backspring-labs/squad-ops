@@ -9,6 +9,12 @@ keep the box. A deploy that failed, or that nobody has verified, is the opposite
 would let the squad launch on it. So the hold carries when it is overdue instead, which every
 refused launch says, and it ends only when it is given back.
 
+**It is provisional until it is confirmed.** The runs are read before the box is taken and again
+after, since one may have started in between. The hold is taken without ``confirmed_at``, and
+confirming it is a change of its own: with no run left it is the deploy's, and with one the box goes
+back in the same transaction and the refusal is that acquisition's answer from then on. So whoever
+asks next finds a reading that was never made, however the first request ended.
+
 Every change is a row of the hold's own log, refusals included. The service may also write the lease
 row itself, when a rollback finds the runtime down (§3.5), so nothing here assumes that the row it
 reads has a log row beside it.
@@ -16,7 +22,7 @@ reads has a log row beside it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
@@ -33,6 +39,8 @@ from squadops.campaigns.models import CampaignState, ControlOutcome
 class DeployHoldOperation(StrEnum):
     #: Takes the hold, or moves when it is overdue.
     ACQUIRE = "acquire"
+    #: Makes a provisional hold the deploy's, once the runs have been read again.
+    CONFIRM = "confirm"
     RELEASE = "release"
 
 
@@ -53,7 +61,8 @@ class DeployHoldRefusal(StrEnum):
 class DeployHoldChange:
     """What the deploy service asks for. ``deploy_id`` is its own record's id. An acquire says when
     the hold is overdue, and ``supersedes`` names the deploy it takes the hold over from, as a
-    rollback does from the deploy that failed."""
+    rollback does from the deploy that failed. A confirm says which acquisition it confirms, by when
+    the box was taken."""
 
     operation: DeployHoldOperation
     deploy_id: str
@@ -63,13 +72,16 @@ class DeployHoldChange:
     idempotency_key: str
     overdue_at: datetime | None = None
     supersedes: str | None = None
+    held_since: datetime | None = None
 
     def __post_init__(self) -> None:
         acquiring = self.operation is DeployHoldOperation.ACQUIRE
         if acquiring != (self.overdue_at is not None):
             raise ValueError("an acquire, and only an acquire, says when the hold is overdue")
         if self.supersedes is not None and not acquiring:
-            raise ValueError("a release supersedes nothing")
+            raise ValueError("only an acquire supersedes a deploy")
+        if (self.operation is DeployHoldOperation.CONFIRM) != (self.held_since is not None):
+            raise ValueError("a confirm, and only a confirm, names the acquisition it confirms")
         if not self.deploy_id.strip():
             raise ValueError("a hold names its deploy")
         if not self.reason.strip():
@@ -91,6 +103,9 @@ class DeployHoldEntry:
     committed_at: datetime
     overdue_at: datetime | None = None
     supersedes: str | None = None
+    #: The acquisition the row is about: when the box was taken. ``None`` on a refused acquire,
+    #: which took nothing, and on a release.
+    held_since: datetime | None = None
     refusal: DeployHoldRefusal | None = None
     #: What the refusal read: the runs, the live campaigns, who holds the box.
     reasons: tuple[str, ...] = ()
@@ -113,6 +128,8 @@ def deploy_hold_refusal(
       Neither runs nor campaigns refuse this one. The box is held already, and what waits behind
       the hold is what the rollback is for.
     - **Moving when it is overdue:** the deploy that holds it asks again. Nothing refuses it.
+    - **Confirming it:** the deploy that holds it, for the acquisition it names, with no run running
+      or queued. One that is confirmed already stays so: a run listed now waits behind the hold.
     - **Giving it back:** only the deploy that holds it.
     """
     held = current if current is not None and current.holds(now) else None
@@ -120,6 +137,12 @@ def deploy_hold_refusal(
     if change.operation is DeployHoldOperation.RELEASE:
         if holding != change.deploy_id:
             return DeployHoldRefusal.NOT_HOLD_HOLDER, (_who_holds(held, now),)
+        return None, ()
+    if change.operation is DeployHoldOperation.CONFIRM:
+        if held is None or holding != change.deploy_id or held.acquired_at != change.held_since:
+            return DeployHoldRefusal.NOT_HOLD_HOLDER, (_who_holds(held, now),)
+        if held.confirmed_at is None and runs_in_flight:
+            return _runs_refuse(runs_in_flight)
         return None, ()
     if change.supersedes is not None:
         if holding != change.supersedes:
@@ -130,23 +153,44 @@ def deploy_hold_refusal(
     if held is not None:
         return DeployHoldRefusal.BOX_HELD, (holder_line(held, now),)
     if runs_in_flight:
-        return DeployHoldRefusal.RUN_IN_FLIGHT, tuple(f"run {r}" for r in runs_in_flight)
+        return _runs_refuse(runs_in_flight)
     live = [(c, state) for c, state in live_campaigns if state not in DEPLOYABLE_CAMPAIGN_STATES]
     if live:
         return DeployHoldRefusal.CAMPAIGN_LIVE, tuple(f"campaign {c} is {s}" for c, s in live)
     return None, ()
 
 
+def _runs_refuse(runs: tuple[str, ...]) -> tuple[DeployHoldRefusal, tuple[str, ...]]:
+    return DeployHoldRefusal.RUN_IN_FLIGHT, tuple(f"run {r}" for r in runs)
+
+
 def _who_holds(held: BoxLease | None, now: datetime) -> str:
     return "the squad holds the box" if held is None else holder_line(held, now)
 
 
-def deploy_held(change: DeployHoldChange, current: BoxLease | None, now: datetime) -> BoxLease:
-    """The lease an applied change leaves. A deploy that moves when its hold is overdue has held the
-    box since it took it. One that takes the hold over holds it from now. A release returns the box
-    to the squad."""
+def deploy_held(
+    change: DeployHoldChange,
+    current: BoxLease | None,
+    now: datetime,
+    refusal: DeployHoldRefusal | None = None,
+) -> BoxLease | None:
+    """The lease a change leaves, or ``None`` where it leaves the one there is.
+
+    - A deploy that moves when its hold is overdue has held the box since it took it. One that takes
+      the hold over holds it from now, and as confirmed as it was: a hold nobody confirmed was taken
+      beside runs that nobody read again.
+    - A confirm refused by a run gives the box back, in the transaction that records the refusal. Any
+      other refusal changes nothing.
+    - A release returns the box to the squad."""
+    squads = BoxLease(holder=LeaseHolder.SQUAD, held_by=SQUAD_HOLDER_ID, acquired_at=now)
+    confirming = change.operation is DeployHoldOperation.CONFIRM
+    if refusal is not None:
+        return squads if confirming and refusal is DeployHoldRefusal.RUN_IN_FLIGHT else None
     if change.operation is DeployHoldOperation.RELEASE:
-        return BoxLease(holder=LeaseHolder.SQUAD, held_by=SQUAD_HOLDER_ID, acquired_at=now)
+        return squads
+    if confirming:
+        assert current is not None  # the rules refuse a confirm of a box nobody holds
+        return replace(current, confirmed_at=current.confirmed_at or now)
     moved = current if current is not None and current.deploy_id == change.deploy_id else None
     return BoxLease(
         holder=LeaseHolder.DEPLOY,
@@ -154,6 +198,7 @@ def deploy_held(change: DeployHoldChange, current: BoxLease | None, now: datetim
         acquired_at=moved.acquired_at if moved is not None else now,
         deploy_id=change.deploy_id,
         overdue_at=change.overdue_at,
+        confirmed_at=current.confirmed_at if current is not None else None,
     )
 
 
@@ -181,7 +226,13 @@ def deploy_hold_entry(
     now: datetime,
     refusal: DeployHoldRefusal | None = None,
     reasons: tuple[str, ...] = (),
+    *,
+    lease: BoxLease | None = None,
 ) -> DeployHoldEntry:
+    """The change's row. ``lease`` is what it left, which says when an acquire's box was taken."""
+    held_since = change.held_since
+    if change.operation is DeployHoldOperation.ACQUIRE and lease is not None:
+        held_since = lease.acquired_at
     return DeployHoldEntry(
         seq=seq,
         operation=change.operation,
@@ -194,6 +245,7 @@ def deploy_hold_entry(
         committed_at=now,
         overdue_at=change.overdue_at,
         supersedes=change.supersedes,
+        held_since=held_since,
         refusal=refusal,
         reasons=reasons,
     )
@@ -212,7 +264,10 @@ def _asked(change: DeployHoldChange | DeployHoldEntry) -> tuple:
 
 
 def replayed(
-    prior: DeployHoldEntry | None, change: DeployHoldChange, current: BoxLease | None, now: datetime
+    prior: DeployHoldEntry | None,
+    change: DeployHoldChange,
+    current: BoxLease | None,
+    now: datetime,
 ) -> DeployHoldResult | None:
     """What a key that was used before answers, or ``None`` for one that wasn't: its own row again
     when the change is the same, a refused one included.
@@ -220,12 +275,12 @@ def replayed(
     Raises:
         DeployHoldRefused: the row was a refusal, or the key was used for another change.
     """
-    if prior is None:
-        return None
-    if _asked(prior) != _asked(change):
+    if prior is not None and _asked(prior) != _asked(change):
         raise DeployHoldRefused(
             deploy_hold_entry(change, 0, now, DeployHoldRefusal.CONFLICTING_IDEMPOTENCY_KEY)
         )
+    if prior is None:
+        return None
     if prior.refusal is not None:
         raise DeployHoldRefused(prior)
     return DeployHoldResult(prior, True, current)

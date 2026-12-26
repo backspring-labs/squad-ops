@@ -123,7 +123,7 @@ app.add_typer(box_app, name="box")  # SIP-0109 §24dw (#2287): the operator's le
 app.add_typer(deploys_app, name="deploys")  # SIP-0119: the deploy service, apart from the API
 app.add_typer(
     release_files_app, name="release-files"
-)  # SIP-0119 §6.4: a release's records, scanned
+)  # SIP-0119 §6.5: a release's records, scanned
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ squadops deploys show <record>      # the record `current` names under "recovery
 | a record `not_matched` | what runs isn't what the commit holds | read `show`, then roll back (section 3) |
 | a record `failed` or `interrupted` | a step ended badly, or the service stopped in the middle | roll back (section 3) |
 | `running`, and overdue | a step hangs | roll back: the rollback ends the step first |
+| a restore isn't finished, and what it still owes | a rollback replaced the database and stopped before the restored one was fit to use | roll back again (section 3). It goes on from there, and needs no new authorization |
 | the database is closed to writers | the service holds everything out while it works, or stopped as it did | roll back. Never open it by hand while the service runs |
 
 **Nothing is carried on by itself.** After a failure the box stays held, and no cycle starts, until a
@@ -42,6 +43,8 @@ When it reads `matched` the box goes back to the squad.
 | refused with | do |
 |---|---|
 | `writers_active` | the refusal names what still writes: a session, or a service that didn't stop. End it, and ask again |
+| `restore_unfinished` | the restored database isn't fit to use yet, and the refusal names what is owed. Mend that, and ask again |
+| `backup_unverified`, on a restored database | its rows don't read as the backup's. Asking again reads them again. To restore the same backup once more, the owner authorizes it anew (step 3) |
 | `writer_unlisted` | something that could write isn't known to the service: a role, a scheduled job, a rule. Find who made it before removing it |
 | `image_changed` | a kept image isn't the one that was verified. Section 4, by a build |
 | `no_rollback_target` | nothing verified is left to return to. Section 4 |
@@ -89,5 +92,6 @@ tail -n 20 ~/squadops-deployer/state/journal.jsonl      # the last thing it did
    database again.
 6. **Start the service** (`sudo systemctl start squadops-deployer`). `current` still says that recovery is
    needed: it knows of no verified revision in service. Once the service works, roll back through it, and
-   have that verified.
+   have that verified. If a restore was unfinished when you took over, the service empties the withheld plays
+   before it deploys or verifies anything, and asks nothing else of that restore.
 7. **Write down what was done,** and why the service couldn't, on an issue.

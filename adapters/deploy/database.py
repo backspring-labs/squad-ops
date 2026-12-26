@@ -167,7 +167,7 @@ class Database:
 
     def held_by(self) -> HeldBy | None:
         lease = self._ask(
-            "select json_build_array(holder, deploy_id) from box_lease",
+            "select json_build_array(holder, deploy_id, confirmed_at is not null) from box_lease",
             what="reading the box's lease",
             database=IN_SERVICE,
         )
@@ -237,13 +237,14 @@ class Database:
     def write_hold(self, record_id: str, *, overdue_at: datetime, reason: str) -> None:
         self._ask(
             f"""insert into box_lease (box_id, holder, held_by, campaign_id, acquired_at,
-                                       expires_at, deploy_id, overdue_at)
+                                       expires_at, deploy_id, overdue_at, confirmed_at)
                 values ('box', 'deploy', {_quoted(_OURS)}, null, now(), null,
-                        {_quoted(record_id)}, {_quoted(overdue_at.isoformat())})
+                        {_quoted(record_id)}, {_quoted(overdue_at.isoformat())}, now())
                 on conflict (box_id) do update set
                     holder = excluded.holder, held_by = excluded.held_by, campaign_id = null,
                     acquired_at = excluded.acquired_at, expires_at = null,
-                    deploy_id = excluded.deploy_id, overdue_at = excluded.overdue_at""",
+                    deploy_id = excluded.deploy_id, overdue_at = excluded.overdue_at,
+                    confirmed_at = excluded.confirmed_at""",
             what="writing the deploy's hold",
             database=IN_SERVICE,
         )
@@ -329,6 +330,10 @@ class Database:
                 path.unlink()
 
     # Restoring.
+
+    def exists(self, database: str) -> bool:
+        asked = f"select count(*) from pg_database where datname = {_quoted(database)}"
+        return self._ask(asked, what="reading the server's databases") == "1"
 
     def _restore_into(self, database: str, dump: Path) -> None:
         """A new database lets every role connect (§3.5). So this one is made closed, the right to

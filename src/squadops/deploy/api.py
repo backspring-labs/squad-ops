@@ -243,6 +243,12 @@ class RunningOut(BaseModel):
     step: str | None
 
 
+class UnfinishedOut(BaseModel):
+    record_id: str
+    backup: str
+    owes: list[str]
+
+
 class CurrentOut(BaseModel):
     in_service: InServiceOut
     known_good: VerifiedOut | None
@@ -251,6 +257,8 @@ class CurrentOut(BaseModel):
     running: RunningOut | None
     box_held_by: str | None
     database_closed_to_writers: bool
+    #: A restore that isn't settled, and what it still owes before a writer may come in.
+    restore_unfinished: UnfinishedOut | None
     recovery_needed: bool
     recovery_overdue: bool
     overdue_at: datetime | None
@@ -444,7 +452,7 @@ def authorize(
 def submit_release_file(
     sent: Annotated[bytes, Depends(_sent)], caller: Preparer, files: Files, response: Response
 ) -> ReleaseFileOut:
-    """Scan a release's records file, a gzipped tar archive, for the deploy's secrets (§6.4). 201
+    """Scan a release's records file, a gzipped tar archive, for the deploy's secrets (§6.5). 201
     when it holds none and is kept; 200 when it was kept already. With a finding it is a 422 that
     names each one's file, line and kind, never its value, and nothing is kept."""
     kept, already = files.submit(caller, sent)

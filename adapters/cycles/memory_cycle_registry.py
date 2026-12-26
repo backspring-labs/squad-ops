@@ -178,6 +178,17 @@ class MemoryCycleRegistry(CycleRegistryPort):
             for cycle_id in cycle_ids
         }
 
+    async def runs_in_status(
+        self, statuses: Sequence[RunStatus]
+    ) -> tuple[tuple[str, str | None], ...]:
+        wanted = {s.value for s in statuses}
+        return tuple(
+            (run["run_id"], cycle.get("campaign_id"))
+            for cycle in sorted(self._cycles.values(), key=lambda c: c["created_at"])
+            for run in self._runs.values()
+            if run["cycle_id"] == cycle["cycle_id"] and run["status"] in wanted
+        )
+
     async def update_run_status(
         self, run_id: str, status: RunStatus, *, failure_reason: str | None = None
     ) -> Run:

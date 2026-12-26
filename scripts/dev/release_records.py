@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A release's records, collected over the API into one file (#3547; SIP-0119 §6.4).
+"""A release's records, collected over the API into one file (#3547; SIP-0119 §6.5).
 
     python scripts/dev/release_records.py collect 2.11.1 --out records.tar.gz \\
         --campaign cmp_… --cycle <project>/cyc_…:counted

@@ -1,5 +1,5 @@
 """A release's records file, scanned for the deploy's secrets where the secrets are (#3547;
-SIP-0119 §6.4).
+SIP-0119 §6.5).
 
 A release's records are published, so nothing in them may be a credential of the deploy. The values
 to look for are on the deploy's box, and whoever prepares a release has no shell there. So the

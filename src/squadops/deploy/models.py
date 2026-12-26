@@ -64,6 +64,7 @@ class Refusal(StrEnum):
     BOX_HELD = "box_held"
     MODEL_MISSING = "model_missing"
     BACKUP_UNVERIFIED = "backup_unverified"
+    RESTORE_UNFINISHED = "restore_unfinished"
     TREE_DIRTY = "tree_dirty"
     BUILD_FAILED = "build_failed"
     START_FAILED = "start_failed"
@@ -188,6 +189,33 @@ class Authorization:
 
     def live(self, now: datetime) -> bool:
         return self.used_by is None and now < self.lapses_at
+
+
+class RestoreDuty(StrEnum):
+    """What a restore owes before a writer may come in, in this order (§3.5, §3.7)."""
+
+    #: The restored database is the one in service.
+    DATABASE = "database_in_service"
+    WITHHELD_PLAYS = "withheld_plays_emptied"
+    #: It holds the rows its backup did.
+    ROWS = "rows_read_as_the_backup"
+    #: The three above are done and nothing writes, so the fence may come down.
+    WRITERS = "writers_may_return"
+
+
+@dataclass(frozen=True)
+class Restore:
+    """A restore that began and isn't settled. What it owes outlives the rollback that began it: the
+    next one goes on from here, and so does a service that starts again."""
+
+    record_id: str
+    backup: Backup
+    #: The name the database in service was given as the restored one took its place. Both change in
+    #: one transaction, so a database of this name says that the restored one is in service.
+    kept_as: str
+    begun_at: datetime
+    authorization_id: str
+    owes: tuple[RestoreDuty, ...] = tuple(RestoreDuty)
 
 
 @dataclass(frozen=True)

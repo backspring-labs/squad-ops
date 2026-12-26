@@ -1,7 +1,7 @@
-# #3547: a release's records file has two scopes of its own (SIP-0119 §6.4).
+# #3547: a release's records file has two scopes of its own (SIP-0119 §6.5).
 checks:
   - id: "3547-a-release-is-prepared-with-two-scopes-of-its-own"
-    what: the runtime's roles let whoever prepares a release submit and fetch a records file and nothing else, and let the reviewer and the owner fetch it (SIP-0119 §6.4)
+    what: the runtime's roles let whoever prepares a release submit and fetch a records file and nothing else, and let the reviewer and the owner fetch it (SIP-0119 §6.5)
     container: squadops-runtime-api
     code: |
       from squadops.auth.models import ROLE_SCOPES, Role

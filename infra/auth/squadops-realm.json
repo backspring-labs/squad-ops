@@ -81,7 +81,7 @@
       },
       {
         "name": "release-preparer",
-        "description": "Whoever prepares a release, and can't publish it (SIP-0119 §6.4). Scopes: release-files: read, submit",
+        "description": "Whoever prepares a release, and can't publish it (SIP-0119 §6.5). Scopes: release-files: read, submit",
         "composite": false,
         "clientRole": false
       }

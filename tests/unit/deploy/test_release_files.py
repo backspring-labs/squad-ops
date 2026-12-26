@@ -1,4 +1,4 @@
-"""A release's records file, sent to the deploy service to be scanned (SIP-0119 §6.4; #3547).
+"""A release's records file, sent to the deploy service to be scanned (SIP-0119 §6.5; #3547).
 
 Entered at the route, with the real store, environment file and clone behind it, and invented values.
 """
