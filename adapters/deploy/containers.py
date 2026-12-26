@@ -90,6 +90,23 @@ class Containers:
                 found[container["Id"] if one_off else name] = container
         return found
 
+    def environments(self) -> dict[str, list[tuple[str, str]]]:
+        """Each of the deploy's containers with its environment, by name: a stopped one, a one-off one
+        and the engine, which compose doesn't run, too."""
+        found: set[str] = set()
+        for which in (f"label=com.docker.compose.project={self.project}", "name=^squadops-"):
+            found |= set(self.docker("ps", "--all", "--quiet", "--filter", which).split())
+        if not found:
+            return {}
+        shown = json.loads(self.docker("inspect", "--type", "container", *sorted(found)))
+        return {
+            c["Name"].lstrip("/"): [
+                (name, value)
+                for name, _, value in (x.partition("=") for x in c["Config"]["Env"] or ())
+            ]
+            for c in shown
+        }
+
     def _built(self, name: str, container: dict) -> bool:
         """Whether compose builds this service from the repository: it names the image itself."""
         return container["Config"]["Image"] == f"{self.project}-{name}"
