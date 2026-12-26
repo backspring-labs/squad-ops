@@ -90,6 +90,11 @@ class JournalBroken(Exception):
     """The journal's lines don't follow each other, so the service's past can't be read."""
 
 
+def _without(restore: Restore, duty: RestoreDuty) -> Restore | None:
+    owes = tuple(d for d in restore.owes if d is not duty)
+    return replace(restore, owes=owes) if owes else None
+
+
 @dataclass
 class History:
     """What the journal's lines add up to."""
@@ -257,24 +262,35 @@ class History:
     def _restore_begun(self, entry: Entry) -> None:
         d = entry.data
         assert entry.record_id is not None
+        before = self.restore
+        if before is not None and RestoreDuty.DATABASE in before.owes:
+            before = before.replaces  # That one's database never came into service.
         self.restore = Restore(
             record_id=entry.record_id,
             backup=Backup.from_dict(d["backup"]),
             kept_as=d["database_kept_as"],
             begun_at=entry.at,
             authorization_id=d["authorization_id"],
+            replaces=before,
         )
 
     def _restore_did(self, entry: Entry) -> None:
         if self.restore is None:
             raise JournalBroken(f"line {self.seq} is about a restore no line began")
         duty, restore = RestoreDuty(entry.data["duty"]), self.restore
+        if duty is not RestoreDuty.DATABASE and RestoreDuty.DATABASE in restore.owes:
+            # Done to the database in service, which is the earlier restore's still. Once that one
+            # owes nothing, there is nothing left to finish: this one's never came.
+            if restore.replaces is None:
+                raise JournalBroken(f"line {self.seq} is about a restored database not in service")
+            left = _without(restore.replaces, duty)
+            self.restore = replace(restore, replaces=left) if left else None
+            return
         if duty is RestoreDuty.DATABASE:
             # The owner's word was for this one restore, and it is made.
             given = self.authorizations[restore.authorization_id]
             self.authorizations[given.authorization_id] = replace(given, used_by=restore.record_id)
-        owes = tuple(d for d in restore.owes if d is not duty)
-        self.restore = replace(restore, owes=owes) if owes else None
+        self.restore = _without(replace(restore, replaces=None), duty)
 
     def _verification(self, entry: Entry) -> None:
         d = entry.data
@@ -345,6 +361,11 @@ class History:
     def newest_backup(self) -> Backup | None:
         taken = [r.backup for r in self.records.values() if r.backup]
         return max(taken, key=lambda b: b.taken_at, default=None)
+
+    def unfinished_restore(self) -> Restore | None:
+        """The one whose database is in service, as far as a line has said. Only the server knows
+        whether a newer one's took its place just before the service stopped."""
+        return self.restore and (self.restore.replaces or self.restore)
 
     def backups_needed(self) -> set[str]:
         """The copies a rollback could still restore, and the newest, which a rehearsal does."""

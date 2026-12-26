@@ -591,6 +591,34 @@ async def test_a_pause_while_a_reading_is_taken_isnt_undone_by_it(engine):
     assert (await world.keeper.ready_for(await world.campaigns.get_campaign(CID))).allowed
 
 
+async def test_a_repeated_launch_paused_during_its_check_creates_no_cycle_until_it_has_the_engine(
+    engine,
+):
+    """The launch was read once and never made, as when the runtime stops before its cycle. Bug caught:
+    the repeat answered from who had the engine before the check, so a cycle was created after a pause
+    had given it back (the outside review's second reading of #3842)."""
+    world = _World(engine)
+    await world.counted()
+    assert await world.allowed(CID) == {CID: True}
+    clients, paused = world.keeper._clients, []
+    refused = clients.refused
+
+    async def paused_meanwhile(line):
+        if not paused:
+            paused.append(line)
+            await world.pause(CID, "pause")
+            await world.resume(CID, "resume")
+        return await refused(line)
+
+    clients.refused = paused_meanwhile
+
+    assert await world.launcher.drain() == [] and paused
+    assert "stopped while the engine was made ready" in str(await world.blocked())
+    # The next try asks for the engine anew, and one that repeats it writes no second row.
+    assert [await world.allowed(CID) for _ in range(2)] == [{CID: True}] * 2
+    assert [r["at"] for r in await world.rows()] == ["launch", "given_back", "launch"]
+
+
 async def test_a_record_that_gives_the_engine_to_two_campaigns_is_settled_on_the_later(engine):
     """Rows no version of this code writes. Bugs caught: two owners kept for good, and either of
     their records read as clean."""

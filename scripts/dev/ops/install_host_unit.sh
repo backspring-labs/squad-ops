@@ -12,8 +12,8 @@
 #   install_host_unit.sh <name> --remove   stop and remove
 #
 # <name> is the unit basename in infra/systemd/, e.g. squadops-backup, squadops-docker-prune,
-# squadops-memory-watchdog. A unit with a <name>.timer runs on that schedule; one without is a
-# long-running service, enabled at boot and started now.
+# squadops-memory-watchdog, squadops-campaign-logs. A unit with a <name>.timer runs on that
+# schedule; one without is a long-running service, enabled at boot and started now.
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 UNIT_DIR=/etc/systemd/system

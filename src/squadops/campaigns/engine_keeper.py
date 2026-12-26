@@ -179,10 +179,9 @@ class EngineKeeper:
                 return rules.not_reserved(*waits)
         except EngineClientsError as e:
             return rules.not_reserved(f"the engine's clients couldn't be read or switched: {e}")
-        rows = rules.readings(log)
-        if held and rows[-1].binding["at"] == ReadingAt.LAUNCH:
-            return LaunchVerdict(None)  # The launch this one repeats has been read already.
-        if not await self._read(campaign, log, at, held=True):
+        # A launch that this one repeats has its reading already. What the checks took still counts.
+        read_already = held and rules.readings(log)[-1].binding["at"] == ReadingAt.LAUNCH
+        if not read_already and not await self._read(campaign, log, at, held=True):
             return rules.not_reserved("the engine's counts couldn't be read")
         if not rules.has_the_engine(await self._campaigns.control_log(campaign.campaign_id)):
             return rules.not_reserved("the campaign was stopped while the engine was made ready")

@@ -857,6 +857,12 @@ class CyclesConfig(BaseModel):
     project_registry_provider: Literal["config", "postgres", "postgres_read_only"] = Field(
         description="Project registry provider (SIP-0112 FR-03; required, #1568)",
     )
+    #: #3536: the host's archive of the Campaigns' container logs, which compose mounts read-only.
+    #: Unset, no log is served, and the route says so.
+    campaign_logs_dir: Path | None = Field(
+        default=None,
+        description="Where the Campaign log archive is mounted, read-only (SIP-0109 §24fi)",
+    )
     inert_cycle_threshold: int = Field(
         default=3,
         ge=1,

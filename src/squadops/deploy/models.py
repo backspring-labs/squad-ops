@@ -216,6 +216,9 @@ class Restore:
     begun_at: datetime
     authorization_id: str
     owes: tuple[RestoreDuty, ...] = tuple(RestoreDuty)
+    #: The unfinished restore whose database is in service until this one's takes its place. What that
+    #: one owes stands until then.
+    replaces: Restore | None = None
 
 
 @dataclass(frozen=True)

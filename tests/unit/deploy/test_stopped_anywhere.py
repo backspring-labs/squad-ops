@@ -9,10 +9,11 @@ again, fails at the event it matters at.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import timedelta
 
 import pytest
 
-from squadops.deploy.models import Action, Covers, DeployRefused, RecordState
+from squadops.deploy.models import Action, Covers, DeployRefused, RecordState, Refusal
 from squadops.deploy.rules import MigrationKind
 from squadops.ports.deploy import DeployHostError
 from tests.unit.deploy.world import B, C, Deployment, ServiceStopped
@@ -152,6 +153,75 @@ def test_a_restore_cut_short_twice_still_does_everything_it_owes(first, second):
             break
         i += 1
     assert pairs > 400
+
+
+@pytest.mark.parametrize("word", ["it still stands", "it has lapsed"])
+@pytest.mark.parametrize("how", ["it is stopped", "a call fails"])
+@pytest.mark.parametrize("fault", ["it lost a row", "its withheld plays stay"])
+def test_a_second_restore_cut_short_leaves_the_first_ones_database_what_it_owes(fault, how, word):
+    """The first restore's database is in service and unfinished. The owner gives their word for
+    another, which ends early, at each event in turn, before or after the databases are exchanged.
+
+    Bug caught: the second restore's own line put it in the first one's place, so when it ended before
+    the exchange, the next rollback found nothing owed and let writers in to the database that had
+    failed its check (the outside review's second reading of #3841)."""
+    unexchanged = exchanged = events = 0
+    while True:
+        at = f"{fault}, then {how} at {events}, and {word}"
+        d = _in_service_and_unfinished(fault)
+        backup = d.service.history.restore.backup.name
+        d.authorize(B, Covers.RESTORE, backup=backup, hours=2)
+        if not _cut_short(d, events, how):
+            break
+        first_ones = len(d.world.kept) == 1
+        unexchanged, exchanged = unexchanged + first_ones, exchanged + (not first_ones)
+        d.start()
+        assert not d.world.broken, (at, d.world.broken)
+        if word == "it has lapsed":
+            d.clock.now += timedelta(hours=3)
+        if d.service.history.unsettled is not None:
+            back = d.ask(Action.ROLLBACK, B)
+            assert not d.world.broken, (at, d.world.broken)
+            if fault == "it lost a row" and first_ones and word == "it has lapsed":
+                assert back.refusal is Refusal.BACKUP_UNVERIFIED, at
+                assert not d.world.login and not d.world.running["runtime-api"], at
+                assert d.current["restore_unfinished"]["owes"] == [
+                    "rows_read_as_the_backup", "writers_may_return",
+                ], at  # fmt: skip
+                d.authorize(B, Covers.RESTORE, backup=backup)
+                back = d.ask(Action.ROLLBACK, B)
+            assert back.state is RecordState.WAITING, (at, back.said)
+            d.verify(back.record_id)
+        elif d.service.records()[0].state is RecordState.WAITING:
+            d.verify(d.service.records()[0].record_id)
+        assert d.service.history.known_good.revision == B and not d.world.broken, at
+        assert (d.world.db["withheld"], d.world.db["rows"]["cycles"]) == (0, 5), at
+        assert d.current["restore_unfinished"] is None, at
+        events += 1
+    assert unexchanged > 5 and exchanged > 5
+
+
+def _in_service_and_unfinished(fault: str) -> Deployment:
+    """A restore that exchanged the databases and then failed, and a service started since."""
+    d = _ready_to_restore()
+    restore = d.world.restore
+
+    def loses_a_row(backup, *, kept_as):
+        restore(backup, kept_as=kept_as)
+        d.world.db["rows"]["cycles"] -= 1
+
+    def cant_empty(name: str) -> None:
+        if name == "empty_withheld_plays":
+            raise DeployHostError("the plays couldn't be emptied")
+
+    if fault == "it lost a row":
+        d.world.restore = loses_a_row
+    else:
+        d.world.before = cant_empty
+    assert d.ask(Action.ROLLBACK, B).state is RecordState.FAILED
+    d.world.restore = restore
+    d.start()
+    return d
 
 
 def _ready_to_restore() -> Deployment:

@@ -72,6 +72,7 @@ docker ps -a --filter status=exited --format '{{.Names}} | {{.Status}}'   # only
 .venv/bin/python scripts/dev/verify_loaded.py                             # the loaded checks, then the deploy record
 squadops doctor local-spark                                               # the host against its profile
 systemctl is-active squadops-backup.timer squadops-docker-prune.timer squadops-memory-watchdog.service
+systemctl is-active squadops-campaign-logs.service                        # where it is installed (CAMPAIGN_RUNBOOK.md)
 ```
 
 **The deploy is healthy when** rows 1 to 5 read as the table says, `verify_loaded.py` passes, and
