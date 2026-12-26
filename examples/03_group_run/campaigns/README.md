@@ -42,6 +42,6 @@ it is meant to show. `tests/unit/campaigns/test_definition_comments.py` refuses 
 `round N`, a deploy id or a commit sha in the comment of any definition whose bytes `provenance.yaml`
 has not pinned. A pinned file stays as it was written: editing it would break the reconciliation.
 
-**Outputs stay under the main checkout's `var/campaigns/<campaign>/`:** the log windows
-(`campaign_log_archive.py`), the diagnostics' records, the proof logs. They are not inputs, and are not
-tracked here. The canonical evidence of a campaign is its close-time package and digest in the vault.
+**Outputs stay under the main checkout's `var/`:** the diagnostics' records and the proof logs in
+`var/campaigns/<campaign>/`, and the log windows in `var/campaign_logs/<campaign>/`
+(`campaign_log_archive.py`). They are not inputs, and are not tracked here. The canonical evidence of a campaign is its close-time package and digest in the vault.

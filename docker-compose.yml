@@ -239,6 +239,7 @@ services:
       SQUADOPS__AUTH__CONSOLE__POST_LOGOUT_REDIRECT_URI: http://${SQUADOPS_HOST:-localhost}:4040/
       # Cycle registry (SIP-Postgres-Cycle-Registry)
       SQUADOPS__CYCLES__REGISTRY_PROVIDER: postgres
+      SQUADOPS__CYCLES__CAMPAIGN_LOGS_DIR: /app/data/campaign_logs  # #3536: mounted read-only below
       SQUADOPS__DB__MIGRATIONS_DIR: /app/infra/migrations
       # LangFuse (health probe)
       SQUADOPS__LANGFUSE__HOST: http://squadops-langfuse:3000
@@ -276,6 +277,10 @@ services:
       - ./data/artifacts:/app/data/artifacts
       - ./data/audit:/app/data/audit  # #560: the audit sink
       - ./data/repo_cache:/app/cycle_data/repo_cache  # #2588, SIP-0112: managed clones and captured changes
+      # #3536: the Campaigns' container logs, for a Campaign's reviewer. The host writes them
+      # (scripts/dev/campaign_log_archive.py), with other work's lines and every credential taken
+      # out. Read-only, and this directory alone: never the Docker socket or the host's own logs.
+      - ./var/campaign_logs:/app/data/campaign_logs:ro
     networks:
     - squadnet
     extra_hosts:

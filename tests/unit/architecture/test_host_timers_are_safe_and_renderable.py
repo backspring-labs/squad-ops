@@ -110,9 +110,10 @@ def _long_running() -> list[Path]:
     return [u for u in _units() if not u.with_suffix(".timer").exists()]
 
 
-def test_the_watchdog_and_the_deploy_service_are_long_running_units():
+def test_the_long_running_units_are_these():
     """The list below is the units with no timer; an empty one would pass vacuously."""
     assert [u.name for u in _long_running()] == [
+        "squadops-campaign-logs.service",
         "squadops-deployer.service",
         "squadops-memory-watchdog.service",
     ]
@@ -134,6 +135,18 @@ def test_the_deploy_services_unit_starts_what_its_settings_example_configures(mo
     unit = _executable_lines(_SYSTEMD / "squadops-deployer.service")
     assert "uvicorn --factory squadops.deploy.main:build_app --host 127.0.0.1 " in unit
     assert "EnvironmentFile=__REPO_ROOT__/.env.deployer" in unit
+
+
+def test_the_log_archives_unit_can_write_its_own_directory_and_nothing_else():
+    """It runs as the deploy's account, beside every checkout and key that account holds, and all it
+    does is copy logs (#3536). Bug caught: an edit that gives it the run of the disk."""
+    body = _SYSTEMD.joinpath("squadops-campaign-logs.service").read_text(encoding="utf-8")
+
+    assert re.findall(r"^(ProtectSystem|ReadWritePaths|NoNewPrivileges)=(.*)$", body, re.M) == [
+        ("NoNewPrivileges", "yes"),
+        ("ProtectSystem", "strict"),
+        ("ReadWritePaths", "__REPO_ROOT__/var/campaign_logs"),
+    ]
 
 
 @pytest.mark.parametrize("unit", _long_running(), ids=lambda p: p.name)

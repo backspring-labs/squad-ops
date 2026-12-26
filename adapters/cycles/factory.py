@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from squadops.ports.cycles.artifact_vault import ArtifactVaultPort
+from squadops.ports.cycles.campaign_logs import CampaignLogPort
 from squadops.ports.cycles.campaign_registry import CampaignRegistryPort
 from squadops.ports.cycles.cycle_registry import CycleRegistryPort
 from squadops.ports.cycles.deploy_registry import DeployRegistryPort
@@ -16,6 +17,8 @@ from squadops.ports.cycles.squad_profile import SquadProfilePort
 from squadops.ports.projects.goal_sets import GoalSetRegistryPort
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from squadops.campaigns.launcher import BoxVerdict
     from squadops.campaigns.product_routes import RouteRenderer
     from squadops.campaigns.progress import CampaignProgress
@@ -124,6 +127,13 @@ def create_campaign_registry(provider: str, **kwargs) -> CampaignRegistryPort:
 
         return PostgresCampaignRegistry(pool=pool)
     raise ValueError(f"Unknown campaign registry provider: {provider}")
+
+
+def create_campaign_logs(directory: Path) -> CampaignLogPort:
+    """The Campaign log archive a deploy mounts read-only (#3536)."""
+    from adapters.cycles.filesystem_campaign_logs import FilesystemCampaignLogs
+
+    return FilesystemCampaignLogs(directory)
 
 
 def create_squad_profile_port(provider: str, **kwargs) -> SquadProfilePort:

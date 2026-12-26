@@ -173,6 +173,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle cancelled between workloads records `cycle_cancelled` (§24ey; that a Campaign isn't told it is superseded by §24fg) | **shipped** | 2.11 (PR #3567, closing #3265) |
 | a cycle cancelled from outside its Campaign escalates the Campaign at row 21, for the owner; its gate takes no decision, and it records who cancelled it (§24fg) | **shipped** | 2.11 (PR #3694, closing #3568; a repair's cancel by PR #3785) |
 | a Campaign's scorecard tells its wait for a ruling from its other waiting; a run's summary holds its tasks' time added up, and its longest chain of tasks in turn; each model call has its time to first token and its wait for the engine (§24fh) | **shipped** | 2.11 (PR #3698; refs #3356) |
+| a Campaign's container logs read by its reviewer through the runtime API: the archive holds the Campaign's own lines with every credential taken out, and the runtime mounts it read-only (§24fi) | **shipped** | 2.11 (PR #3666; refs #3536) |
 | a Campaign's definition is checked without creating the Campaign, by the function the creation runs; a misspelled field inside `policy` or `objective` is refused by name (§24fj) | **shipped** | 2.11 (PR #3704, closing #3549 and #3703) |
 | an aborted Campaign's package is written again when its cycle has stopped, or when the reading it was taking is stored; packages are written one at a time (§24fk) | **shipped** | 2.11 (PR #3748, closing #3747) |
 | the Campaign's own answer carries the proposal last submitted to its increment gate: its binding, the cycle and run whose gate a ruling decides, and the ids of the coverage gaps it declares, so a client with no YAML reader can approve it (§24fm) | **shipped** | 2.11 (PR #3805, closing #3801) |
@@ -8939,6 +8940,102 @@ the box. A gate nobody decided counts as other waiting, since nothing says when 
   followed, and a switch leaves one engine named.
 
 **Who ruled.** The Spark lane, under the 2.11 plan (§3: #3356, P1).
+
+### 24fi. A Campaign's reviewer reads its container logs, and they hold that Campaign's lines only (2026-12-22, §14, §24ak; SIP-0113 §10ah; #3536; the owner's approval)
+
+**What was missing.** §24ak keeps each cycle's log windows on the box, and only a shell read them. A Campaign's
+independent reviewer has no shell there, so a diagnosis could not cite a log.
+
+**What changes.**
+- **Two reads.** `GET /api/v1/campaigns/{campaign}/logs` lists each of the Campaign's cycles with its archived logs, and
+  names each cycle that has none. `…/logs/{cycle}/{container}` gives one log as text.
+- **Who reads them.** They need `scenarios:review`, which the owner's role and `outcome-reviewer` hold. A token that also
+  carries a role that implements is refused, and so is a reviewer that acted in the Campaign (SIP-0113 §10ah). Each read
+  is audited, and so are those two refusals. A token without the scope gets the API's plain 403, which the security
+  audit records as it does on every route (#3665). The triage role is one of these: a log can repeat what a role that
+  implements must not see.
+- **Which logs.** The registry says which cycles are the Campaign's. The folders don't, and neither does the caller. A
+  container is found only by the name the cycle's manifest gives it.
+- **The archive is written ready to be served,** in a directory of its own (`var/campaign_logs/<campaign>/<cycle>/`):
+  - **Only the Campaign's own lines.** A window is a span of time, so a container's log for it also holds whatever else
+    was written then. What an entry names decides:
+    - an entry that names another Campaign, cycle, run, play or Project is left out. So is one about a held-out
+      evaluation, whichever Campaign it is of. A task's id names its run, by the run's first eight digits;
+    - one that names only an artifact or a proposal is kept when it is the Campaign's;
+    - one that names nothing is kept only when no other cycle ran at that moment. 99% of the agents' entries name
+      nothing, so leaving them all out would leave no log. A pass reads up to one moment, five seconds back, chosen
+      before it asks the registry what else ran. Between two runs, an entry waits until a neighbour's start would show.
+  - **No credential.** Every value the deploy holds is replaced, as it is or as a URL or JSON holds it. So is every
+    string that has a credential's shape or stands beside its name. A private key goes whole, not its header alone. A
+    value that the repository publishes is a word like another, and each value decides that for itself, whatever name it
+    has. When one container's environment can't be read, nothing is written. A log is read from the very container whose
+    credentials were read, by its id.
+  - The manifest counts both, by file, and the list shows the counts.
+- **A pass can be stopped at any point, and nothing that was published is lost.** A log's file is written once and never
+  changed, and its name carries the start of its sha256 (`<container>.<16 hex digits>.log`). The manifest names each
+  container's file, so replacing `manifest.json` is the one act that publishes a pass. Every file it names is on the disk
+  by then, and the files it no longer names are removed after it. A pass that is stopped before it leaves the last
+  manifest and its files whole, and the next pass goes on from them. A file whose sha256 isn't the manifest's is no
+  evidence: nothing of it is kept, and Docker is asked again for all it holds.
+- **A log that couldn't be read is never an empty one.** The window names its container (`not_collected`), what an
+  earlier pass had read of it stays, and the next pass asks again. What was read before a rebuild replaced a container
+  stays too, before the new one's lines, and that log is marked `lost`. Each log says how far it goes (`read_to`).
+- **A window is `complete` once** its runs are over, its last margin has passed, a neighbour that starts just after it
+  would show, and every container's log was read. Until then each pass reads it again, and after that none does.
+- **The runtime mounts that directory, and only that one, read-only.** It has no Docker socket and no view of the host's
+  logs. It serves a file only when its sha256 is the manifest's. It follows no link, and no name that leads out of the
+  cycle's folder.
+- **One service can keep every Campaign's logs** (`infra/systemd/squadops-campaign-logs.service`), in place of a script
+  started beside each one. Installing it on a box is that box's owner's. It runs as the deploy's own account, which can
+  use Docker, and that is as good as root. Its sandbox lets it write one directory: that guards against a mistake in
+  the script, not against somebody who controls it.
+
+**Measured on 2026-12-22,** over the 118 windows of 43 Campaigns the deploy had kept (826 files, 12.8 MB). 12,549 entries
+were left out and 108,485 kept. All but 208 of those left out were the runtime API's, most of them the access lines of
+whoever was reading other Campaigns. No credential was in them. In 481 windows, no two cycles ran at once: what a
+neighbouring cycle wrote was in the two minutes kept at each end of a window, and nowhere else. A second reading, by
+rules that share nothing with the archive's, found no other work's id, no other Project's name and no credential.
+
+**What it doesn't do.**
+- Work that is no cycle, such as a chat, isn't known to the rule for an entry that names nothing. A chat's entries can
+  be among the Campaign's. They hold the event's name, and no word of the chat.
+- A reviewer isn't assigned to a Campaign. Whoever holds the role may read any Campaign it didn't act in, as with
+  held-out evidence (SIP-0113 §10ah).
+- A credential of no known shape that the deploy doesn't hold is not recognised.
+- Where a host's Docker is set to rotate its log files, the lines it dropped are gone and the archive can't tell. No
+  bootstrap profile sets that.
+- The logs kept before this, under `var/campaigns/<campaign>/logs/`, are as the containers wrote them. They stay on the
+  box and are not served. How long they are kept is tracked by #3836.
+- A cycle no Campaign launched has no such read, because a reviewer is admitted for a Campaign.
+
+**Who ruled.** The owner approved the mount on 2026-12-22, with these conditions: least-privilege access,
+reviewer-only authorization, Campaign-scoped access, credential protection and held-out separation, no Docker socket, no
+general access to the host's logs, and an independent review before the merge.
+
+**What that review changed (2026-12-24).** It accepted the design and asked for four corrections, all of them above:
+- a container that couldn't be inspected left its credentials off the list, and nothing said so;
+- two values under one name were classed together, so a published one could take a private one with it;
+- a failed read became an empty log in a window that no pass read again;
+- a window was final up to two minutes before its own end.
+
+It also asked that the reading of what else ran and the reading of Docker cover the same time. Two more faults of the
+same kind were found on the way. Git reads one pattern a line, so a private key was a published value wherever its first
+line was. And a container's two streams were read as one text, so the tail of a neighbour's traceback could join the
+Campaign's last access line. The 826 logs of the reading above come out the same, byte for byte.
+
+**What its next reading changed (2026-12-26).** A pass used to replace each log's file and then the manifest. One that was
+stopped between the two left a log that the manifest didn't record, and the next pass threw it away as a changed file.
+What it held of a container that a rebuild had replaced was in no other place. That is why a log's file now has a name of
+its own, and is never replaced.
+
+**And the list of credentials is the deploy's one inventory** (`squadops.bootstrap.setup.credential_inventory`), which the scan
+of a release's records reads too (SIP-0119 §6.5). The same review found #3843 blind to some of the engine's keys, and this list
+was blind to more of them: it took the engine's key file as one value of several lines, which no log holds, and looked for the
+squad's own key beside it. So the keys of the engine's other clients weren't taken out by value. Now each line's key is, one
+that is switched off too, and so is a password inside an address. A source that is missing or can be read in two ways stops
+the pass, as an unread container did. A credential that the registry names and `.env` doesn't set yet doesn't stop it: that is
+the time between a pull and its deploy, and what the containers hold is read from the containers. The upload of a release's
+records does stop there.
 
 ### 24fj. A definition is checked without creating its Campaign, and a misspelled field is refused (2026-12-23, §13, §24da, §24cc; #3549, #3703)
 
