@@ -9485,7 +9485,7 @@ window was kept by a lane asking.
   by the sweep with its request still running. Now a launch waits, from any switch-off on and after the runtime's own restart,
   until the engine has been seen to serve nothing. It doesn't say whose a request is, so the supervisor's own is waited for too.
 - **The key file is read one way by everything that reads it** (`squadops.llm.engine_keys`), the scan of a release's records
-  included (SIP-0119 §6.4). A line that the engine would close on makes the file unreadable here too, by its number. It was
+  included (SIP-0119 §6.5). A line that the engine would close on makes the file unreadable here too, by its number. It was
   passed over, so the others were told as switched off while the engine answered nobody. Nothing is switched in either
   direction until the line is right, and the next sweep then goes on.
 - **What stays unseen, and is said:** an engine that started again between two sweeps and by the next had counted more of
