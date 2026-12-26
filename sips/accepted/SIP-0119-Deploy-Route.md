@@ -760,3 +760,40 @@ document declares its disposition as a migration does, a machine reads it, and a
 says `restore`, is refused without the owner's word. It is a pull request of its own.
 
 **Who ruled.** The owner's independent outside review asked for each. The implementer chose how, for the review's second reading.
+
+### 6.5 A stored document says how it rolls back (2026-12-26)
+
+This is the pull request that §6.4 names under "Stored documents".
+
+**What changes.** §3.7's declaration covered the schema. It now covers the JSON documents as well:
+- **Each stored document is registered,** with the classes it is written from and what its reader does with a key it doesn't
+  know: `ignores` or `refuses` (`src/squadops/deploy/stored_documents.py`). Every JSON column is there, and the files that the
+  framework reads back with a strict or a versioned reader.
+- **Each has a fingerprint,** made from those classes: their fields, types and defaults, and an enum's words. A baseline file
+  holds the ones of the day the rule came, and is never edited.
+- **A change is declared by a migration,** beside its `-- rollback:` line: `-- document: <name> <fingerprint>`. A change with no
+  change to the schema is a migration that holds these lines and `SELECT 1;`. So the service needed no new code. It reads
+  `-- rollback:` as before, and refuses a rollback over `restore` without the owner's word.
+- **An undeclared change doesn't merge.** The guard compares each fingerprint with the last one declared.
+- **`compatible` needs a written reason** when a reader of the document refuses unknown keys, now or in any revision
+  that declared it: `-- document-compatible: <name> <why>`. A rollback goes back to the older reader, so making a reader
+  tolerant doesn't help the revision before it.
+
+**Why.** An older runtime can fail to read what a newer one wrote, on a schema that didn't change.
+
+**Evidence.** Each reader was run on a document with one key more. Of the 71 documents that a class describes, 48 are read
+without the key and 23 are refused. An artifact's `metadata.json` is one of the 23: one new field on `ArtifactRef`, and the
+older revision reads no artifact that the newer one stored. `test_stored_document_readers.py` runs them all, and
+`test_deploy_service.py` asks for a rollback over a migration that has no DDL.
+
+**What it doesn't cover:**
+- **29 documents have no class.** A machine can't tell that they changed. The registry says who writes each.
+- **A key that only the writing code knows.** The fingerprint is of the classes.
+- **What `ignores` means is an added key,** and nothing else. A key removed, renamed or retyped, and a new enum word, can break a
+  reader that ignores unknown keys. The author answers for that, and the rule says so (`infra/migrations/README.md`).
+- **A file in the vault isn't put back by a restore,** which is of the database. For a file, `restore` stops the rollback
+  until the owner has looked. It doesn't undo what was written.
+- **The deploy journal** is read by the service's own checkout, which a rollback doesn't move.
+- **The words of TEXT columns,** which are the schema's to declare.
+
+**Who ruled.** The owner's independent outside review asked for it. The implementer chose how, for the review.

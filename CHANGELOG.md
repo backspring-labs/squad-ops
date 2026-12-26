@@ -38,6 +38,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     `squadops-deploy-service`. A deploy writes its secret into `.env` as `SQUADOPS_DEPLOY_SERVICE_CLIENT_SECRET`.
   - Every new migration says whether the revision before it still runs on the migrated database (`-- rollback: compatible`
     or `-- rollback: restore`; `infra/migrations/README.md`).
+  - A change to the shape of a stored JSON document is declared by a migration too, with or without a change to the schema, so a
+    rollback over one that the older revision can't read needs the owner's word (SIP-0119 §6.5). A test fails until it is
+    declared, and `scripts/dev/stored_documents.py` prints the lines to add.
   - The console's image carries the commit it was built from, as the other images do.
 - **A launcher runs the Studio worker, and changes its revision by itself** (#3533's third part, SIP-0117 R5.64).
   `scripts/dev/worker_launcher.py name <commit>` names a commit of main. The launcher prepares it while the running

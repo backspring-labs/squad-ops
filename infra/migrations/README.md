@@ -41,4 +41,29 @@ If your work doesn't fit a reserved range, pick the next free hundred and add a 
 
   When in doubt it is `restore`. `tests/unit/architecture/test_new_migrations_say_how_they_roll_back.py` refuses a new
   file without the line, or with another word. The files that were there before the rule stay as they are.
+- **Declare a stored document whose shape you changed** (SIP-0119 §6.5), in the comment lines above the file's first
+  statement:
+
+  ```sql
+  -- rollback: compatible
+  -- document: campaigns.policy refuses-1a2b3c4d5e6f
+  -- document-compatible: campaigns.policy the key is left out until the owner sets it
+  ```
+
+  - **What counts.** Every JSON column, and each file the framework reads back with a strict or a versioned reader, is in
+    `src/squadops/deploy/stored_documents.py` with the classes it is written from. A new JSON column goes there too.
+  - **How you find out.** `tests/unit/architecture/test_stored_documents_say_how_they_roll_back.py` fails when a class changed
+    and no migration says so. `python scripts/dev/stored_documents.py` prints each fingerprint, and the lines to add.
+  - **`compatible` or `restore`.** Ask whether the revision before this one still reads what this one writes. A key that is
+    added is `compatible` when the fingerprint starts with `ignores`. When it starts with `refuses`, or did before, `compatible`
+    needs the `document-compatible` line, and its reason. A key removed, renamed or retyped, and a new word in an enum, are
+    `restore` unless you read the older reader and it copes, whichever the fingerprint starts with.
+  - **With no change to the schema,** the migration holds these lines and one statement, `SELECT 1;`.
+  - **The last file that names a document speaks for it,** in the order they are applied. So the next one sorts after it.
+  - **Two branches that change one document** each have a fingerprint, and neither is right once both are merged. The one that
+    merges second takes a new one after its rebase.
+  - **Never edit an applied migration, or `stored_documents.baseline.json`.** The baseline is what each document was when the
+    rule came. A box that applied the file already wouldn't be told.
+  - **What it can't see:** a key that only the writing code knows, and a document with no class (`no-shape`). For those, the
+    `-- rollback:` line is yours to get right.
 - **CHECK constraints** for enum-shaped columns must match the `Literal` types in the corresponding Python model (D3).

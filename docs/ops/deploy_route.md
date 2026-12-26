@@ -71,6 +71,8 @@ squadops deploys request rollback <revision>                   # the revision `c
 - **Only the newest record can be verified.** One that something came after is refused.
 - **Rehearse only a revision that somebody you trust has reviewed.** Its build has a network (SIP-0119 §6.4).
 - **A deploy whose migration says `-- rollback: restore`** stops everything that writes, before its backup.
+- **A migration may change no table.** It can say only that a stored document changed its shape, and whether the
+  revision before still reads it. A rollback over one that says `restore` needs your word too (SIP-0119 §6.5).
 
 ## 4. What it keeps, and where
 
