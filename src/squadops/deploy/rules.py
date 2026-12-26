@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -31,6 +32,20 @@ class MigrationKind(StrEnum):
     #: A migration from before the declaration. One the target doesn't know can't be shown to be
     #: compatible, so a rollback over it restores.
     UNDECLARED = "undeclared"
+
+
+#: A migration says which kind it is in its first lines (§3.7), so one further down is prose.
+DECLARED_WITHIN_LINES = 10
+_DECLARATION = re.compile(r"-- rollback: (compatible|restore)\s*")
+
+
+def declared_kind(migration: str) -> MigrationKind:
+    """What a migration's own first lines say of a rollback over it."""
+    for line in migration.splitlines()[:DECLARED_WITHIN_LINES]:
+        said = _DECLARATION.fullmatch(line)
+        if said:
+            return MigrationKind(said.group(1))
+    return MigrationKind.UNDECLARED
 
 
 @dataclass(frozen=True)

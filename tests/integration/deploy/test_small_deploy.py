@@ -1,0 +1,205 @@
+"""What the deploy service's adapter does to a real deploy (SIP-0119 §3.5 to §3.7)."""
+
+from __future__ import annotations
+
+import subprocess
+from datetime import UTC, datetime
+
+import pytest
+
+from adapters.deploy.database import WRITERS
+from squadops.deploy.models import Backup
+from squadops.ports.deploy import DeployHostError
+from tests.integration.deploy.conftest import SmallDeploy, eventually
+
+pytestmark = pytest.mark.docker
+
+
+def _password(deploy: SmallDeploy) -> str:
+    return deploy.environment.value("POSTGRES_PASSWORD")
+
+
+def _new_password(deploy: SmallDeploy, password: str) -> None:
+    deploy.database.set_password(password)
+    deploy.environment.set_database_password(password)
+    deploy.containers.start(["postgres"])
+
+
+def test_the_fence_keeps_every_writer_out_until_a_new_password_is_in_service(small_deploy):
+    """What a lost fence costs is a writer in a database that is being restored. So the old
+    password is tried at each stage, over the network, as a service that was missed would."""
+    d, old = small_deploy, _password(small_deploy)
+    assert d.may_log_in(old)
+    assert eventually(lambda: any("the-runtime" in s for s in d.database.sessions()))
+    assert d.database.strangers() == ()
+
+    d.database.raise_fence()
+    d.database.raise_fence()
+    assert d.database.fence_is_up()
+    assert not d.may_log_in(old)
+    # A login that was already in stays in: that is why the writers are stopped too.
+    assert any("the-runtime" in s for s in d.database.sessions())
+    assert d.containers.stop_writers() == ()
+    assert eventually(lambda: d.database.sessions() == ())
+
+    _new_password(d, "f" * 48)
+    assert d.database.fence_is_up(), "the database's own container came back, and let writers in"
+    assert not d.may_log_in("f" * 48)
+
+    d.database.allow_login()
+    assert not d.may_log_in(old)
+    assert d.may_log_in("f" * 48)
+    d.containers.start(["runtime-api"])
+    assert eventually(lambda: any("the-runtime" in s for s in d.database.sessions())), (
+        "the runtime reads the new password from its secret file"
+    )
+
+
+def test_a_password_is_never_changed_under_a_role_that_can_log_in(small_deploy):
+    with pytest.raises(DeployHostError, match="can log in"):
+        small_deploy.database.set_password("f" * 48)
+    assert small_deploy.may_log_in(_password(small_deploy))
+
+
+def test_a_restore_returns_the_backup_and_keeps_what_it_replaced(small_deploy):
+    d = small_deploy
+    # The runtime writes a row a second throughout, so a dump and a count taken apart would differ.
+    backup = d.database.take_backup("dep-1", nothing_writing=False)
+    assert backup.rows["notes"] >= 1
+    assert d.database.has_backup(backup)
+    d.database.raise_fence()
+    d.containers.stop_writers()
+    d.sql("insert into notes (said) values ('after the backup')")
+    before = d.database.row_counts()
+
+    d.database.restore(backup, kept_as="squadops_before_dep_2")
+
+    assert d.database.row_counts() == dict(backup.rows)
+    assert d.database.row_counts("squadops_before_dep_2") == before
+    assert d.sql("select pg_get_userbyid(datdba) from pg_database where datname='squadops'") == (
+        WRITERS
+    )
+    # A new database lets every role connect, unless that is taken away before it is opened.
+    assert not d.may_log_in("another-service", role="keycloak")
+
+
+def test_a_backup_that_changed_on_disk_is_never_restored(small_deploy):
+    d = small_deploy
+    backup = d.database.take_backup("dep-1", nothing_writing=False)
+    with open(d.database.path_of(backup), "ab") as held:
+        held.write(b"x")
+    d.database.raise_fence()
+    d.containers.stop_writers()
+    before = d.database.row_counts()
+    with pytest.raises(DeployHostError, match="isn't the one that was proven"):
+        d.database.restore(backup, kept_as="squadops_before_dep_2")
+    assert d.database.row_counts() == before
+
+
+def test_a_backup_outside_the_services_directory_is_refused(small_deploy):
+    away = Backup("../elsewhere.dump", datetime.now(UTC), "0" * 64, {}, True)
+    with pytest.raises(DeployHostError, match="no path"):
+        small_deploy.database.has_backup(away)
+
+
+@pytest.mark.parametrize(
+    ("statement", "named"),
+    [
+        ("create role visitor login", "role visitor can log in"),
+        ("alter role keycloak superuser", "role keycloak is a superuser"),
+        ("grant pg_write_all_data to keycloak", "role keycloak is a member of pg_write_all_data"),
+        ("create extension dblink", "extension dblink"),
+    ],
+)
+def test_whatever_else_could_write_is_named(small_deploy, statement, named):
+    assert small_deploy.database.unlisted_writers() == ()
+    small_deploy.sql(statement)
+    assert small_deploy.database.unlisted_writers() == (named,)
+
+
+def test_a_session_that_is_no_container_of_the_deploys_is_named(small_deploy):
+    d = small_deploy
+    visitor = subprocess.Popen(
+        ["docker", "exec", "-e", "PGAPPNAME=a-visitor", d.database.container, "psql", "-U"]
+        + ["squadops", "-d", "squadops", "-c", "select pg_sleep(20)"],
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        assert eventually(lambda: d.database.strangers() != ())
+        assert d.database.strangers() == ("squadops from inside the container: a-visitor",)
+    finally:
+        d.sql(
+            "select pg_terminate_backend(pid) from pg_stat_activity where application_name='a-visitor'"
+        )
+        visitor.wait(timeout=10)
+
+
+def test_a_rollback_runs_the_kept_image_and_not_the_name(small_deploy):
+    """After a deploy the service's image name points at the new image. The kept one is started by
+    its id, with nothing built."""
+    d = small_deploy
+    good = d.containers.services()["runtime-api"].image_id
+    d.containers.keep_images("a" * 40, {"runtime-api": good})
+    (d.where / "src/squadops/a.py").write_text("A = 2\n")
+    bad = d.build("b" * 9)
+    d.start_the_runtime()
+    now = d.containers.services()["runtime-api"]
+    assert (now.image_id, now.revision) == (bad, "b" * 9)
+
+    try:
+        assert d.containers.kept_images("a" * 40, ["runtime-api", "gone"]) == {
+            "runtime-api": good,
+            "gone": None,
+        }
+        d.containers.place_images({"runtime-api": good})
+        d.containers.start(["runtime-api"])
+        now = d.containers.services()["runtime-api"]
+        assert (now.image_id, now.revision) == (good, "a" * 9)
+    finally:
+        subprocess.run(
+            ["docker", "image", "rm", f"squadops-kept/runtime-api:known-good-{'a' * 40}"],
+            capture_output=True,
+            check=True,
+        )
+
+
+def test_the_framework_files_of_a_container_are_read_against_the_commit(small_deploy):
+    """A file changed, added or removed inside a running container is each found, and the
+    interpreter's own cache isn't."""
+    d = small_deploy
+
+    def blob(path: str) -> str:
+        return subprocess.check_output(["git", "hash-object", path], cwd=d.where, text=True).strip()
+
+    paths = [
+        "src/squadops/a.py",
+        "adapters/b.py",
+        "infra/migrations/0001_first.sql",
+        "config/c.yaml",
+    ]
+    commit = {p: blob(p) for p in paths}
+    reading = d.containers.framework_files(commit)["runtime-api"]
+    assert (reading.read, reading.ok) == (4, True)
+
+    container = d.containers.inspected()["runtime-api"]["Id"]
+    for command in (
+        "echo 'A = 3' > /app/src/squadops/a.py",
+        "echo > /app/adapters/planted.py",
+        "rm /app/config/c.yaml",
+        "mkdir /app/adapters/__pycache__ && echo > /app/adapters/__pycache__/b.cpython-312.pyc",
+        "ln -s /etc/passwd /app/adapters/link.py",
+    ):
+        subprocess.check_call(["docker", "exec", container, "sh", "-c", command])
+    reading = d.containers.framework_files(commit)["runtime-api"]
+    assert reading.differs == ("src/squadops/a.py",)
+    assert reading.unknown == ("adapters/link.py", "adapters/planted.py")
+    assert reading.missing == ("config/c.yaml",)
+
+
+def test_the_hold_is_written_in_the_database_and_read_back(small_deploy):
+    d = small_deploy
+    held = d.database.held_by()
+    assert held is not None and held.holder == "squad"
+    d.database.write_hold("rb-1", overdue_at=datetime.now(UTC), reason="it's a rollback")
+    held = d.database.held_by()
+    assert held is not None and (held.holder, held.deploy_id) == ("deploy", "rb-1")
