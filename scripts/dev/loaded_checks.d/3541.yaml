@@ -1,0 +1,24 @@
+# #3541: the inference engine kept to one counted Campaign (SIP-0109 §24fv). It reads and changes nothing.
+checks:
+  - id: "3541"
+    what: the runtime can read the engine's clients and counts, and can write the file it switches them in
+    container: squadops-runtime-api
+    asks: [tensorfold]
+    code: |
+      import asyncio, os
+      from adapters.llm.engine_clients import create_engine_clients
+      from squadops.bootstrap.secrets import secret_provider_for
+      from squadops.config.loader import load_config
+      llm = load_config(secret_provider_factory=secret_provider_for).llm
+      clients = create_engine_clients(
+          llm.provider, base_url=llm.url, api_key=llm.api_key, key_file=llm.clients_file)
+      async def main():
+          if llm.provider != "tensorfold":
+              print("ready")  # no client can be told apart, and a Campaign that asks is told so
+              return
+          named = await clients.clients()
+          counts = await clients.counts()
+          ok = clients.unsupported is None and any(c.own and c.on for c in named)
+          print("ready" if ok and counts.replies and os.access(llm.clients_file, os.W_OK) else "not ready")
+      asyncio.run(main())
+    expect: "ready"
