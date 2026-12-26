@@ -22,7 +22,7 @@ from squadops.deploy.models import (
     Refusal,
 )
 from squadops.deploy.readings import CheckRow, FileReading, HeldBy, ScriptEnd
-from squadops.deploy.rules import MigrationKind
+from squadops.deploy.rules import MigrationKind, declared_kind
 from squadops.ports.deploy import DeployHostError, RuntimeUnreachable
 from tests.unit.deploy.world import (
     BUILT,
@@ -508,6 +508,26 @@ def test_a_compatible_migration_stays_and_only_the_revision_before_it_is_a_targe
     assert "2401_add.sql" in d.world.db["migrations"] and "restore" not in d.world.log
     # Nothing says that A runs on it.
     assert d.current["rollback_returns_to"] is None and set(d.world.tags) == {B}
+
+
+@pytest.mark.parametrize("said", ["restore", "compatible"])
+def test_a_rollback_over_a_document_that_changed_with_no_ddl_does_what_its_migration_says(d, said):
+    """§6.5. Bug caught: a migration that holds only its header passed over, as if nothing had changed,
+    so the older revision reads documents it can't."""
+    migration = (
+        f"-- 2402_policy.sql\n-- rollback: {said}\n-- document: campaigns.policy refuses-1a2b3c4d5e6f\n"
+        "-- document-compatible: campaigns.policy it is written only once the owner sets it\nSELECT 1;\n"
+    )
+    d.world.migrations[B] = {**d.world.migrations[B], "2402_policy.sql": declared_kind(migration)}
+    d.authorize(B)
+    d.ask(DEPLOY, B)
+
+    if said == "restore":
+        assert refused(d.ask, ROLLBACK, A).refusal is Refusal.RESTORE_NOT_AUTHORIZED
+        assert d.world.running["runtime-api"] and "restore" not in d.world.log
+    else:
+        assert d.ask(ROLLBACK, A).state is RecordState.WAITING
+        assert "2402_policy.sql" in d.world.db["migrations"] and "restore" not in d.world.log
 
 
 def test_a_refused_backup_starts_again_what_it_stopped(d):
