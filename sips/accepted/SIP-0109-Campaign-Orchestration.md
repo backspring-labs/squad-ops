@@ -181,6 +181,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a cycle taken up after a restart goes on as it would have: a run that ended is heard and never run again, its evidence is written before its status, and a revision carries what it revises (§24fs) | **shipped** | 2.11, PR #3832, closes #3828 |
 | a ruling whose decision was never recorded is finished by the gate it answers (§24ft) | **shipped** | 2.11, PR #3834, closes #3830 |
 | a deploy's hold on the box: the box's one lease held with no expiry until the deploy gives it back, waited out by a launch and by a queued run (§24fu; SIP-0119 §3.5) | **shipped** | 2.11, refs #3532 |
+| the inference engine kept to one counted Campaign that asks for it: the engine refuses every client but the squad and the Campaign's supervisor, nothing else is launched beside it, and its record carries the engine's counts (§24fv) | **shipped** | 2.11, refs #3541 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9392,3 +9393,58 @@ constraints.
 
 **Who ruled it.** The owner accepted the design (SIP-0119 §3.5, 2026-12-25). The rows' shape and the refusals' names are the
 implementer's, for the owner's review.
+
+### 24fv. A counted Campaign can have the inference engine to itself (2026-12-25, §9.3, §24cu, §24dw, §24fu; #3541)
+
+**Why.** Since §24cu a busy engine is a quiet box, so a launch goes ahead beside anybody's load. That stays right for
+ordinary work. A counted Campaign's measurements assume that the engine serves it alone, and nothing enforced that: the
+window was kept by a lane asking.
+
+**What changes.**
+1. **A Campaign declares it.** `policy.engine_reserved: true`. Left out, a Campaign runs exactly as before and §24cu
+   stands. The field enters the creation's hash, and is stored, only when it is declared.
+2. **The engine enforces it.** While the Campaign is live (§24dw's meaning), TensorFold answers the squad's key and the
+   supervisor's and refuses every other with `401`. The deploy names the supervisor's label
+   (`SQUADOPS_ENGINE_SUPERVISOR_CLIENT`).
+3. **The runtime switches the keys** (`EngineKeeper`, `EngineClientsPort`, one adapter). It works out who is answered from
+   the Campaigns' states, at each launch and on the minute's sweep, and remembers nothing. A line is switched by one byte
+   written in place. The engine reads the file while it is written, so a file written again whole refuses the squad for a
+   moment.
+4. **A launch asks, and doesn't assume.** After the box's own verdict, the Campaign's launch goes ahead once the engine has
+   refused each switched-off client, asked with that client's key, and, the first time, has finished what it was serving.
+   Each wait is 30 seconds at most. Otherwise it waits in `launch_blocked` as `engine_not_reserved`, an attempt each time,
+   with every reason that could be read.
+5. **Nothing else is launched beside it** (`engine_reserved`):
+   - a cycle outside every Campaign is refused at its creation while any live Campaign asks for the engine, one that still
+     waits for it included. Else cycles started one after another would keep it waiting;
+   - another Campaign's launch waits only once this one has the engine, and spends no attempt. The one that came first
+     goes on;
+   - a queued run waits for as long as it lasts, as behind a deploy (§24fu).
+6. **The record.** A new record-only operation, `engine_reading` (migration 2307), at each launch, each cycle's end, a
+   restart of the engine, and when the engine is given back or taken again. A row holds the engine's counts since it
+   started: replies to the squad, to the supervisor and to anybody else, and requests refused, with how many of those were
+   the runtime's own questions. The digest adds them up (**The engine**).
+   - **Whether a Campaign has the engine is its last reading.** There is no second store, and a restart changes nothing.
+   - **No client's label is on a record.** Records are published, and a label can name somebody's private role. A reason
+     names a line of the key file by its number.
+   - **A reading the engine didn't give is a row that says why,** and so is a cycle that ended without the engine.
+
+**What the building changed in the approved design** (the comment of 2026-12-22 on #3541).
+- **A line that can be switched starts with a space and a tab,** where the design had a space alone. With the space alone,
+  a line switched off looks like one a person commented out to revoke its key, and the sweep would let that key back in.
+- **The refused requests are given without the runtime's own questions.** The engine counts both under one name.
+- **A restart of the engine is read from its counts.** It says nowhere when it started, so counts that fell are the sign,
+  read every minute. What it served in its last minute before it stopped is in no count, and the digest says so.
+
+**What it doesn't do.** It keeps no test run and no build off the box. It refuses a request and holds none, so a client
+waits and asks again. Whoever uses the squad's own key is the squad to the engine, a lane's replay script included. It
+doesn't bind somebody with a shell on the box.
+
+**Tests.** `test_engine_keeper.py`, entered at the launcher's drain, the runtime's sweep and a cycle's end, with the real
+adapter, a real key file and a server that reads it. `test_engine_clients.py`, for the file. `test_api_cycles.py`, at the
+create route. `test_dispatched_flow_executor.py`, at `execute_run`. `test_postgres_campaign_registry_integration.py`, for
+the query and the constraint. Tried on 2026-12-25 with the engine's own key store and counters, in throwaway containers and
+with invented keys: 33,362 switches while the squad asked 11,565 times, and the squad was refused no time.
+
+**Who ruled it.** The owner approved the design, its one mount and an outside review of its pull request (2026-12-25). The
+three changes above, the names and the 30 seconds are the implementer's, for the owner's review.

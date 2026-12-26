@@ -6,6 +6,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A counted Campaign can have the inference engine to itself** (#3541, SIP-0109 §24fv). A Campaign's policy may say
+  `engine_reserved: true`. While it is live, TensorFold answers the squad and the Campaign's supervisor and refuses every
+  other client with `401`, no other cycle is launched beside it, and its record carries the engine's own counts of whom it
+  served (`engine_reading` rows, and the digest's section **The engine**). A Campaign that doesn't say so runs as before.
+  - **The runtime gets the engine's key file, writable** (`docker-compose.tensorfold.yml`), and switches the other clients'
+    lines in it by one byte each. Migration 2307.
+  - **To use it,** name the supervisor's label in `.env` (`SQUADOPS_ENGINE_SUPERVISOR_CLIENT`), and give each operator's
+    line its new form once (`docs/ops/credential_rotation.md`, the `keep` word). A launch waits and says so until then.
 - **A deploy can hold the box, and the runtime says which deploy it is part of** (#3532, SIP-0109 §24fu, SIP-0119 §3.5).
   The runtime's half of the deploy route: the deploy service itself isn't in this change, and nothing takes the hold yet.
   - `POST /api/v1/box/deploy-hold` and `…/release`, under the new scope `box:deploy`. While a deploy holds the box no cycle
