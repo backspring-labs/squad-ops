@@ -6,7 +6,7 @@ What bugs would it catch? A node counted under its violation's impact, not its o
 weighted 0 listed as failing; the environment's plain-HTTP audits listed under best practices or
 left in ``best_practices_app``; an errored audit read as resolved, or its category's list read as
 empty; ``best_practices_app`` reading 0 where no weight remains; and a recomputation that isn't
-Lighthouse's own score recorded as a reading. CI's regression job provisions node 20, so it never
+Lighthouse's own score recorded as a reading. CI's regression job provisions node, so it never
 skips there.
 """
 
@@ -26,7 +26,7 @@ def test_the_finer_reading_holds_against_invented_results():
     node = shutil.which("node")
     if node is None:
         if os.environ.get("CI"):
-            pytest.fail("CI provisions node 20 for this job, and it's missing")
+            pytest.fail("CI provisions node for this job, and it's missing")
         pytest.skip("node isn't installed here; CI's regression job runs it")
     done = subprocess.run(
         [node, "--test", "infra/evaluator/page_reading.test.mjs"],

@@ -140,5 +140,5 @@ pull_models_from_profile() {
 # Check if a model is already pulled.
 check_model_present() {
     local model="$1"
-    "${OLLAMA_CLI[@]}" list 2>/dev/null | awk 'NR>1 {print $1}' | grep -q "^${model}$"
+    grep -q "^${model}$" <<<"$("${OLLAMA_CLI[@]}" list 2>/dev/null | awk 'NR>1 {print $1}')"
 }

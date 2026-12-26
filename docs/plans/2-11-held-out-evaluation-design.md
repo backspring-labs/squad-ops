@@ -38,7 +38,7 @@ protected set approved at design level on 2026-12-22, after the outside review. 
   new, and §5 tests it.
 
 - **What it answers:** the owner's D8 and R1 on the 2.11 plan (`docs/plans/2-11-0-plan.md` §7; SIP-0113 §10ag; #3534,
-  #3535). It is brought beside the deploy route's design (`sips/proposed/SIP-Deploy-Route.md`).
+  #3535). It is brought beside the deploy route's design (`sips/accepted/SIP-0119-Deploy-Route.md`).
 - **Where it is recorded when approved:** as a numbered amendment to SIP-0113, with SIP-0062's and SIP-0117's in the
   pull requests that build it. This document is the gate's copy, and it is superseded at the cut.
 - **Read at:** `de6189c8`, and on the running deploy on 2026-12-10. Revision 3's code readings are at `536ef857`.
@@ -400,10 +400,10 @@ Nothing here is replaced.
   home directory (read 2026-12-21).
 - **The scenario passes through the worker's host while it is played.** That is the owner's Mac, where a lane also
   works until the handover.
-- **A web application's play can be reached from the deploy's box while it runs** (#3757, found on 2026-12-23). What the
+- **A web application's play could be reached from the deploy's box while it ran** (#3757, found on 2026-12-23). What the
   steps made the application save was readable by any account there, from the sandbox's folder in `/tmp` and from the
-  application's own address. The folder is closed since then. The address needs one line in `docker-compose.yml`, which
-  waits for the owner. Both are read on the deploy, from another account, before the first held-out set is registered.
+  application's own address. Both are closed in the code since then (SIP-0102 §11l). Both are read on the deploy, from
+  another account, before the first held-out set is registered.
 - **Every agent's container holds the workflow server's key and Redis's password.** #3642 keeps out a caller with
   neither. It doesn't keep one agent from another's log lines. The outside review of #3650 kept that limitation for 2.11,
   and requires item 3's refusals and the search of items 4 and 5 for exercise C.
@@ -472,8 +472,8 @@ scenario or an assertion (an id, a label, a name, an outcome); 9 are places in t
   removal takes both now, and the reading after the third run found nothing left.
 - The backups that hold the content expire as they always do, and restoring one empties the eight again before the
   runtime starts (`docs/ops/database_restore.md` §5). No other copy is to be kept. The search covered the database and
-  not the rest of the box: on 2026-12-23 a whole copy was found that a rehearsal of 2026-12-16 had left. Its removal is
-  the owner's word (#3775).
+  not the rest of the box: on 2026-12-23 a whole copy was found that a rehearsal of 2026-12-16 had left. It was deleted
+  on 2026-12-25, with the owner's word (#3775).
 
 **What this sweep doesn't cover:**
 - strings shorter than 14 characters, and numbers;

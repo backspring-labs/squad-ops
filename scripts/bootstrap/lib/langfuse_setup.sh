@@ -56,9 +56,9 @@ _create_langfuse_user() {
             -H "Content-Type: application/json" \
             -d @- 2>&1) || true
 
-    if echo "$response" | grep -q '"User created"' 2>/dev/null; then
+    if grep -q '"User created"' <<<"$response"; then
         success "LangFuse user created: ${LANGFUSE_EMAIL}"
-    elif echo "$response" | grep -qi 'already exists\|duplicate\|email' 2>/dev/null; then
+    elif grep -qi 'already exists\|duplicate\|email' <<<"$response"; then
         success "LangFuse user already exists: ${LANGFUSE_EMAIL}"
     else
         success "LangFuse user ready: ${LANGFUSE_EMAIL}"

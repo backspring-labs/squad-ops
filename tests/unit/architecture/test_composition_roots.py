@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from tests.unit.architecture.test_forbidden_imports import COMPOSITION_ROOTS
+
+_CHECKOUT = Path(__file__).resolve().parents[3]
 
 pytestmark = [pytest.mark.unit]
 
@@ -49,9 +52,14 @@ def test_every_root_has_an_entry_module():
 @pytest.mark.parametrize("module", sorted(_ENTRY_MODULE.values()))
 def test_a_bare_import_reads_no_environment(module):
     """A subprocess with an EMPTY environment — no ``SQUADOPS__*``, no ``.env`` — must import
-    the root and exit 0. Same interpreter, so site-packages resolve; nothing else."""
+    the root and exit 0. Same interpreter, so site-packages resolve; nothing else.
+
+    The interpreter's own path finds the checkout the package is installed from, which in a second
+    worktree is another revision. With no environment to say otherwise, the program says which."""
+    here = [str(_CHECKOUT / "src"), str(_CHECKOUT)]
+    program = f"import sys; sys.path[:0] = {here!r}; import {module} as m; print(m.__file__)"
     proc = subprocess.run(  # noqa: S603 — fixed argv, our own interpreter
-        [sys.executable, "-c", f"import {module}"],
+        [sys.executable, "-c", program],
         env={},
         capture_output=True,
         text=True,
@@ -62,6 +70,8 @@ def test_a_bare_import_reads_no_environment(module):
         f"`import {module}` with an empty environment failed — the root does work at import:\n"
         f"{proc.stderr[-1500:]}"
     )
+    read = proc.stdout.strip().splitlines()[-1]
+    assert Path(read).is_relative_to(_CHECKOUT), f"another checkout's {module} was read: {read}"
 
 
 # --------------------------------------------------------------------------- #

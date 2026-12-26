@@ -29,7 +29,9 @@ from squadops.campaigns.increment_tree import (
     starting_tree_refs,
 )
 from squadops.cycles.models import Cycle, RunStatus, WorkloadType
+from squadops.cycles.run_loop_summary import RunFacts
 from squadops.cycles.task_plan import generate_task_plan
+from squadops.cycles.verification_integrity import RunVerificationSummary
 from squadops.events.types import EventType
 from squadops.execution.binding_holds import checked_or_held
 from squadops.execution.blocked_paths import with_blocked_paths
@@ -51,6 +53,10 @@ class RunInProgress:
     plan: list[Any] | None = None
     verification_contract: Any = None
     recruited_agent_ids: tuple[str, ...] = ()
+    #: SIP-0109 §24fs: what the run's dispatches left, taken once, and the verification summary
+    #: written with it, both before the run's status.
+    facts: RunFacts | None = None
+    evidence: RunVerificationSummary | None = None
 
 
 @dataclass(frozen=True)

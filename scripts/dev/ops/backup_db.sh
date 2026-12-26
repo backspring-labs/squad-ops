@@ -13,11 +13,15 @@
 #   backup_db.sh                 take a dump, prune old ones
 #   backup_db.sh --verify        take a dump, then RESTORE it into a scratch database and
 #                                compare row counts — a backup nobody has restored is a
-#                                hypothesis, not a backup
+#                                hypothesis, not a backup. A Campaign may be writing meanwhile
 #   backup_db.sh --verify-only   verify the newest existing dump without taking a new one
 #
 # Env: BACKUP_DIR (default ~/squadops-backups), KEEP_DAILY (7), CONTAINER (squadops-postgres)
 set -euo pipefail
+
+# A dump holds what the routes withhold, a held-out scenario's steps among it. So the account that
+# makes one is the only account that reads it, whatever the home folder above it allows.
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-$HOME/squadops-backups}"
 KEEP_DAILY="${KEEP_DAILY:-7}"
@@ -32,7 +36,7 @@ MODE="${1:-dump}"
 say() { echo "[$(date -Is)] $*" >&2; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-docker ps --filter "name=^${CONTAINER}$" --filter status=running -q | grep -q . \
+[ -n "$(docker ps --filter "name=^${CONTAINER}$" --filter status=running -q)" ] \
   || die "$CONTAINER is not running"
 mkdir -p "$BACKUP_DIR"
 
@@ -58,18 +62,37 @@ prune() {
   fi
 }
 
-# Row counts for the tables whose loss actually costs evidence. Compared across the
+# Row counts for the tables whose loss actually costs evidence, in one line. Compared across the
 # restore so a dump that restores STRUCTURE but no rows fails instead of passing.
-COUNT_SQL="select 'cycle_registry='||(select count(*) from cycle_registry)
-        ||' cycle_runs='||(select count(*) from cycle_runs)
-        ||' gate_decisions='||(select count(*) from cycle_gate_decisions);"
+COUNTED="cycles, runs, gate decisions"
+COUNT_SQL="select (select count(*) from cycle_registry), (select count(*) from cycle_runs),
+                  (select count(*) from cycle_gate_decisions);"
 
-verify() {
-  local dump="$1"
+counts() { docker exec "$CONTAINER" psql -U "$DB_USER" -d "$1" -t -A -F ' ' -c "$COUNT_SQL"; }
+
+# Whether every restored count is one the database held while the dump was made (#3741). Rows are
+# only added to these tables, and a Campaign adds some while the dump runs. So the counts before
+# the dump and after it are the two ends, and with nothing writing they are equal.
+#
+# With no count from before, the dump is an older one: a table that has rows now must have some in
+# the restore, and no more than now.
+held() { # held <before, or nothing> <restored> <after>
+  awk -v low="$1" -v got="$2" -v high="$3" 'BEGIN {
+    n = split(high, h, " ")
+    if (n == 0 || split(got, g, " ") != n || (low != "" && split(low, l, " ") != n)) exit 1
+    for (i = 1; i <= n; i++) {
+      least = low == "" ? (h[i] > 0) : l[i]
+      if (g[i] < least || g[i] > h[i]) exit 1
+    }
+  }'
+}
+
+verify() { # verify <dump> [<the counts before it was made>]
+  local dump="$1" before="${2:-}"
   [ -f "$dump" ] || die "no dump to verify"
   say "verifying $dump by restoring into $VERIFY_DB"
-  local live restored
-  live=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$DB" -t -A -c "$COUNT_SQL" | tr -d ' ')
+  local after restored
+  after=$(counts "$DB")
 
   docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -q \
     -c "drop database if exists $VERIFY_DB;" -c "create database $VERIFY_DB;"
@@ -83,23 +106,28 @@ verify() {
   err=$(docker exec -i "$CONTAINER" pg_restore -U "$DB_USER" -d "$VERIFY_DB" --no-owner < "$dump" 2>&1) || rc=$?
   if [ "$rc" -ne 0 ] || grep -q "error:" <<<"$err"; then
     docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -q -c "drop database if exists $VERIFY_DB;" || true
-    echo "$err" | head -5 >&2
+    head -5 <<<"$err" >&2
     die "pg_restore failed (exit $rc) — this dump is NOT a usable backup"
   fi
-  restored=$(docker exec "$CONTAINER" psql -U "$DB_USER" -d "$VERIFY_DB" -t -A -c "$COUNT_SQL" | tr -d ' ')
+  restored=$(counts "$VERIFY_DB")
   docker exec "$CONTAINER" psql -U "$DB_USER" -d postgres -q -c "drop database if exists $VERIFY_DB;"
 
-  say "live     : $live"
-  say "restored : $restored"
-  [ "$live" = "$restored" ] || die "RESTORE MISMATCH — the dump does not reproduce the database"
-  say "restore verified: the dump reproduces the live row counts"
+  say "$COUNTED in service: ${before:+$before before the dump, }$after now"
+  say "$COUNTED restored:   $restored"
+  held "$before" "$restored" "$after" \
+    || die "RESTORE MISMATCH — the dump does not reproduce the database"
+  if [ -n "$before" ]; then
+    say "restore verified: the dump holds the rows the database had while it was made"
+  else
+    say "restore verified: the dump holds rows wherever the database does, and no more of them"
+  fi
 }
 
 case "$MODE" in
   dump)        d=$(take_dump); prune ;;
-  --verify)    d=$(take_dump); prune; verify "$d" ;;
+  --verify)    before=$(counts "$DB"); d=$(take_dump); prune; verify "$d" "$before" ;;
   --verify-only)
-               d=$(ls -1t "$BACKUP_DIR"/${DB}-*.dump 2>/dev/null | head -1) || true
+               d=$(ls -1t "$BACKUP_DIR"/${DB}-*.dump 2>/dev/null | sed -n 1p) || true
                [ -n "${d:-}" ] || die "no dumps in $BACKUP_DIR"
                verify "$d" ;;
   *)           die "usage: $0 [--verify|--verify-only]" ;;

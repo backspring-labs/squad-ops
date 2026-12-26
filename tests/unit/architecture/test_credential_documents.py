@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from squadops.api.middleware.auth import token_refusal
-from squadops.auth.models import TokenExpiredError, TokenValidationError
+from squadops.auth.models import AuthUnavailableError, TokenExpiredError, TokenValidationError
 
 _REPO = Path(__file__).resolve().parents[3]
 _REGISTRY = _REPO / "infra" / "deploy_credentials.json"
@@ -265,16 +265,20 @@ def test_the_lifetimes_page_states_the_exports_own_numbers():
 
 @pytest.mark.parametrize(
     "raised",
-    [TokenExpiredError("Token has expired"), TokenValidationError("bad signature")],
-    ids=["expired", "invalid"],
+    [
+        TokenExpiredError("Token has expired"),
+        TokenValidationError("bad signature"),
+        AuthUnavailableError("away"),
+    ],
+    ids=["expired", "invalid", "not checked"],
 )
 def test_the_lifetimes_page_quotes_the_apis_own_answers(raised):
     """The page tells a client's author the exact code and message. They are read from the
     middleware here, so the page can't keep an answer the API stopped giving."""
-    code, message, _headers = token_refusal(raised)
-    text = _LIFETIMES.read_text(encoding="utf-8")
+    status, code, message, _headers = token_refusal(raised)
+    text = " ".join(_LIFETIMES.read_text(encoding="utf-8").split())
 
-    assert f"`{code}`" in text
+    assert f"`{status}`, code `{code}`" in text or f"`{status} {code}`" in text
     assert f'"{message}"' in text
 
 

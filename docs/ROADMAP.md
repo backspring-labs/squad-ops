@@ -1277,7 +1277,7 @@ The following areas are identified for future work but do not block 1.0 readines
 *As of 2026-12-08 (v2.10.0):*
 
 - **Framework version**: 2.10.0
-- **SIPs** (2026-12-08, after the 2.10.0 sweep, which promoted none; unchanged since the 2.8.0 sweep, which promoted SIP-0116): 71 implemented, 16 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117, 0118), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
+- **SIPs** (2026-12-25, when SIP-0119 was accepted; the 2.10.0 sweep promoted none, and the 2.8.0 sweep promoted SIP-0116): 71 implemented, 17 accepted (SIP-0088, 0090–0093, 0101, 0102, 0105, 0109–0113, 0115, 0117–0119), 34 deprecated, plus the unnumbered proposals indexed in `sips/PORTFOLIO.md`
 - **Tests**: 10,000+ passing in the regression suite (all of `tests/unit`, #1316)
 - **Python source**: ~109,000 lines measured 2026-09-17 (`src/` ~84,000 + `adapters/` ~25,000; ~168,000 test lines; ~144,000 lines of Markdown under `docs/` and `sips/`)
 - **~6 months** from initial repo (2025-09-20) to 1.0.0 release (2026-03-10)

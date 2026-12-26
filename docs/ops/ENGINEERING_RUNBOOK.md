@@ -132,7 +132,7 @@ export PATH="$HOME/.local/bin:$PATH"
   errors the change didn't make.
 - **An older `git` fails the tests that rebase a Campaign's branch.** Ubuntu 22.04's is 2.34, and 24 of them fail there
   (#3707).
-- **What the machine lacks, a test skips and names.** The tests that run Node 20, or the npm packages that
+- **What the machine lacks, a test skips and names.** The tests that run Node, or the npm packages that
   `agents/instances/qa/npm-global-packages.txt` lists, skip without them, and CI runs them. Three tests don't follow this
   yet and fail: one without Docker, and two without Lune (#3706).
 
@@ -152,11 +152,12 @@ docker rm -fv ci-postgres ci-redis ci-rabbitmq                   # -v: their dat
 reached nothing reads as passed.
 
 **On the deploy's own host, an account that builds shows once what it can't reach** (#3601). Each of these has to be
-refused. Under an unprivileged user id there, on 2026-12-23, all were but the second, which #3757 closes:
+refused. Under an unprivileged user id there, all were: the second since the deployment of 2026-12-24 (#3757), the
+others when they were read on 2026-12-23:
 
 ```bash
 ls /home/<the deploy's account>             # Permission denied: its .env, its secrets, the backups, the held-out files
-ls /tmp/squadops-sandbox/cycles             # Permission denied, from the next deploy on
+ls /tmp/squadops-sandbox/cycles             # Permission denied
 docker ps                                   # permission denied on the Docker socket
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8090/v1/models                 # 401: the inference engine
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8001/api/v1/campaigns          # 401: the runtime
@@ -318,9 +319,24 @@ feature-free and takes the structural refactors; a patch ships any time. The bum
 
 | what | how it moves | who |
 |---|---|---|
-| `ci-constraints.txt` and the locks under `requirements/` | `.github/workflows/deps-refresh.yml`, weekly and on demand: it re-resolves on CI's target, recompiles the locks, runs the drift tests and pushes a branch `deps/refresh-<date>`. It opens no pull request, because one opened by the workflow's own token starts no CI | whoever takes the refresh opens the pull request from the branch, and it merges like any change. #3526 is the branches nobody opened |
+| `ci-constraints.txt` and the locks under `requirements/` | `.github/workflows/deps-refresh.yml`, weekly and on demand: it re-resolves on CI's target, recompiles the locks, runs the drift tests, pushes a branch `deps/refresh-<date>` and says so in an issue (below). It opens no pull request, because one opened by the workflow's own token starts no CI | the Spark lane opens the pull request from the branch, and it merges like any change. Once the operator has a maintenance identity of its own, that identity opens it, and `docs/plans/2-11-change-control-design.md` §2.2 says whose approval it needs (#3526) |
 | The evaluator image's npm lock, `infra/evaluator/package-lock.json` | **By hand, and deliberately.** The image's tag is cut from a digest of its sources, this lock among them (`tests/unit/sandbox/test_evaluator_image.py`). A moved lock is a new image: a new tag in `EVALUATOR_IMAGE`, its digest in that test, and a rebuild at the next deploy. A weekly refresh would cut an image a week | whoever changes the evaluator, or whoever answers an advisory the audit names in it |
 | A dependency the box builds for its own architecture | never from the box: `ci-constraints.txt` is written on CI's target only | the workflow |
+
+**A refresh is announced in one open issue,** labelled `deps-refresh`, which a workflow opens and
+keeps up to date (`scripts/dev/announce_deps_refresh.py`).
+
+- **Open, it means somebody has something to do:** a branch is waiting, or no refresh could be made and
+  the issue leads to the run. Next week's refresh takes this week's place in it, and the older branch is
+  deleted unless a pull request is open from it.
+- **Its age is how long main has gone without a refresh.** Past 14 days its title starts with `OVERDUE`.
+- **The pull request that takes a refresh closes the issue** (`Closes #<its number>`).
+- **Before it merges, two things are read:**
+  1. What moved, major versions first:
+     `git diff origin/main...origin/deps/refresh-<date> -- ci-constraints.txt | grep '^[-+][A-Za-z]'`.
+  2. CI's `dependency audit`, `integration`, `fresh-venv install` and both `lock-install import` jobs. Only
+     `integration` is required, so a red one of the others doesn't stop the merge by itself.
+- **It reaches the running images at the next deploy,** and not before.
 
 **The audit** (`scripts/dev/audit_dependencies.sh`) reads the locks and the evaluator's lock on
 every push, and fails on any advisory that isn't accepted in writing.

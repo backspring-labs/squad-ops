@@ -6,6 +6,7 @@ JWT validation with JWKS caching, key rotation handling, and stampede protection
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from jwt.exceptions import (
 )
 
 from squadops.auth.models import (
+    AuthUnavailableError,
     Identity,
     IdentityResolutionError,
     IdentityType,
@@ -35,6 +37,14 @@ logger = logging.getLogger(__name__)
 
 # #158: default timeout for JWKS/OIDC HTTP fetches; tunable for slow networks.
 _DEFAULT_HTTP_TIMEOUT = 10.0
+
+#: How long an identity provider that failed to give its keys isn't asked again (#3804). Short,
+#: since a runtime with no keys yet takes no token until it has them.
+_ASK_AGAIN_SECONDS = 5.0
+
+
+class _UnknownKey(InvalidSignatureError):
+    """The token names a key the key set doesn't hold, which is what a key rotation looks like."""
 
 
 class KeycloakAuthAdapter(AuthPort):
@@ -67,7 +77,10 @@ class KeycloakAuthAdapter(AuthPort):
 
         self._jwks: dict | None = None
         self._jwks_fetched_at: float = 0.0
-        self._last_forced_refresh: float = 0.0
+        self._last_forced_refresh: float = float("-inf")
+        self._refreshing = asyncio.Lock()
+        #: When the last read of the keys failed, and why; None once one has succeeded.
+        self._failed: tuple[float, str] | None = None
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -75,49 +88,72 @@ class KeycloakAuthAdapter(AuthPort):
             self._client = httpx.AsyncClient(timeout=self._http_timeout)
         return self._client
 
-    async def _fetch_jwks(self, *, force: bool = False) -> dict:
-        """Fetch JWKS key set, with caching and stampede protection."""
+    def _refresh_is_due(self, *, force: bool) -> bool:
+        """Whether the kept keys are to be read again: past their TTL, or, when ``force``d by a
+        token they don't verify, not read for such a token lately (stampede protection)."""
         now = time.monotonic()
+        if force:
+            return now - self._last_forced_refresh >= self._forced_refresh_min_interval
+        return now - self._jwks_fetched_at >= self._jwks_cache_ttl
 
-        if not force and self._jwks is not None:
-            if (now - self._jwks_fetched_at) < self._jwks_cache_ttl:
+    async def _fetch_jwks(self, *, force: bool = False) -> dict:
+        """The realm's keys, read again when that is due (:meth:`_refresh_is_due`).
+
+        One caller reads them at a time. While the identity provider is away (#3804) the kept
+        keys serve on, and it is asked again no sooner than ``_ASK_AGAIN_SECONDS`` after it
+        failed: one that takes a connection and never answers costs each request that asks it
+        the whole timeout.
+
+        Raises:
+            AuthUnavailableError: no keys are kept, and none could be read.
+        """
+        if self._jwks is not None:
+            if not self._refresh_is_due(force=force):
                 return self._jwks
-
-        if force and (now - self._last_forced_refresh) < self._forced_refresh_min_interval:
-            logger.debug("Skipping forced JWKS refresh (stampede protection)")
-            if self._jwks is not None:
-                return self._jwks
-
-        try:
-            client = await self._get_client()
-            response = await client.get(self._jwks_url)
-            response.raise_for_status()
-            self._jwks = response.json()
-            self._jwks_fetched_at = now
+            if not force and self._refreshing.locked():
+                return self._jwks  # somebody is reading them; the kept ones verify meanwhile
+        async with self._refreshing:
+            if self._jwks is not None and not self._refresh_is_due(force=force):
+                return self._jwks  # read while this caller waited
+            if self._failed is not None:
+                failed_at, reason = self._failed
+                if time.monotonic() - failed_at < _ASK_AGAIN_SECONDS:
+                    return self._kept_keys(reason)
+            try:
+                client = await self._get_client()
+                response = await client.get(self._jwks_url)
+                response.raise_for_status()
+                keys = response.json()
+            except Exception as e:
+                reason = f"{type(e).__name__}: {e}"
+                self._failed = (time.monotonic(), reason)
+                logger.warning("jwks_unavailable %s (%s)", self._jwks_url, reason)
+                return self._kept_keys(reason)
+            self._jwks, self._failed = keys, None
+            self._jwks_fetched_at = time.monotonic()
             if force:
-                self._last_forced_refresh = now
+                self._last_forced_refresh = self._jwks_fetched_at
             logger.debug("JWKS fetched from %s", self._jwks_url)
-            return self._jwks
-        except Exception as e:
-            if self._jwks is not None:
-                logger.warning("JWKS fetch failed, using cached keys: %s", e)
-                return self._jwks
-            raise TokenValidationError(f"Failed to fetch JWKS: {e}") from e
+            return keys
+
+    def _kept_keys(self, reason: str) -> dict:
+        if self._jwks is None:
+            raise AuthUnavailableError(f"The realm's keys couldn't be read: {reason}")
+        return self._jwks
 
     def _decode(self, token: str, jwks: dict) -> dict:
         """Verify ``token`` with the realm key its header names, as RS256 and nothing else.
 
         The algorithm is pinned, never read from the token: an HMAC token signed with the realm's
         public key, which the JWKS endpoint publishes, is refused whatever key it names
-        (GHSA-3qf3-8w2g-rqmx, #2073). A ``kid`` the key set does not hold raises
-        ``InvalidSignatureError``, because that is what a key rotation looks like from here.
+        (GHSA-3qf3-8w2g-rqmx, #2073). A ``kid`` the key set does not hold raises ``_UnknownKey``.
         """
         kid = jwt.get_unverified_header(token).get("kid")
         if not kid:
             raise InvalidTokenError("Token header names no signing key (kid)")
         jwk = next((k for k in jwks.get("keys", ()) if k.get("kid") == kid), None)
         if jwk is None:
-            raise InvalidSignatureError(f"No key in the realm's key set has kid {kid!r}")
+            raise _UnknownKey(f"No key in the realm's key set has kid {kid!r}")
         return jwt.decode(
             token,
             PyJWK(jwk, algorithm="RS256").key,
@@ -143,6 +179,11 @@ class KeycloakAuthAdapter(AuthPort):
                 # Signed by a key the cache didn't hold yet, and past its lifetime (#3546).
                 raise TokenExpiredError("Token has expired") from e
             except PyJWTError as retry_e:
+                if isinstance(retry_e, _UnknownKey) and self._failed is not None:
+                    # Nobody can say whether the realm has rotated to that key (#3804).
+                    raise AuthUnavailableError(
+                        f"{retry_e}, and the keys couldn't be read again: {self._failed[1]}"
+                    ) from retry_e
                 raise TokenValidationError(
                     f"Token validation failed after JWKS refresh: {retry_e}"
                 ) from retry_e

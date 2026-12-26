@@ -1,4 +1,4 @@
-# #3757: no other account on the host can enter the folder an evaluated application saves in.
+# #3757: no other account on the host can read what an evaluated application saves, from its folder or over its network.
 checks:
   - id: "3757-the-sandboxs-folder-is-closed"
     what: the running sandbox's working folder can be entered by its own account alone (#3757)
@@ -7,3 +7,12 @@ checks:
       import os, stat
       print(oct(stat.S_IMODE(os.stat(os.environ["SQUADOPS__SANDBOX__WORKSPACE_ROOT"]).st_mode)))
     expect: "0o700"
+  - id: "3757-the-host-has-no-address-on-the-apps-network"
+    what: the network the sandbox's applications run on gives the host no address, so no account there can open one (#3757)
+    container: squadops-sandbox-service
+    code: |
+      import os, subprocess
+      name = os.environ["SQUADOPS__SANDBOX__APP_NETWORK"]
+      asked = '{{.Internal}} {{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}'
+      print(subprocess.run(["docker", "network", "inspect", name, "--format", asked], capture_output=True, text=True, check=True).stdout.strip())
+    expect: "true isolated"

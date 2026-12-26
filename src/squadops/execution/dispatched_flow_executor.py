@@ -160,6 +160,7 @@ from squadops.execution.criterion_head_check import (
     store_head_check,
 )
 from squadops.execution.cycle_completion import CycleCompletion
+from squadops.execution.cycle_entry import CycleEntry
 from squadops.execution.execution_errors import (
     _CancellationError,
     _ExecutionError,
@@ -210,7 +211,11 @@ from squadops.execution.source_delivery import (
 from squadops.execution.task_dispatcher import HandOff, TaskDispatcher
 from squadops.execution.task_naming import build_task_name
 from squadops.execution.workload_gate import GateOutcome, WorkloadGate, stored_change_request
-from squadops.memory.emergency import EMERGENCY_RESTART_OVERRIDE, restart_checkpoint
+from squadops.memory.emergency import (
+    EMERGENCY_RESTART_OVERRIDE,
+    carried_by_a_restart,
+    restart_checkpoint,
+)
 from squadops.ports.comms.queue import QueueError
 from squadops.ports.cycles.flow_execution import FlowExecutionPort
 from squadops.ports.events.noop import NoOpCycleEventBus
@@ -1257,6 +1262,10 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # recruited_agent_ids (SIP-0089 §3.5, #233) stays empty when recruitment defers or no
         # coordinator is wired.
         state = RunInProgress()
+        take_facts = self._task_dispatcher.take_run_facts
+        record_ending = functools.partial(
+            self._run_completion.record_ending, run_id, state, ledger, take_facts
+        )
         # #1929: what failed was the process stopping (its pool closing, its reply waits
         # failed), not the run. The finally then leaves the run exactly as it was.
         interrupted = False
@@ -1342,7 +1351,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
 
                 await self._require_proposal_output(run_id)
 
-                # Success -> completed
+                # Success -> completed, its evidence first (SIP-0109 §24fs)
+                await record_ending(RunStatus.COMPLETED, terminal)
                 await self._cycle_registry.update_run_status(run_id, RunStatus.COMPLETED)
                 self._cycle_event_bus.emit(
                     EventType.RUN_COMPLETED,
@@ -1380,6 +1390,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             outcome = resolve_terminal_outcome(exc, run_id, cycle=state.cycle)
             run_status = outcome.run_status
             terminal = outcome.terminal
+            await record_ending(run_status, terminal)
             await self._safe_transition(
                 run_id, outcome.run_status, failure_reason=outcome.failure_reason
             )
@@ -1402,18 +1413,8 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             # startup reaper's, and its finalization the run's own, once the re-attach ends it.
             if not interrupted:
                 await self._run_admission.release(run_id, state.recruited_agent_ids)
-                await self._run_completion.finalize(
-                    cycle_id,
-                    run_id,
-                    run_status,
-                    obs_ctx,
-                    flow_run_id,
-                    cycle=state.cycle,
-                    plan=state.plan,
-                    ledger=ledger,
-                    contract=state.verification_contract,
-                    facts=self._task_dispatcher.take_run_facts(run_id),
-                    terminal=terminal,
+                await self._run_completion.finish(
+                    cycle_id, run_id, run_status, obs_ctx, flow_run_id, state, ledger, terminal
                 )
 
     async def _require_proposal_output(self, run_id: str) -> None:
@@ -1526,7 +1527,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         ``forwarding_overrides`` is (port callers use the positional signature). Only the
         campaign's startup re-attach passes it (#1922): ``first_run_id`` is the run the cycle
         stopped at when the process died, and a completed one is taken from its gate (or the
-        cycle's end), never run again.
+        cycle's end), never run again. One that ended any other way ends the cycle (§24fs).
 
         execute_run() returns once the run has ended or been deferred: completed, failed,
         cancelled, or paused (#1754). Only a completed run advances the sequence; any other
@@ -1535,12 +1536,20 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         """
         cycle = await self._cycle_registry.get_cycle(cycle_id)
         workload_sequence = cycle.resolved_config().get("workload_sequence", [])
+        # #257, #434, §24fs: where the loop starts, and what the runs before it hand on. SIP-0097
+        # §6.6: forwarding overrides are a cycle-scoped value threaded into each run invocation,
+        # built at the end of workload i, consumed by workload i+1's execute_run.
+        entered = await self._cycle_entry.at(cycle, first_run_id, reentry=reentry)
+        current_run_id, already_ended = entered.run_id, entered.ended
+        forwarding_overrides = entered.forwarding_overrides
 
         # Single-workload fast path (D7)
         if len(workload_sequence) <= 1:
-            run_id, overrides = first_run_id, None
+            run_id, overrides = current_run_id, forwarding_overrides
             while True:
-                if overrides is None:
+                if already_ended:
+                    already_ended = False
+                elif overrides is None:
                     await self.execute_run(cycle_id, run_id, profile_id)
                 else:  # an emergency withdrawal's restart (T13)
                     await self.execute_run(
@@ -1555,29 +1564,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             await self._cycle_completion.end(cycle_id, ended, CycleStopReason.SINGLE_WORKLOAD_ENDED)
             return
 
-        # #257: support resuming mid-sequence. first_run_id may be a later
-        # workload's run (a resumed/deferred run), not the position-0 run. Start
-        # the loop at that run's workload index so earlier, already-completed
-        # workloads aren't re-run and the resumed run isn't double-executed.
-        # Cycle-create passes the first run, which resolves to index 0.
-        start_index = await self._starting_workload_index(cycle_id, first_run_id)
-        entered_completed = (
-            reentry
-            and (await self._cycle_registry.get_run(first_run_id)).status
-            == RunStatus.COMPLETED.value
-        )
-        current_run_id = first_run_id
-        # SIP-0097 §6.6: forwarding overrides are a cycle-scoped value threaded
-        # into each run invocation, not executor state. Built at the end of
-        # workload i, consumed by workload i+1's execute_run.
-        forwarding_overrides: dict | None = None
-        if start_index > 0:
-            # #434: a mid-sequence entry (post-crash retry, #257 resume) has no
-            # threaded value — rebuild it from durable state so the resumed
-            # path forwards exactly what the uninterrupted loop would have.
-            forwarding_overrides = await self._rebuild_forwarding_overrides_on_entry(
-                cycle, cycle_id, start_index
-            )
         # #522: framing re-rolls on a system plan-validation rejection. `while`
         # (not `for`) so a re-roll can re-process the SAME workload index — the
         # re-roll path `continue`s without the tail `i += 1`.
@@ -1589,16 +1575,15 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # the re-authoring prompts) was dead code until the first live #1013
         # rejection dead-ended cyc_9bb225e19448 after a CORRECT refusal. The
         # knob stays config-overridable; 0 still disables deliberately.
-        framing_rerolls = 0
         max_framing_rerolls = int(cycle.resolved_config().get("framing_max_rerolls", 2))
         # #811: operator-requested revisions are counted SEPARATELY from system re-rolls and
         # bounded by ``manifest_max_attempts`` (§5c.6), not ``framing_max_rerolls``. The
         # latter defaults to 0 and the validated profiles do not set it, so sharing it would
         # ship this switched off — and it conflates a stochastic framing fault the system
         # retries with a deliberate instruction from a human.
-        framing_revisions = 0
         max_framing_revisions = int(cycle.resolved_config().get("manifest_max_attempts", 2))
-        i = start_index
+        framing_rerolls, framing_revisions = entered.framing_rerolls, entered.framing_revisions
+        i = entered.index
         # #1507 step 3: every way the loop ends names why, and meets CycleCompletion after it.
         run = None
         stopped_because = CycleStopReason.SEQUENCE_COMPLETED
@@ -1606,9 +1591,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         while i < len(workload_sequence):
             workload_entry = workload_sequence[i]
             # #1922: the first gate of a re-entry reads the decision already recorded on it.
-            reentered_at_gate = entered_completed
-            if entered_completed:
-                entered_completed = False
+            reentered_at_gate = already_ended
+            if already_ended:
+                already_ended = False
             else:
                 await self.execute_run(
                     cycle_id,
@@ -1769,120 +1754,6 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         if run is not None:
             await self._cycle_completion.end(cycle_id, run, stopped_because, detail=ending_detail)
 
-    @staticmethod
-    def _typed_workload_position(run, workload_sequence, non_cancelled) -> int | None:
-        """#880: a run's own ``workload_type`` is authoritative for its position.
-
-        The purely positional map (D14) counts FAILED runs, so a failed
-        implementation occupies its slot forever and a retry run indexes past
-        the sequence end — sitting ``queued`` with no error, no log, no
-        terminal state (roll 14, `run_ae48ceb8d12d`). The run record has
-        carried its workload_type since #433; resolving from it makes a
-        retry-after-failure map to the SAME position as the run it retries.
-
-        Repeated types are disambiguated by ordinal (this run's rank among
-        non-cancelled runs of its type), clamped to the type's last occurrence
-        — which is exactly the retry case: two implementation runs, one
-        sequence slot, both map to it. ``None`` = no typed answer (legacy run
-        or no sequence); the caller falls back to the positional map.
-        """
-        wt = getattr(run, "workload_type", None)
-        if not wt or not isinstance(workload_sequence, list) or not workload_sequence:
-            return None
-        occurrences = [
-            i
-            for i, entry in enumerate(workload_sequence)
-            if isinstance(entry, dict) and entry.get("type") == wt
-        ]
-        if not occurrences:
-            return None
-        ordinal = sum(
-            1
-            for r in non_cancelled
-            if getattr(r, "workload_type", None) == wt and r.run_number <= run.run_number
-        )
-        return occurrences[min(max(ordinal, 1), len(occurrences)) - 1]
-
-    async def _starting_workload_index(self, cycle_id: str, first_run_id: str) -> int:
-        """Workload-sequence index that ``first_run_id`` occupies (#257, #880).
-
-        Typed resolution first: the run's own ``workload_type`` selects its
-        sequence position (see ``_typed_workload_position`` — the #880 fix, so
-        a failed predecessor no longer displaces a retry past the sequence
-        end). Legacy runs without a type keep the positional map — one run per
-        position among non-cancelled runs sorted by run_number (D14). Returns
-        0 when the run is the first/only one (the cycle-create entry) or is
-        not found.
-        """
-        all_runs = await self._cycle_registry.list_runs(cycle_id)
-        non_cancelled = sorted(
-            (r for r in all_runs if r.status != RunStatus.CANCELLED.value),
-            key=lambda r: r.run_number,
-        )
-        target = next((r for r in non_cancelled if r.run_id == first_run_id), None)
-        if target is not None and getattr(target, "workload_type", None):
-            try:
-                cycle = await self._cycle_registry.get_cycle(cycle_id)
-                sequence = cycle.resolved_config().get("workload_sequence", [])
-            except Exception:
-                sequence = []
-            typed = self._typed_workload_position(target, sequence, non_cancelled)
-            if typed is not None:
-                return typed
-        for index, run in enumerate(non_cancelled):
-            if run.run_id == first_run_id:
-                return index
-        return 0
-
-    async def _rebuild_forwarding_overrides_on_entry(
-        self,
-        cycle: Cycle,
-        cycle_id: str,
-        start_index: int,
-    ) -> dict | None:
-        """Reconstruct forwarding for a mid-sequence entry (#434).
-
-        Forwarding overrides live only in the memory of the running loop
-        (SIP-0097 §6.6), so they died with the orchestrating process — a
-        post-crash retry or #257 mid-sequence resume started workload N
-        without workload N-1's promoted outputs (including the gate-approved
-        implementation plan) and silently fell back to static task steps
-        (RC-4). Every input is durable (vault promotions, run records), and
-        the live transition builds fresh from them at each hop — there is no
-        cross-workload accumulation — so rebuilding from the completed run at
-        ``start_index - 1`` yields exactly the value the uninterrupted loop
-        would have threaded. A missing or non-completed prior run degrades to
-        no forwarding (logged), matching pre-#434 behavior.
-        """
-        all_runs = await self._cycle_registry.list_runs(cycle_id)
-        non_cancelled = sorted(
-            (r for r in all_runs if r.status != RunStatus.CANCELLED.value),
-            key=lambda r: r.run_number,
-        )
-        prior_position = start_index - 1
-        # #880: prior = the last COMPLETED run AT the preceding position, resolved
-        # the same way run positions are (typed first, positional for legacy).
-        # The bare positional pick chose whatever run sat at index start_index-1 —
-        # on the retry-after-failure shape that was the FAILED implementation, so
-        # forwarding degraded and the retry entered without the framing's promoted
-        # plan (the #796/RC-4 shape, runtime-api log 2026-08-13 00:01:11).
-        sequence = cycle.resolved_config().get("workload_sequence", [])
-        candidates = []
-        for idx, r in enumerate(non_cancelled):
-            typed = self._typed_workload_position(r, sequence, non_cancelled)
-            position = typed if typed is not None else idx
-            if position == prior_position and r.status == RunStatus.COMPLETED.value:
-                candidates.append(r)
-        if not candidates:
-            logger.warning(
-                "Cannot rebuild forwarding for cycle %s: no completed run at workload position %d",
-                cycle_id,
-                prior_position,
-            )
-            return None
-        prior_run = max(candidates, key=lambda r: r.run_number)
-        return await self._build_forwarding_overrides(cycle, prior_run)
-
     async def _build_forwarding_overrides(
         self,
         cycle: Cycle,
@@ -2022,13 +1893,9 @@ class DispatchedFlowExecutor(FlowExecutionPort):
             restart.run_id,
             halt.restart_from_task_id,
         )
-        return restart.run_id, {
-            **(forwarding_overrides or {}),
-            EMERGENCY_RESTART_OVERRIDE: {
-                "source_run_id": run.run_id,
-                "before_task_id": halt.restart_from_task_id,
-            },
-        }
+        return restart.run_id, carried_by_a_restart(
+            run, halt.restart_from_task_id, forwarding_overrides
+        )
 
     async def _cancel_unstarted(self, run_id: str) -> None:
         """Cancel a restart that never started; one a cycle's cancel already reached stays so."""
@@ -5330,6 +5197,11 @@ class DispatchedFlowExecutor(FlowExecutionPort):
     def _workload_gate(self) -> WorkloadGate:
         """#1507 step 3: the inter-workload gate. Built on first use, borrowing late (§38)."""
         return WorkloadGate(executor=lambda: self)
+
+    @functools.cached_property
+    def _cycle_entry(self) -> CycleEntry:
+        """Where a cycle's loop starts, and what it starts with (SIP-0109 §24fs)."""
+        return CycleEntry(executor=lambda: self)
 
     @functools.cached_property
     def _cycle_completion(self) -> CycleCompletion:

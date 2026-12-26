@@ -223,7 +223,7 @@ Ended leases and activities stay as rows. No table holds a mode's history, a dut
 | | duty-gated parts | deferred to 3.x |
 | Capability-Backed Agents (proposed) | all but the part split to SIP-0116 | deferred to 3.x |
 | Execution Mechanics Port (proposed) | A–F; G, the executor's size ratchet | A–F deferred to 3.x (the 2.11 plan's D6); G shipped in 2.11, PR #3587 (#3542) |
-| Deploy Route (proposed) | the deploy service, with its hold on the box | placed, 2.11, #3532 |
+| SIP-0119, Deploy Route (accepted) | the deploy service, with its hold on the box | placed, 2.11, #3532 |
 
 ## 7. Overlaps (`sips/PORTFOLIO.md`)
 - **Cluster 8 (129), the agent model, runtime and duty:** SIP-0088, 0090, 0091, Capability-Backed Agents, the Embodiment Runtime, the Duty ledger, the console and Edge. "three workflow engines in play (Prefect; Temporal planned; n8n proposed)". Answered by Q7 and Q8 (160–161).

@@ -47,6 +47,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     took and every turn that got none.
   - The recovery diagnostics look for a Campaign's flow runs under its own Project. They looked under one fixed name, so
     another Project's read as none left open. A database query that fails is asked again.
+- **A cycle's prompts are read by a route** (#3536, SIP-0110 §5bb). `GET /api/v1/projects/{project}/cycles/{cycle}/prompts`
+  lists the prompt each writing task was given, and `…/prompts/{prompt}` serves one whole, as the model was sent it, with
+  the call's settings. They were kept for replays, and reading one took SQL on the box. Both need `cycles:read`.
 - **The box lease's reading names each agent held now** (#3536): `GET /api/v1/box/lease` lists the agents a run or a duty
   holds, with the run's cycle and status, and `squadops box lease show` prints them. A run that needs a held agent pauses
   with `focus_lease_conflict`, and finding the cycle to cancel took SQL on the box.
@@ -249,7 +252,23 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `node:24.24.0-bookworm-slim` by digest, so the images this repository builds from a Node base run one Node. CI's
   `console plugins compile` job moves with them, and `test_console_image.py` fails when the stages or the job
   disagree. Built from the branch on 2026-12-20: the shell and all 11 plugins, as in the deployed image. The dev,
-  qa and sandbox images' Node is what a product's build check runs on, so it stays for its own placement and replay.
+  qa and sandbox images are the next entry.
+- **A product is built, tested and judged on one Node, 24.24.0** (#3631). The dev and qa agent images took Debian's
+  Node 20 and the sandbox's image NodeSource's, a release upstream stopped fixing on 2026-04-30. Both now copy Node,
+  npm, npx and corepack from the official image the evaluator and the console build on, by release and digest. CI's
+  regression job and skeleton gate run the same one, and `tests/unit/architecture/test_one_node.py` fails when any of
+  them moves alone.
+  - **It changes what a product's checks run on.** Replayed on stored rounds of web products, in today's images and in
+    the new ones: every verdict, failing case, type error, lint finding and rendered page is the same. The replay is in
+    the pull request.
+  - **`node --check` is stricter and looser.** It now refuses a broken ES module `.js` that Node 20 passed. It passes a
+    broken `.ts` in an ES module package, so the plan rule that refuses it on TypeScript stays, with that reason.
+  - A role names `node` in its `pinned-tools.txt`, and no longer `nodejs` and `npm` in `system-packages.txt`.
+  - **A sample application ships on it too.** Its rendered `Dockerfile` names Node 24 from its next increment, and the
+    reference contract is at v18 for that one hash. Eight stored applications' containers build, start and answer the
+    same on both.
+  - **On deploy:** the sandbox's image has a new tag (`squadops-sandbox-env:py3.12-node24-1.4`), which moves every
+    stack's environment contract id. So rebuild everything, with no Campaign live.
 - **A plan whose every proposal failed waits for a person at the plan gate** (#3618, SIP-0093 §15i, SIP-0109 §24ff; the
   owner's ruling). A plan one role wrote because every other role's proposal failed was approved by the plan-review
   tier, or by the pass-through when the design asked nothing, and its warning reached no person. The tier gains a
@@ -360,6 +379,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   `online`, and nothing took the tasks it was sent. An agent now asks RabbitMQ at each heartbeat whether its own queue
   has a consumer. After a minute without one, `GET /health/agents` reads it `degraded`, and its container turns
   `unhealthy` a minute or two later. Its first heartbeat goes out once its queues are open, no longer before.
+- **A play that a restart of the runtime interrupts is played again** (#3829, SIP-0117 R5.66). The agent gave its
+  interruption back as the play's answer when the restarted runtime asked again, so sound work read as not verified and a
+  repair was spent on it.
 - **An agent that sends its reply while RabbitMQ hangs still takes its next task** (#3787). After about three minutes of
   silence the RabbitMQ client gives the connection up, and it ends the calls in flight the way a cancellation does. The
   agent took it for one and stopped listening for good. In the same way, a run whose task was being sent stayed
@@ -375,6 +397,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   longer lifts the pause, leaves the proposal at a gate that takes no ruling, or starts a second launch.
 - **A Campaign's resume that is sent again after its answer was lost replays** (#3826, SIP-0109 §24fr). It answered that its
   key conflicts, though the first one had been applied. It now answers with the first one's row and `replayed: true`.
+- **A cycle the runtime takes up after a restart goes on as it would have** (#3828, SIP-0109 §24fs). A run's verification
+  is written before its status, so a completed run is never read without it. A run that ended just before the runtime
+  stopped, in any way, is heard by its Campaign and never run again. A proposal or a plan being revised keeps the
+  reviewer's note, the refusals and the version it revises.
+- **A ruling whose decision was never recorded is finished by its gate** (#3830, SIP-0109 §24ft). A runtime that stopped
+  between a ruling's two writes left the Campaign waiting for good unless the same ruling was sent again. The ruling's row
+  in the control log now says who decided (`decided_by`).
 - **A Campaign whose run would pause goes on, and tells a person when it can't** (#3809, SIP-0109 §24fn). A task whose prompt
   doesn't fit the model's window, or an agent committed to a duty, paused the run for a person to resume. A Campaign never
   heard of it, and waited for good. Its run now ends `infrastructure_failed`, so the Campaign starts the cycle again
@@ -384,6 +413,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its finished task again. A send now waits for the connection, for up to a minute each time it is gone. A person's cancel
   doesn't: the notice to an agent that isn't out after two seconds follows by itself. And a send made just after RabbitMQ
   ended a connection no longer leaves a channel open for good.
+- **A runtime that starts before the sign-in server no longer calls a valid token invalid** (#3804, SIP-0062 §14.2). It had
+  no keys to check one with, and answered `401 INVALID_TOKEN`, on which a remote worker ends and stops its play. It now
+  answers `503 AUTH_UNAVAILABLE` until it has read them, and a client asks again. While the sign-in server hangs, a request
+  no longer waits ten seconds for keys the runtime already keeps, and a service uses its own token until that ends.
 - **A cycle waiting at its gate outlasts a restart of Postgres** (#3795). It gave up after 0.15 seconds of trying. With
   Postgres away for a second or more, the gate could still be ruled on, and no run followed until the runtime was
   restarted. What the runtime reads for a cycle in progress now waits until Postgres answers, and the log says `db_away`
@@ -423,9 +456,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **The identity provider's page no longer gives a command that deletes accounts.** Its import replaced a realm in use, with
   every client and account made by hand. Its export wrote the clients' secrets into the checkout. `keycloak-operations.md` is
   written again from a trial: what a realm holds, its backup, the way back, and a new signing key.
-- **The sandbox's working folder is closed to the host's other accounts** (#3757, SIP-0102 §11l). It sits in `/tmp`, open to
-  every account, and an evaluated application runs in it, so another account could read what a held-out play made it save.
-  The application's network can be reached from the host too. That needs a line in `docker-compose.yml`, and waits.
+- **No other account on the host can read what a held-out play makes a web application save** (#3757, SIP-0102 §11l). The
+  sandbox's working folder sat in `/tmp`, open to every account, and it is closed now. The host also had an address on the
+  network that evaluated applications run on, and has none now. That needs Docker Engine 28 where the sandbox runs.
 - **A cycle's artifact listing holds everything the cycle left** (#3752). It left out what no run of it wrote: the text of
   the skills its squad was given and the map of its place. Both have no `run_id` there, and the cycle's evidence
   identity stays as it was recorded. And a run the box refused filed its report under a project
@@ -584,6 +617,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   its 403, and nothing recorded that it had asked. Now every 403 of the runtime API leaves an `auth.access_denied` record:
   who asked, the method and path, and the missing scope, or the code of the route's own refusal. It never holds the
   request's body or query.
+- **The weekly dependency refresh no longer waits to be noticed** (#3526). Its workflow opens one issue, labelled
+  `deps-refresh`, that says which branch is waiting or that no refresh could be made, and keeps it up to date. Past 14
+  days its title says `OVERDUE`. Older refresh branches are deleted, unless a pull request is open from one. A week in
+  which nothing but the date moved pushes nothing. Its commits now carry the account GitHub gives a workflow, which the
+  change-control check needs to know them by.
 - **Prefect and Redis answer only a caller that presents the deploy's credential** (#3642). Both answered whoever
   reached the box: Prefect with every task's log lines, through its own port, its container's address and the console's
   `/prefect/*` route.
@@ -623,8 +661,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   invented page and lint tree, the old and new images read the same: every page field but the timings, the route's
   ids, and ruff's and ESLint's findings. The evaluator's tag moves to `…-eslint10.12-14`, and a baseline taken on an
   older tag stays that tag's. The evaluator's own `.mjs` tests also run in CI on Node 24.24.0, in a job of their own,
-  and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs them too, on its Node 20, which
-  the console's build and the dev and qa images match (#3631's remainder).
+  and a test keeps that job's Node the Dockerfile's (#3631). The regression job runs the two that a Python test
+  wraps.
 - **A held-out scenario's id says nothing of what it checks** (#3662, SIP-0113 §10al). An id is shown with its outcome, and
   registering a set took any word for one. A set now refuses an id with three letters together, and doesn't repeat it.
   - Removing a stored held-out play's content takes its id too, and the names it was queued under
@@ -792,6 +830,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   it, which accepted requests don't reach. Nothing is recorded less.
 - **A waiting merge survives one failed call for its pull request.** `safe_merge.sh --wait` read main and the checks again
   after a failed call, and gave up when the pull request's own reading failed. Its help prints every option again.
+- **A pull request that holds code can't be read as documents only** (#3734). CI decides from the list of changed files, and
+  with a few hundred of them the answer could turn round: a pipe into `grep -q` fails when its writer is stopped early. A
+  required check would then have passed with the integration tests, the install lanes and the scaffold gate not run. No
+  pull request here has been that large. Twenty-two other lines had the same pattern, in the pull request check, the
+  backup, the bootstrap and others. A test refuses it now in any script where it can fail.
+- **A backup made while a Campaign runs is verified** (#3741). The nightly proof restores the dump and compares row
+  counts with the database's. It read those after the dump and asked for equality, so a run recorded meanwhile made a
+  good backup end in `RESTORE MISMATCH` and the unit fail. It reads them before the dump as well now, and each restored
+  count must lie between the two. With nothing writing they must still be equal.
+- **A backup is readable by the account that made it, and no other.** It holds what the routes withhold, a held-out
+  scenario's steps among it. The files were open to every account, and only the home folder above them kept others out.
 
 ## [2.10.0] — 2026-12-08
 

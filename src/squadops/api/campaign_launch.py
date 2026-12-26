@@ -617,14 +617,16 @@ class CampaignLaunchService:
         - **A run left ``running``** resumes from its checkpoint, as ``runs resume`` does.
         - **A completed run with a gate after it, and no successor,** is re-entered at its gate:
           the gate is open again, and a decision already recorded on it is not asked again.
-        - **A completed last run whose ending was never recorded** is re-entered at the cycle's
-          end, so its completion is heard.
-        - **A queued run that follows only completed runs** (#2042): the process died after its
-          gate passed and its successor was created, before the successor started. It is
-          started, once, as the dying process would have. A first run left queued is the
+        - **A last run that ended, in any way, before its cycle's ending was recorded** is
+          re-entered at its ending: the cycle ends as the dying process would have ended it, so
+          the campaign hears it and acts (§24fs). It is never run again.
+        - **A run superseded by a revision, or halted for its restart, with no successor,** is
+          given it (§24fs).
+        - **A queued run that follows only completed or superseded runs** (#2042): the process died
+          after its gate was decided and its successor was created, before the successor started.
+          It is started, once, as the dying process would have. A first run left queued is the
           drain's (``_start_first_run``).
-        - A cycle whose ending is recorded is left to the startup re-hearing; a failed,
-          cancelled or paused run is the campaign's or the owner's to act on.
+        - A cycle whose ending is recorded is left to the startup re-hearing.
 
         Only at startup: a later drain would find successor runs this process is already
         executing. So one that can't be taken up is named in the log, for a person to start the
@@ -641,7 +643,7 @@ class CampaignLaunchService:
     async def _take_up(self, cycle_id: str) -> bool:
         """``reattach`` for one cycle: whether there was anything to take up."""
         cycles = self._creation.cycle_registry
-        runs = [r for r in await cycles.list_runs(cycle_id) if r.status != RunStatus.CANCELLED]
+        runs = await cycles.list_runs(cycle_id)
         if not runs:
             return False
         latest = max(runs, key=lambda r: r.run_number)
@@ -650,12 +652,13 @@ class CampaignLaunchService:
         queued_successor = (
             latest.status == RunStatus.QUEUED.value
             and len(runs) > 1
-            and all(r.status == RunStatus.COMPLETED.value for r in runs if r is not latest)
+            and all(
+                r.status in (RunStatus.COMPLETED.value, RunStatus.CANCELLED.value)
+                for r in runs
+                if r is not latest
+            )
         )
-        if (
-            latest.status not in (RunStatus.RUNNING.value, RunStatus.COMPLETED.value)
-            and not queued_successor
-        ):
+        if latest.status == RunStatus.QUEUED.value and not queued_successor:
             return False
         cycle = await cycles.get_cycle(cycle_id)
         logger.warning(
@@ -664,7 +667,7 @@ class CampaignLaunchService:
             latest.run_id,
             latest.status,
         )
-        self._execute(cycle, latest, reentry=not queued_successor)
+        self._execute(cycle, latest, reentry=True)
         return True
 
     async def launched_cycles(self) -> list[str]:

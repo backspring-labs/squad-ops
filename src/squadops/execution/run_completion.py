@@ -20,6 +20,7 @@ collaborator's first client.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -62,6 +63,7 @@ from squadops.telemetry.models import StructuredEvent
 if TYPE_CHECKING:
     from squadops.cycles.models import Cycle
     from squadops.cycles.run_ledger import RunLedger
+    from squadops.execution.run_provisioning import RunInProgress
     from squadops.ports.cycles.artifact_vault import ArtifactVaultPort
     from squadops.ports.cycles.cycle_registry import CycleRegistryPort
     from squadops.ports.cycles.workflow_tracker import WorkflowTrackerPort
@@ -336,54 +338,24 @@ class RunCompletion:
                 len(left),
             )
 
-    async def finalize(
+    async def record_evidence(
         self,
-        cycle_id: str,
         run_id: str,
         run_status: RunStatus,
-        obs_ctx: Any,
-        flow_run_id: str | None,
-        cycle: Cycle | None = None,
-        plan: list[TaskEnvelope] | None = None,
-        ledger: RunLedger | None = None,
-        contract: Any | None = None,
-        facts: RunFacts | None = None,
-        terminal: RunTerminalDecision | None = None,
-    ) -> None:
-        """Close observability traces and generate run report.
+        cycle: Cycle | None,
+        plan: list[TaskEnvelope] | None,
+        ledger: RunLedger | None,
+        contract: Any | None,
+        facts: RunFacts | None,
+        terminal: RunTerminalDecision | None,
+    ) -> RunVerificationSummary:
+        """Write the run's verification summary and its loop summary, and return the first.
 
-        ``facts`` is what the run's dispatches left, kept where every one returned (its LLM
-        usage, SIP-0108 §4.1, among them); it is persisted in the run summary's row. ``None``
-        writes no row — a caller that never accounted usage must not record a run as having
-        used nothing.
-        ``terminal`` is how the run ended (``resolve_terminal_outcome``'s decision, or
-        ``completed``), recorded on the same row.
-
-        ``contract`` is the bind-mode verification contract the executor loaded for
-        this run (None in author mode); its criterion ids become the coverage
-        denominator in the verification summary (#508).
-        """
-        # LangFuse: close cycle trace
-        if self._llm_observability and obs_ctx:
-            self._llm_observability.record_event(
-                obs_ctx,
-                StructuredEvent(
-                    name="cycle.completed",
-                    message=f"Cycle {cycle_id} reached {run_status.value}",
-                ),
-            )
-            self._llm_observability.end_cycle_trace(obs_ctx)
-            self._llm_observability.flush()
-
-        # Prefect: set terminal state
-        if self._workflow_tracker and flow_run_id:
-            try:
-                await self._workflow_tracker.set_flow_run_state(flow_run_id, run_status)
-            except Exception:
-                logger.warning("Prefect terminal state update failed", exc_info=True)
-        await self._end_flow_runs_left_open(cycle_id, run_id, cycle, flow_run_id)
-
-        # SIP-0096 §6.4: the pure verification-integrity choke point. finalize is
+        SIP-0109 §24fs: before the run's status, since what reads a run that ended reads these. A
+        run marked completed whose process died before they were written left its cycle a verdict
+        taken from its other runs: accepted, on the framing run's empty summary. Both are upserts,
+        so a run whose status is then refused, or that is taken up again, writes them again."""
+        # SIP-0096 §6.4: the pure verification-integrity choke point. This is
         # the single site that sees the run's RunLedger at run end; run the
         # aggregation over every recorded check result against the profile's
         # declared required set. Phase 1 is inert — no producer records results
@@ -424,6 +396,119 @@ class RunCompletion:
                     )
                 except Exception:
                     logger.warning("Run summary persistence failed", exc_info=True)
+        return summary
+
+    async def record_ending(
+        self,
+        run_id: str,
+        state: RunInProgress,
+        ledger: RunLedger,
+        take_facts: Callable[[str], RunFacts],
+        run_status: RunStatus,
+        terminal: RunTerminalDecision,
+    ) -> None:
+        """``record_evidence`` for what ``execute_run`` reached, kept on ``state`` for ``finish``.
+        A failure here decides nothing about the run: its status is written as it was going to be,
+        and ``finish`` writes the evidence after it."""
+        if state.facts is None:
+            state.facts = take_facts(run_id)
+        try:
+            state.evidence = await self.record_evidence(
+                run_id,
+                run_status,
+                state.cycle,
+                state.plan,
+                ledger,
+                state.verification_contract,
+                state.facts,
+                terminal,
+            )
+        except Exception:
+            state.evidence = None
+            logger.warning("Run %s: evidence not written before its status", run_id, exc_info=True)
+
+    async def finish(
+        self,
+        cycle_id: str,
+        run_id: str,
+        run_status: RunStatus,
+        obs_ctx: Any,
+        flow_run_id: str | None,
+        state: RunInProgress,
+        ledger: RunLedger,
+        terminal: RunTerminalDecision,
+    ) -> None:
+        """``finalize`` for what ``execute_run`` reached."""
+        await self.finalize(
+            cycle_id,
+            run_id,
+            run_status,
+            obs_ctx,
+            flow_run_id,
+            cycle=state.cycle,
+            plan=state.plan,
+            ledger=ledger,
+            contract=state.verification_contract,
+            facts=state.facts,
+            terminal=terminal,
+            recorded=state.evidence,
+        )
+
+    async def finalize(
+        self,
+        cycle_id: str,
+        run_id: str,
+        run_status: RunStatus,
+        obs_ctx: Any,
+        flow_run_id: str | None,
+        cycle: Cycle | None = None,
+        plan: list[TaskEnvelope] | None = None,
+        ledger: RunLedger | None = None,
+        contract: Any | None = None,
+        facts: RunFacts | None = None,
+        terminal: RunTerminalDecision | None = None,
+        recorded: RunVerificationSummary | None = None,
+    ) -> None:
+        """Close observability traces and generate run report.
+
+        ``recorded`` is the summary ``record_evidence`` wrote before the run's status; without one
+        it is written here.
+
+        ``facts`` is what the run's dispatches left, kept where every one returned (its LLM
+        usage, SIP-0108 §4.1, among them); it is persisted in the run summary's row. ``None``
+        writes no row — a caller that never accounted usage must not record a run as having
+        used nothing.
+        ``terminal`` is how the run ended (``resolve_terminal_outcome``'s decision, or
+        ``completed``), recorded on the same row.
+
+        ``contract`` is the bind-mode verification contract the executor loaded for
+        this run (None in author mode); its criterion ids become the coverage
+        denominator in the verification summary (#508).
+        """
+        # LangFuse: close cycle trace
+        if self._llm_observability and obs_ctx:
+            self._llm_observability.record_event(
+                obs_ctx,
+                StructuredEvent(
+                    name="cycle.completed",
+                    message=f"Cycle {cycle_id} reached {run_status.value}",
+                ),
+            )
+            self._llm_observability.end_cycle_trace(obs_ctx)
+            self._llm_observability.flush()
+
+        # Prefect: set terminal state
+        if self._workflow_tracker and flow_run_id:
+            try:
+                await self._workflow_tracker.set_flow_run_state(flow_run_id, run_status)
+            except Exception:
+                logger.warning("Prefect terminal state update failed", exc_info=True)
+        await self._end_flow_runs_left_open(cycle_id, run_id, cycle, flow_run_id)
+
+        # §24fs: written before the run's status, unless the run ended by a path that writes none.
+        summary = recorded or await self.record_evidence(
+            run_id, run_status, cycle, plan, ledger, contract, facts, terminal
+        )
 
         # Run report: best-effort (D10)
         try:

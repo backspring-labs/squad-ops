@@ -152,12 +152,12 @@ ensure_docker_group() {
     fi
     # Check if the *running process* has docker group (not just the user database).
     # `id -nG` queries /etc/group; `groups` shows the active session's groups.
-    if groups | grep -qw docker; then
+    if grep -qw docker <<<"$(groups)"; then
         success "User $USER has active docker group"
         return 0
     fi
     # User may be in /etc/group but session doesn't have the credential yet.
-    if id -nG "$USER" | grep -qw docker; then
+    if grep -qw docker <<<"$(id -nG "$USER")"; then
         info "User $USER is in docker group but session lacks credential — re-executing with sg"
         exec sg docker -c "'${SQUADOPS_BOOTSTRAP_SCRIPT}' ${SQUADOPS_BOOTSTRAP_ARGS}"
     fi

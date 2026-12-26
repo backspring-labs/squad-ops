@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import pytest
 
+from squadops.campaigns.gate import ruled_decision
 from squadops.campaigns.models import CampaignGoals, CampaignState
 from tests.fixtures.goal_set import GoalSetStore, backlog_document
 from tests.unit.api import test_increment_gate_route as gate_route
@@ -157,13 +158,15 @@ async def test_a_retried_ruling_replays_what_its_row_committed_never_rereading_t
     world = await _world("current", *before_first)
     store = world.client.app.state.goal_set_registry
     with _dies_before_the_gate_decision(), pytest.raises(RuntimeError):
-        world.rule()
+        world.rule(decided_by_kind="agent")
     [first] = [e for e in await world.campaigns.control_log(CID) if e.operation == "rule"]
     assert (first.binding["decision"], await world.gate_decisions()) == (recorded, [])
+    # §24ft: the row alone says what the decision will, so the gate can finish it.
+    left = ruled_decision(first)
     for doc in before_retry:
         store.write("group_run", doc)
 
-    retry = world.rule()
+    retry = world.rule(decided_by_kind="agent")
 
     assert retry.status_code == 200, retry.json()
     rules = [e for e in await world.campaigns.control_log(CID) if e.operation == "rule"]
@@ -171,6 +174,7 @@ async def test_a_retried_ruling_replays_what_its_row_committed_never_rereading_t
     assert await world.gate_decisions() == [(gate_route.INCREMENT_RULING_GATE, recorded)]
     run = await world.cycles.get_run("run_prop")
     assert run.gate_decisions[0].notes == first.reason
+    assert dataclasses.replace(run.gate_decisions[0], decided_at=left.decided_at) == left
     assert (await world.campaigns.get_campaign(CID)).state is state
 
 

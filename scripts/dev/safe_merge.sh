@@ -108,7 +108,7 @@ case "$pr" in
         exit 2
         ;;
 esac
-if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+if ! grep -Eq '^[0-9a-f]{40}$' <<<"$sha"; then
     echo "safe_merge: give the head's full 40-character sha, and got '$sha'. A short one matches no CI run." >&2
     exit 2
 fi

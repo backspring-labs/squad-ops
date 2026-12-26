@@ -1,7 +1,7 @@
 ---
 fragment_id: task_type.development.propose_plan_tasks
 layer: task_type
-version: "0.9.21"
+version: "0.9.22"
 roles: ["dev"]
 ---
 ## Development Plan-Task Proposal (SIP-0093)
@@ -79,8 +79,8 @@ informational only. The user prompt lists the vocabulary with examples
   command is REJECTED at plan validation, not skipped at runtime — a command
   the environment cannot run fails identically on every correction attempt, so
   it is refused before it can spend the budget. **TypeScript has no form
-  here** — `node --check` rejects `.ts`/`.tsx` before parsing them. Do not
-  reach for another tool to cover it; the frontend build type-checks it.
+  here** — `node --check` reads plain JavaScript only. Do not reach for
+  another tool to cover it; the frontend build type-checks it.
 - `count_at_least` for glob match counts
 
 ### Output shape

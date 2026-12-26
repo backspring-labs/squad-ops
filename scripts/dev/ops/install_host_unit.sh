@@ -31,7 +31,8 @@ fi
 
 case "${2:-install}" in
   --status)
-    systemctl status "$ACTIVE" --no-pager 2>&1 | head -12
+    # `systemctl status` fails for a unit that has stopped, and its last runs are wanted then.
+    systemctl status "$ACTIVE" --no-pager 2>&1 | sed -n 1,12p || true
     echo "--- last runs ---"; journalctl -u "${NAME}.service" -n 15 --no-pager 2>&1 | tail -15
     exit 0 ;;
   --remove)
@@ -54,7 +55,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now "$ACTIVE"
 if [ "$ACTIVE" = "${NAME}.timer" ]; then
   echo "installed. next run:"
-  systemctl list-timers "$ACTIVE" --no-pager 2>&1 | head -3
+  systemctl list-timers "$ACTIVE" --no-pager 2>&1 | sed -n 1,3p
 else
   echo "installed and running:"
   systemctl is-active "$ACTIVE"

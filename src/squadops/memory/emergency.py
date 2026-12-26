@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from squadops.cycles.models import Run, RunStatus
 from squadops.memory.exposures import Exposure
@@ -35,6 +36,19 @@ class Halt:
 
     run_id: str
     restart_from_task_id: str | None
+
+
+def carried_by_a_restart(
+    halted: Run, restart_from_task_id: str | None, forwarding: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """What the run restarting ``halted`` carries: the run, and the task it starts again from."""
+    return {
+        **(forwarding or {}),
+        EMERGENCY_RESTART_OVERRIDE: {
+            "source_run_id": halted.run_id,
+            "before_task_id": restart_from_task_id,
+        },
+    }
 
 
 def tasks_received(

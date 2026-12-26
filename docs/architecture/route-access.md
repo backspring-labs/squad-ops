@@ -131,6 +131,8 @@ changes it. Read that change as a change of access.
 | GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/artifacts` | cycles:read |  |
 | GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/assessment` | cycles:read |  |
 | POST | `/api/v1/projects/{project_id}/cycles/{cycle_id}/cancel` | cycles:write |  |
+| GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/prompts` | cycles:read |  |
+| GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/prompts/{prompt_id}` | cycles:read |  |
 | POST | `/api/v1/projects/{project_id}/cycles/{cycle_id}/proposal-rating` | campaigns:supervise |  |
 | GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/remote-operations` | cycles:read |  |
 | GET | `/api/v1/projects/{project_id}/cycles/{cycle_id}/remote-operations/{operation_id}` | cycles:read |  |

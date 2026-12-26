@@ -40,7 +40,7 @@ any kind. The final demonstration follows it, and gets a file of its own.
 | Change control in force, with an identity that reviews and another that builds (#3538) | The owner's settings | Designed and approved. The settings wait for the owner's word |
 | Two clients for the deploy route, one that deploys and one that verifies. It refuses a verification from the client that deployed | The owner creates them | Designed and approved, not built |
 | The place the operator's building roles work in (#3601) | The operator's side | Open |
-| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is. Container logs wait for the review of PR #3666, and nobody on the operator's side could read one today (exercise C's choice 9). **The text a model was given has no route** (§4) |
+| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is, the prompt of each writing task included (PR #3743). Container logs wait for the review of PR #3666, and nobody on the operator's side could read one today (exercise C's choice 9). §4 says what stays out of reach |
 | A run in which the fix is read live (§6) | The owner approves its definition, and names a play window if it is on the played product | Known once the finding is |
 
 **Who does what on the operator's side** (reported, planned, and none of it done yet). The role that rules Campaigns
@@ -56,7 +56,7 @@ C's record is in, there would be little left for the operator to find:
 - lanes filed 29 faults from reading runs between 2026-11-20 and 2026-12-23, and 26 have a merged fix. For the 24 that a
   pull request closed, the median from filing to merge is 28 hours.
 
-**The rule proposed, from exercise A's registration until the operator has filed D's issue:**
+**The rule, from exercise A's registration until the operator has filed D's issue** (ruled by the owner, 2026-12-25):
 
 1. A lane that finds a fault of SquadOps's in the evidence of A, B or C neither files it nor fixes it, and doesn't speak of
    it to the operator's side. A fix's pull request names the fault as surely as an issue does.
@@ -92,13 +92,14 @@ decided each diagnosis:
 | What decided it | Faults | Can the operator's diagnosing role read it? |
 |---|---|---|
 | Assessments, artifacts, rulings, plays, the control log | 18 | Yes |
-| **The text a model was given, or what it answered** | **8** | **No** |
+| The text a model was given, or what it answered | 8 | Six of them, since PR #3743 |
 | A container's log | 2 | No. PR #3666 serves it to a role that neither rules nor implements, and nobody on the operator's side could hold that role today (exercise C's choice 9) |
 | The worker's own log | 1 | No. It stays on the worker's host |
 
-- **Six of the eight need no new record.** SquadOps keeps, whole, the prompt that each task writing a proposal, a plan,
-  code, tests or a repair was given: 4,872 of them since 2026-10-08. Nothing serves them (§8, choice 2). The other two
-  needed the prompt of a failure's analysis, and how each call ended.
+- **Six of the eight turned on a prompt that SquadOps keeps.** It keeps, whole, the prompt that each task writing a
+  proposal, a plan, code, tests or a repair was given: 4,872 of them since 2026-10-08. `GET
+  /api/v1/projects/{project}/cycles/{cycle}/prompts` serves them. The other two needed the prompt of a failure's analysis,
+  and how each call ended, and those still have no route.
 - The reading is one lane's, from the reports as they were filed. The 29 are: by routes #3244, #3265, #3309, #3482,
   #3483, #3493, #3494, #3496, #3511, #3513, #3514, #3515, #3517, #3520, #3521, #3613, #3727 and #3740; by a model's text
   #3272, #3486, #3557, #3602, #3619, #3672, #3675 and #3722; by a container's log #3312 and #3488; by the worker's #3518.
@@ -163,13 +164,13 @@ waits apart. The lanes' own, from the issue to the merge, is 28 hours at the med
 
 | # | The choice | Recommended | Why |
 |---|---|---|---|
-| 1 | Do the lanes keep §3's lists? **Needed before exercise A starts** | Yes | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
-| 2 | Is the text a task's model was given served by a route? | Yes, before exercise B: two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator can read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
+| 1 | Do the lanes keep §3's lists? **Needed before exercise A starts** | **Ruled yes** by the owner, 2026-12-25 | Without it the lanes file and fix what the exercises show, half of it in about a day, and D has little to find |
+| 2 | Is the text a task's model was given served by a route? | **Answered: yes,** by the owner's approval of PR #3743. Two reads under `cycles:read`, the scope that already serves what the task produced | 8 of the last 29 faults turned on a model's text, and the operator could read none of it. A prompt is what the squad was shown, so nothing held out may be in one, and the sweep that closes #3642 reads the same store |
 | 3 | May the operator file its finding, and build it, before C has ended? | Yes, except while C's counted Campaign runs: C's file allows no test run or build on the box then. The merge and the deploy wait for C's record | C's waits are the longest of all, and the revision C runs on can't move |
 | 4 | Is a live occurrence needed, or is the test on the stored case enough? | Needed | The test shows the change. The plan asks for a live verification too, and it may cost one more Campaign |
 | 5 | How many attempts before the owner decides? | Two | Each takes a finding of its own |
 | 6 | Does a finding count as an attempt when the operator withdraws it before asking for the merge? | No. It is listed, with what disproved it | Learning that a cause was wrong before anything merged is the loop working |
-| 7 | May a change's SIP amendment go in a second pull request? **For the ladder too (#3539)** | Yes. Each names the other, the review reads both, and both are approved before either merges | No role of the operator's may touch both code and `sips/`, so one pull request can't hold both. Of the 109 fixes that changed `src/` or `adapters/` since 2026-11-20, 66 changed a SIP as well. The rule today is one pull request (`CLAUDE.md`, step 5a), so it is the owner's to change. The three changes offered for the ladder's first rungs (#3708, #3706, #3274) aren't expected to need one |
+| 7 | May a change's SIP amendment go in a second pull request? **For the ladder too (#3539)** | **Ruled yes** by the owner, 2026-12-25. Each names the other, the review reads both, and both are approved before either merges | No role of the operator's may touch both code and `sips/`, so one pull request can't hold both. Of the 109 fixes that changed `src/` or `adapters/` since 2026-11-20, 66 changed a SIP as well. The rule was one pull request, and `CLAUDE.md` (step 5a) says the exception now. The three changes offered for the ladder's first rungs (#3708, #3706, #3274) aren't expected to need one |
 
 ## 9. Filled at registration
 

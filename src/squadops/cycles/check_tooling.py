@@ -1,7 +1,7 @@
 """Resolve which framework-check tooling a deployment provisions (SIP-0096 §6.3/§8).
 
-The frontend build check needs Node, which #306 provisions in the **qa agent
-image** via ``agents/instances/qa/system-packages.txt`` — not in runtime-api or
+The frontend build check needs Node, which the **qa agent image** gets from
+``agents/instances/qa/pinned-tools.txt`` (#306, #3631) — not in runtime-api or
 on the host. So availability cannot be probed with ``shutil.which``; the only
 create-time-knowable signal is that provisioning **declaration**.
 
@@ -23,11 +23,10 @@ from squadops.cycles.check_registry import TOOL_NODE
 
 logger = logging.getLogger(__name__)
 
-# apt package (as declared in a role's system-packages.txt) → the framework tool
+# Pinned tool (as declared in a role's pinned-tools.txt) → the framework tool
 # identifier used in the check registry's ``required_tooling``.
-_PACKAGE_TO_TOOL: dict[str, str] = {
-    "nodejs": TOOL_NODE,
-    "npm": TOOL_NODE,
+_PINNED_TO_TOOL: dict[str, str] = {
+    "node": TOOL_NODE,
 }
 
 
@@ -54,7 +53,7 @@ def _find_instances_dir() -> Path | None:
 def resolve_provisioned_tooling(instances_dir: Path | None = None) -> frozenset[str] | None:
     """Framework tools provisioned across the deployment's agent roles.
 
-    Unions ``system-packages.txt`` declarations across roles and maps them to
+    Unions ``pinned-tools.txt`` declarations across roles and maps them to
     tool identifiers. Returns:
 
     - a (possibly empty) set when the declarations were read — an empty/partial
@@ -73,16 +72,16 @@ def resolve_provisioned_tooling(instances_dir: Path | None = None) -> frozenset[
         return None
 
     tools: set[str] = set()
-    for pkg_file in sorted(root.glob("*/system-packages.txt")):
+    for declared in sorted(root.glob("*/pinned-tools.txt")):
         try:
-            lines = pkg_file.read_text(encoding="utf-8").splitlines()
+            lines = declared.read_text(encoding="utf-8").splitlines()
         except OSError:
             continue
         for raw in lines:
-            pkg = raw.strip()
-            if not pkg or pkg.startswith("#"):
+            name = raw.strip()
+            if not name or name.startswith("#"):
                 continue
-            tool = _PACKAGE_TO_TOOL.get(pkg)
+            tool = _PINNED_TO_TOOL.get(name)
             if tool:
                 tools.add(tool)
     return frozenset(tools)

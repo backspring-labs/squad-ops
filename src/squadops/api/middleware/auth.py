@@ -16,7 +16,12 @@ from starlette.responses import JSONResponse
 
 from squadops.api.errors import error_body, http_error, note_refusal, refusal_noted
 from squadops.api.runtime.deps import get_audit_port, get_auth_port, get_authz_port
-from squadops.auth.models import AuditEvent, Identity, TokenExpiredError
+from squadops.auth.models import (
+    AuditEvent,
+    AuthUnavailableError,
+    Identity,
+    TokenExpiredError,
+)
 from squadops.ports.auth.authentication import AuthPort
 
 logger = logging.getLogger(__name__)
@@ -48,12 +53,23 @@ _EXPIRED_TOKEN = (
 _INVALID_TOKEN = ("INVALID_TOKEN", "Invalid token", 'Bearer error="invalid_token"')
 
 
-def token_refusal(exc: Exception) -> tuple[str, str, dict[str, str]]:
-    """The 401's code, message and headers for the failure a token's validation raised."""
+def token_refusal(exc: Exception) -> tuple[int, str, str, dict[str, str]]:
+    """The answer to the failure a token's validation raised: status, code, message, headers.
+
+    A token that couldn't be judged gets a 503 (#3804): a 401 tells a client that its credential
+    is wrong, and a client that sends the same request again would have been served."""
+    if isinstance(exc, AuthUnavailableError):
+        return (
+            503,
+            "AUTH_UNAVAILABLE",
+            "The sign-in server's keys can't be read, so the token wasn't checked: send the "
+            "request again",
+            {},
+        )
     code, message, challenge = (
         _EXPIRED_TOKEN if isinstance(exc, TokenExpiredError) else _INVALID_TOKEN
     )
-    return code, message, {"WWW-Authenticate": challenge}
+    return 401, code, message, {"WWW-Authenticate": challenge}
 
 
 async def validate_and_resolve_identity(token: str, auth_port: AuthPort) -> Identity:
@@ -238,16 +254,16 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
         except Exception as e:
             logger.warning("Token validation failed: %s", e)
+            status, code, message, challenge = token_refusal(e)
             self._emit_audit(
                 request,
                 action="auth.token_rejected",
-                result="denied",
+                result="denied" if status == 401 else "error",
                 denial_reason=str(e),
             )
-            code, message, challenge = token_refusal(e)
             return JSONResponse(
                 content={"detail": error_body(code, message)},
-                status_code=401,
+                status_code=status,
                 media_type="application/json",
                 headers={"X-Request-ID": request_id, **challenge},
             )
@@ -290,8 +306,8 @@ def require_auth(auth_port_getter=None):
             request.state.identity = identity
             return identity
         except Exception as e:
-            code, message, challenge = token_refusal(e)
-            raise http_error(401, code, message, headers=challenge) from None
+            status, code, message, challenge = token_refusal(e)
+            raise http_error(status, code, message, headers=challenge) from None
 
     return dependency
 

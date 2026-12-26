@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -66,13 +67,16 @@ async def test_a_loop_that_only_awaits_is_never_logged(caplog):
 
 @pytest.fixture
 def slow_app(monkeypatch):
-    monkeypatch.setattr(timing, "SLOW_REQUEST_S", 0.05)
+    """An app whose clock moves only while its slow route works, so a loaded machine can't make the
+    fast one read slow (it did, on 2026-12-24)."""
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr(timing, "time", SimpleNamespace(monotonic=lambda: clock.now))
     app = FastAPI()
     app.add_middleware(SlowRequestMiddleware)
 
     @app.get("/api/v1/workers/claim")
     async def slow() -> dict:
-        await asyncio.sleep(0.15)
+        clock.now += timing.SLOW_REQUEST_S + 0.5
         return {}
 
     @app.get("/health/infra")
@@ -91,7 +95,7 @@ def test_a_slow_request_is_logged_with_its_path_and_a_fast_one_is_not(slow_app, 
 
     lines = [r.getMessage() for r in caplog.records if "slow_request" in r.getMessage()]
     assert len(lines) == 1
-    assert "path=/api/v1/workers/claim status=200" in lines[0]
+    assert "path=/api/v1/workers/claim status=200 elapsed_s=1.50" in lines[0]
 
 
 def test_a_loop_that_stops_running_is_not_a_held_one(caplog):

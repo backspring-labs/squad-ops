@@ -668,7 +668,7 @@ class UndefinedNamesCheck(BaseCheck):
 
     **A missing pyflakes is an ``error``, never a ``skipped``.** The #462 skip-never-fail
     rule is for tooling with per-role variance, provisioned through
-    ``agents/instances/<role>/system-packages.txt`` and declared in the SIP-0096
+    ``agents/instances/<role>/pinned-tools.txt`` and declared in the SIP-0096
     ``check_registry`` (Node lives in the qa image alone, which is why it earns
     ``TOOL_NODE``). A base-lock pip dependency is present in every image by
     construction, so its absence is a build defect rather than an environment gap.

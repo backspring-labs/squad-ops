@@ -35,8 +35,9 @@ while IFS= read -r file; do selected+=("$file"); done < <(
 )
 
 missing=()
+list="$(printf '%s\n' ${selected[@]+"${selected[@]}"})"
 for must in "${FLOOR[@]}"; do
-  printf '%s\n' ${selected[@]+"${selected[@]}"} | grep -qxF "$must" || missing+=("$must")
+  grep -qxF "$must" <<<"$list" || missing+=("$must")
 done
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "ERROR: the prose lane no longer selects a test that reads prose: ${missing[*]}" >&2

@@ -7,8 +7,9 @@
 #
 # It pushes a branch rather than opening the PR: a PR created by GITHUB_TOKEN does not
 # trigger the CI workflows that must judge it (lint + regression, integration, the
-# dependency audit, the drift tests). The maintainer opens the PR from the branch
-# (`gh pr create --head deps/refresh-<date>`), which runs everything.
+# dependency audit, the drift tests). Its last step says in one open issue, labelled
+# `deps-refresh`, that the branch is waiting, or that no refresh could be made, and deletes
+# the branches of older refreshes (#3526, scripts/dev/announce_deps_refresh.py).
 name: deps refresh
 
 on:
@@ -18,6 +19,8 @@ on:
 
 permissions:
   contents: write
+  issues: write
+  pull-requests: read
 
 jobs:
   refresh:
@@ -56,16 +59,35 @@ jobs:
           pytest tests/unit/architecture/test_dependency_drift.py -q
 
       - name: Push the refresh branch
+        id: push
         run: |
-          if git diff --quiet -- ci-constraints.txt requirements/; then
+          # The step above writes the day into a comment every time, so comments don't count.
+          if ! git diff -U0 -I '^ *#' -- ci-constraints.txt requirements/ | grep -q '^@@'; then
             echo "nothing moved"; exit 0
           fi
           branch="deps/refresh-$(date -u +%Y%m%d)"
-          git config user.name "deps-refresh"
-          git config user.email "deps-refresh@users.noreply.github.com"
+          # The account GitHub gives every workflow. An author line with no account behind it can't
+          # be told from anybody else's, and the change-control check refuses it.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add ci-constraints.txt requirements/
           git commit -m "deps: refresh ci-constraints.txt and the locks ($(date -u +%Y-%m-%d), #1204)" \
-            -m "Re-resolved on the CI target by .github/workflows/deps-refresh.yml. Open the PR with: gh pr create --head $branch"
+            -m "Re-resolved on the CI target by .github/workflows/deps-refresh.yml. The open issue labelled deps-refresh says how it is taken."
           git push --force origin "$branch"
-          echo "pushed $branch — open the PR: gh pr create --head $branch --base main"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Say what is waiting, or that it failed
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ job.status }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+        run: |
+          if [ "$STATUS" != success ]; then
+            python3 scripts/dev/announce_deps_refresh.py failed
+          elif [ -n "$BRANCH" ]; then
+            python3 scripts/dev/announce_deps_refresh.py pushed "$BRANCH"
+          else
+            python3 scripts/dev/announce_deps_refresh.py unchanged
+          fi

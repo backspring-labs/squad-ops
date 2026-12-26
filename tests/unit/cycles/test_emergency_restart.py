@@ -168,7 +168,6 @@ async def test_a_halted_workload_restarts_in_its_own_place_in_the_sequence(stubb
             await registry.update_run_status(run_id, RunStatus.COMPLETED)
 
     executor.execute_run = run_it
-    executor._starting_workload_index = AsyncMock(return_value=0)
 
     await executor.execute_cycle("cyc_001", "run_001")
 

@@ -7,19 +7,30 @@ lapsed in the middle of a release task and a lane read the database from a shell
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
+from adapters.auth.keycloak.auth_adapter import KeycloakAuthAdapter
+from adapters.remote_execution.http_worker_api import HttpWorkerApi
 from squadops.api.middleware.auth import AuthMiddleware, RequestIDMiddleware, require_auth
 from squadops.auth.models import (
+    AuthUnavailableError,
     IdentityResolutionError,
     TokenExpiredError,
     TokenValidationError,
 )
-from tests.unit.auth.test_keycloak_adapter import _adapter, _make_claims, _Realm, _serving
+from squadops.remote_execution.workers import RuntimeUnreachable
+from tests.unit.auth.test_keycloak_adapter import (
+    ISSUER,
+    _adapter,
+    _make_claims,
+    _Realm,
+    _serving,
+)
 
 pytestmark = pytest.mark.auth
 
@@ -97,6 +108,30 @@ def test_a_routes_own_dependency_gives_the_same_two_answers(raised, expected):
     assert _answer(response) == expected
 
 
+def test_a_token_nobody_could_check_is_a_503_at_both_places_and_audited_as_an_error():
+    """#3804. A 401 stops a client whose credential is good. Bugs caught: one of the two places
+    left on 401; or the outage in the audit log as a caller denied."""
+    port, audit = _port_raising(AuthUnavailableError("the keys couldn't be read")), MagicMock()
+    app = FastAPI()
+    app.add_middleware(AuthMiddleware, auth_port=port, provider="keycloak", audit_port=audit)
+    app.add_middleware(RequestIDMiddleware)
+    bare = FastAPI()
+
+    @bare.get("/api/v1/things")
+    async def things(identity=Depends(require_auth(lambda: port))):  # noqa: B008
+        return {"reached": True}
+
+    for served in (app, bare):
+        response = TestClient(served).get("/api/v1/things", headers={"Authorization": "Bearer t"})
+        error = response.json()["detail"]["error"]
+        assert (response.status_code, error["code"]) == (503, "AUTH_UNAVAILABLE")
+        assert "send the request again" in error["message"]
+        assert "www-authenticate" not in response.headers
+    [event] = [call.args[0] for call in audit.record.call_args_list]
+    assert (event.action, event.result) == ("auth.token_rejected", "error")
+    assert event.denial_reason == "the keys couldn't be read"
+
+
 class TestTheWholePathFromASignedToken:
     """The wiring tests: a token the realm signed, through the identity adapter and the
     middleware, as a request reaches the runtime API."""
@@ -114,6 +149,22 @@ class TestTheWholePathFromASignedToken:
 
         assert response.status_code == 401
         assert _answer(response) == _EXPIRED
+
+    async def test_a_worker_asks_again_while_the_sign_in_server_is_away(self, realm):
+        """#3804, through the worker's own client. Bug caught: the answer read as a refusal, on
+        which a worker ends and stops the play it is running."""
+        adapter = KeycloakAuthAdapter(issuer_url=ISSUER, audience="squadops-runtime")
+        _serving(adapter, realm.jwks).side_effect = httpx.ConnectError("refused")
+
+        async def token() -> str:
+            return realm.token(_make_claims())
+
+        api = HttpWorkerApi(
+            "http://runtime", token, transport=httpx.ASGITransport(app=_app(adapter).app)
+        )
+
+        with pytest.raises(RuntimeUnreachable, match="AUTH_UNAVAILABLE"):
+            await api.claim("ses_1")
 
     def test_an_expired_token_signed_by_a_rotated_key_is_still_answered_as_expired(self, realm):
         """Bug caught: the refresh-after-rotation path reporting an expired token as "failed

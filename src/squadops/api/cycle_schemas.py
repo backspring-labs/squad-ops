@@ -1165,6 +1165,36 @@ class CycleTaskResponse(BaseModel):
     ended_at: datetime | None
 
 
+class CyclePromptSummaryResponse(BaseModel):
+    """One prompt a cycle's task was given, without its text (#3536)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    prompt_id: str
+    run_id: str
+    task_id: str
+    task_type: str
+    #: The moment before the task's first model call.
+    captured_at: datetime
+    #: Over the ordered messages: the text read is the text that was sent.
+    messages_sha256: str
+
+
+class PromptMessageResponse(BaseModel):
+    role: str
+    content: str
+
+
+class CyclePromptResponse(CyclePromptSummaryResponse):
+    """One prompt whole, with the call's settings as they were sent (#3536)."""
+
+    agent_id: str
+    messages: list[PromptMessageResponse]
+    settings: dict[str, Any]
+    #: The request template it was rendered from. ``None`` where the task named none.
+    template: dict[str, str] | None
+
+
 class CheckpointSummaryResponse(BaseModel):
     """Checkpoint summary for list endpoint (SIP-0079)."""
 

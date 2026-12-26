@@ -1,6 +1,6 @@
 ---
 template_id: request.plan_authoring_rules_appendix
-version: "9"
+version: "10"
 required_variables: []
 ---
 ## PLAN SHAPE RULES (authoritative — a plan that breaks one is rejected)
@@ -67,9 +67,9 @@ only you can decide: prose intent, and the coverage floors the vocabulary offers
 safelisted forms, against a file type that tool accepts. The safelist is the entire
 universe of runnable commands — every form on it is provisioned in every role container,
 and anything outside it is rejected here rather than left to fail on every correction
-attempt. `node --check` pointed at `.ts`/`.tsx`/`.jsx` is rejected for the same reason:
-node refuses those extensions before it parses a line, so the check fails on correct code
-too. TypeScript has no command form at all; the frontend build type-checks it.
+attempt. `node --check` pointed at `.ts`/`.tsx`/`.jsx` is rejected too: it reads plain
+JavaScript only, so its answer about those files says nothing, and it can fail correct code.
+TypeScript has no command form at all; the frontend build type-checks it.
 
 **roles-must-exist** — Every task's `role` is one the squad profile actually staffs. A
 task assigned to an absent role can never be dispatched.

@@ -1,7 +1,8 @@
 # 2.11 exercise B: unattended development on a web product, pre-registration
 
 **Status: DRAFT, first version, 2026-12-23. Nothing here is registered.** Written by the Spark lane for #3540. The
-operator's side has read what it asks of the operator, and tried it. What only that side can know is marked "reported".
+operator's side has read what it asks of the operator, and tried it. What only that side can know is marked "reported": its
+reading was posted on 2026-12-24 ([on PR #3732](https://github.com/backspring-labs/squad-ops/pull/3732#issuecomment-8048062696)).
 It is registered after exercise A's record is in, because A measures what B will cost (the matrix's §7.4). It is written
 this early because three of the things it needs take longest to prepare: a goal set, a held-out suite and a rehearsal
 (§2).
@@ -33,7 +34,7 @@ and lose nothing when something is interrupted.
 | What | Whose act | On 2026-12-23 |
 |---|---|---|
 | Exercise A has passed, and its consumption for each ruling and each hour is read | Both sides | Not run |
-| The deploy route (#3532) and the worker's lifecycle (#3533), which the plan puts before B | The lanes | Designed and approved, not built. B's product needs no Studio worker |
+| The deploy route (#3532), which the plan puts before B | The lanes | Designed and approved, not built. The worker's lifecycle (#3533) isn't a condition any more: its parts 1 to 3 are built, and the rest left 2.11 on 2026-12-24 (SIP-0117 R5.65). B's product needs no Studio worker |
 | **A goal set of about 20 items,** none of them delivered already (#3613) | A lane writes the items as outcomes, with no method. The owner is shown them | **Drafted, not registered** (§2.1). The owner hasn't been shown it yet |
 | **A held-out suite with at least one scenario for each item** | §7, choice 3. The owner approves it by its digest | **Not written.** The product's approved suite has 9 scenarios, from 2026-10-29 |
 | **A rehearsal on a copy of the product:** three increments (their goals are drafted, §2.1), with a held-out suite pinned and both of §4's interruptions | The operator, with lanes helping | **Not run.** No Campaign has pinned an approved web suite since 2026-11-10, and the evaluator moved to Node 24 on 2026-12-17 (#3632) |
@@ -48,7 +49,7 @@ through B. Each change alters what its reviewers see or when it pauses a Campaig
 | What B needs | What the operator does today |
 |---|---|
 | **15 to 22 rulings in one Campaign** | About five. Each review request carries a summary of every earlier cycle, so it grows by 7 to 11 KB with each increment, and it may hold 64 KB. With every proposal approved at once the sixth is refused, and the Campaign is paused for the owner. So is the closing analysis after the fourth accepted increment |
-| Reviews paid for through the whole window | The allowance covers 10 to 16 rulings, by their size. A check of prices is overdue, and until it is made each call reserves double. After it, at the same prices, the allowance covers 21 to 29 |
+| Reviews paid for through the whole window | The allowance covers 10 or 11 rulings. The price check that was overdue was made on 2026-12-24, and the price had risen. With the new price and shorter review requests, both in pull requests of the operator's, it covers 17 to 19 |
 | A proposal that comes in the last 15 minutes before the cutoff doesn't stop the Campaign | It isn't ruled, and the Campaign is paused for the owner. At 1.85 rulings an hour that is about one attempt in three. **Nothing has to be built for it** if the owner takes choice 5 of §7 |
 | §4's second interruption, at any moment | Stopped before a review call, the program goes on and rules. Stopped while one of the two calls is out, it never repeats it, and after 15 minutes it pauses the Campaign for the owner |
 | §4's first interruption, at any moment | The program looks at the Campaign every 30 seconds. If the runtime goes away in the middle of a look, it pauses the Campaign once the runtime is back. That takes an unlucky moment |
@@ -72,8 +73,8 @@ it changes how acceptance's evidence is made. The rehearsal says whether the net
 **What the box does by itself in such a window,** as its timers stood on 2026-12-23. None of it stops a Campaign, and none
 of it is an outside act:
 - **The nightly backup, at about 04:00,** takes two and a half minutes. Beside a Campaign its proof can read as failed
-  though the backup is good, about one night in four at a real Campaign's pace (#3741). PR #3735 corrects that, and has to
-  be on the deploy before the window.
+  though the backup is good, about one night in four at a real Campaign's pace (#3741). PR #3735 corrects that, and
+  is on the deploy since 2026-12-24.
 - **On a Sunday, the Docker reclaim at 04:30.** It deletes only unused images and build layers.
 - **No package is installed or upgraded.** The package lists are refreshed, and nothing more.
 
@@ -167,7 +168,7 @@ next attempt says what changed.
 
 | Measured | Bound or use |
 |---|---|
-| Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.3 as approved, 1.1 as recommended (the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Seven are inside 1.3 hours each, eight inside 1.1 |
+| Hours in which a run was going, for each accepted increment | The scorecard's bound for a web product: 1.1 (the owner, 2026-12-25; the matrix's §7.2). **Two accepted increments in eight hours pass reading 2 and miss this bound.** Eight are inside it |
 | The time from a submission to its ruling | Nine in ten inside 5 minutes, none overdue |
 | The squad's tokens and the operator's own consumption, for each accepted increment | The first bound can be set from this |
 | Ordinary use of the shared engine: one short chat turn each half hour with an agent that takes messages, by `scripts/dev/chat_turns.py`, armed before the window | Every turn is answered. Each one's time is listed, with no bound yet. A turn that finds the runtime down, as the first interruption makes it, is asked again when it is back, and says so. On today's deploy no chat turn can be answered (#3680), and one that fails reads as an answer (#3737). B needs both fixes deployed |
