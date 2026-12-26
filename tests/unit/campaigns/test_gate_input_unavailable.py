@@ -101,6 +101,7 @@ async def _world(workload: str):
         RecordedEnd(cycle.cycle_id, run.run_id, CycleStopReason.GATE_INPUT_UNAVAILABLE, UNREAD)
     )
     progress = CampaignProgress(
+        read_engine=None,
         campaigns=campaigns,
         cycles=cycles,
         vault=AsyncMock(),

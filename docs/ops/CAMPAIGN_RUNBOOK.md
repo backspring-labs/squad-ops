@@ -286,6 +286,31 @@ past the last script escalates the Campaign as `LLM_SCRIPT_MISSING`, with the in
 is package data (`src/squadops/llm/llm_scripts/`), so it reaches a deploy only by a rebuild. A scripted Campaign is
 evidence about the machinery, never about a model.
 
+**A counted Campaign can have the inference engine to itself** (`policy.engine_reserved: true`, SIP-0109 §24fv;
+#3541). Leave it out and the engine is shared, as before: a busy engine blocks no launch. With it, while the Campaign is
+live (not a draft, paused, escalated or completed):
+- **The engine answers the squad and the Campaign's supervisor, and refuses every other client** with `401`. The runtime
+  switches their keys off and on again (`docs/ops/credential_rotation.md`, operator keys). They come back within about a
+  minute of a pause, an escalation or the end.
+- **Nothing else is launched beside it.** `cycles create` is refused (409, `engine_reserved`). A queued run, and another
+  Campaign's launch, wait for as long as it lasts, and the launch spends no attempt.
+- **Its launch waits in `launch_blocked`** (`engine_not_reserved`), with every reason, when the engine can't be kept to it:
+  the deploy runs Ollama; no supervisor is named (`SQUADOPS_ENGINE_SUPERVISOR_CLIENT`); a line of the key file can't be
+  switched off; another Campaign is live or a cycle outside it is running; or the engine still answers a client that was
+  switched off, or still serves a request that began before. It is tried again at `launch_blocked_interval_s`, and it
+  escalates after `launch_blocked_attempts`.
+- **Its record shows whom the engine served.** Each launch, each cycle's end and the end of the reservation is an
+  `engine_reading` row with the engine's own counts: replies to the squad, to the supervisor and to anybody else, and
+  requests refused. The digest's section **The engine** adds them up, and begins with one of three words:
+  - **demonstrated:** the engine served nobody but the squad and the supervisor, and every reading that matters was taken;
+  - **contradicted:** it served somebody else, or ran another cycle's work. That is a finding;
+  - **indeterminate:** nobody else was seen, and something couldn't be read. The digest names each doubt. It isn't evidence of
+    exclusivity, and a counted Campaign that needs that evidence is run again.
+- **A pause gives the engine up at once.** After a resume the Campaign asks for it again, and waits if another has it by then.
+
+It doesn't keep a test run or a build off the box, and it doesn't bind somebody with a shell on it or with the squad's own
+key: a lane's replay script uses that key.
+
 **Which escalations the operator may resume on its own is the campaign's declaration too**
 (`policy.unattended_resume`, SIP-0109 §24da; the 2.6 plan's D6). Leave it out and nothing is delegated: every
 escalation waits for you, as before. Each class you list lets the operator's `campaign-supervisor` principal make one

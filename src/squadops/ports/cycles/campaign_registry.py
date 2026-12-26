@@ -70,9 +70,15 @@ class CampaignRegistryPort(ABC):
         the campaigns route pages with its own (#1976)."""
 
     @abstractmethod
-    async def campaigns_in_state(self, state: CampaignState) -> list[Campaign]:
-        """Every project's campaigns in ``state``, oldest first by ``created_at``: what a sweep
-        over the campaigns waiting on something reads (§24ae)."""
+    async def campaigns_in_state(self, *states: CampaignState) -> list[Campaign]:
+        """Every project's campaigns in any of ``states``, oldest first by ``created_at``: what a
+        sweep over the campaigns waiting on something reads (§24ae)."""
+
+    @abstractmethod
+    async def campaigns_read_as_having_the_engine(self) -> list[Campaign]:
+        """Every campaign whose last applied ``engine_reading`` row says ``held``, whatever state it
+        is in now, oldest first (§24fv). One that was paused since is among them, and hasn't the
+        engine any more: ``engine_reservation.has_the_engine`` says which has, from its log."""
 
     @abstractmethod
     async def transition(

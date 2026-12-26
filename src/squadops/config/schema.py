@@ -1037,6 +1037,27 @@ class LLMConfig(BaseModel):
     )
     model: str | None = Field(default=None, description="Default LLM model name")
     timeout: int = Field(default=180, ge=1, description="LLM request timeout in seconds")
+    clients_file: Path | None = Field(
+        default=None,
+        description=(
+            "The engine's key file, one labelled key per client, as the runtime sees it (SIP-0109 "
+            "§24fv). With it the runtime can keep the engine to one Campaign. Only TensorFold has one"
+        ),
+    )
+    supervisor_client: str | None = Field(
+        default=None,
+        description=(
+            "The label in that file of the client a Campaign's supervisor calls with, which stays "
+            "answered while a Campaign has the engine to itself. A Campaign that asks for the engine "
+            "isn't launched while it is empty"
+        ),
+    )
+
+    @field_validator("clients_file", "supervisor_client", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, v: Any) -> Any:
+        """Compose passes an unset variable as an empty string."""
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 class AgentConfig(BaseModel):

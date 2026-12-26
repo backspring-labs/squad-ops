@@ -778,6 +778,9 @@ class CampaignProgress:
         #: (``stop_when: backlog_done``) and its proposals are launched against. ``None`` where
         #: none is wired: such a Campaign's decision raises, and the re-hearing retries it.
         goal_sets: GoalSetRegistryPort | None,
+        #: §24fv: ``(campaign, cycle_id)``, the engine's counts read at each ending, for a campaign
+        #: that has the engine to itself (``EngineKeeper.cycle_ended``). ``None`` where none is wired.
+        read_engine: Callable[[Campaign, str], Awaitable[None]] | None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._campaigns = campaigns
@@ -798,6 +801,7 @@ class CampaignProgress:
         self._intervention_section = intervention_section
         self._campaign_branch = campaign_branch
         self._goal_sets = goal_sets
+        self._read_engine = read_engine
         self._clock = clock
         # #1972: the cycles being heard now. The completion hook and the sweep's re-hearing share
         # this instance, so a cycle the hook is still deciding is not decided a second time
@@ -847,6 +851,9 @@ class CampaignProgress:
         log = await self._campaigns.control_log(campaign.campaign_id)
         if _decided_already(log, cycle.cycle_id):
             return None
+        # §24fv: before the assessment, which takes minutes, and before the next launch.
+        if self._read_engine is not None:
+            await self._read_engine(campaign, cycle.cycle_id)
 
         latest = await self._assess(cycle.cycle_id)
         ending = cycle_ending(

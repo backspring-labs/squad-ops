@@ -62,8 +62,8 @@ from squadops.campaigns.launch_requests import (
 )
 from squadops.campaigns.launcher import (
     BeforeLaunch,
-    BoxVerdict,
     CampaignLauncher,
+    LaunchGate,
     LaunchRefused,
     LaunchUnavailable,
     unblocked,
@@ -158,7 +158,7 @@ class CampaignLaunchService:
         creation: CreationPorts,
         flow_executor,
         event_bus,
-        box_verdict: BoxVerdict,
+        box_verdict: LaunchGate,
         before_launch: BeforeLaunch | None = None,
     ) -> None:
         self._campaigns = campaigns

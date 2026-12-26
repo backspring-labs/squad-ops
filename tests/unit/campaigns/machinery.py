@@ -563,6 +563,7 @@ async def compose(tmp_path: Path, monkeypatch, *, campaign: bool = False) -> Mac
     if campaign:
         campaigns = MemoryCampaignRegistry()
         progress = CampaignProgress(
+            read_engine=None,
             campaigns=campaigns,
             cycles=registry,
             vault=vault,

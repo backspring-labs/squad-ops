@@ -108,6 +108,7 @@ class _World:
     def progress_on(self, repository) -> CampaignProgress:
         """The completion path as the runtime builds it, over ``repository`` as its clone."""
         return CampaignProgress(
+            read_engine=None,
             campaigns=self.campaigns,
             cycles=self.cycles,
             vault=self.vault,

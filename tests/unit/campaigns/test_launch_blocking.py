@@ -34,7 +34,7 @@ class _Box:
     def __init__(self, verdict: LaunchVerdict) -> None:
         self.now = verdict
 
-    async def verdict(self) -> LaunchVerdict:
+    async def verdict(self, _campaign) -> LaunchVerdict:
         return self.now
 
 

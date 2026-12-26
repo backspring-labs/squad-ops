@@ -7,6 +7,7 @@ a token lasts, so the lifetimes lived in the realm exports and in nobody's runbo
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -288,7 +289,7 @@ def test_the_lifetimes_page_quotes_the_apis_own_answers(raised):
 def _engine_key_program() -> str:
     """The program the page gives for an operator's key, as a person pastes it."""
     section = _ROTATION.read_text(encoding="utf-8").partition("## Operator keys on TensorFold")[2]
-    return re.search(r"python3 - LABEL <<'PY'\n(.*?\n)PY\n", section, re.S).group(1)
+    return re.search(r"python3 - LABEL new <<'PY'\n(.*?\n)PY\n", section, re.S).group(1)
 
 
 def _keys_the_engine_reads(text: str) -> list[tuple[str, str]]:
@@ -300,15 +301,19 @@ def _keys_the_engine_reads(text: str) -> list[tuple[str, str]]:
     ]
 
 
-def _run_on(tmp_path: Path, held: str, label: str, program: str):
-    """The program run beside a key file holding ``held``: the file, its inode before, the run."""
+def _run_on(tmp_path: Path, held: str, label: str, do: str = "new"):
+    """The page's program run beside a key file holding ``held``: the file, its inode before, the run."""
     keys = tmp_path / "secrets" / "tensorfold_api_key.txt"
     keys.parent.mkdir()
     keys.write_text(held)
     keys.chmod(0o600)
     inode = keys.stat().st_ino
     ran = subprocess.run(
-        [sys.executable, "-", label], input=program, cwd=tmp_path, text=True, capture_output=True
+        [sys.executable, "-", label, do],
+        input=_engine_key_program(),
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
     )
     return keys, inode, ran
 
@@ -325,7 +330,7 @@ def _run_on(tmp_path: Path, held: str, label: str, program: str):
 def test_the_pages_program_writes_a_key_into_the_file_the_engine_has(tmp_path, held):
     """Bug caught: the program wrote a new file and renamed it over the old one. The engine's
     container has the old one mounted, so a key added, or withdrawn, wasn't until a restart."""
-    keys, inode, ran = _run_on(tmp_path, held, "guest", _engine_key_program())
+    keys, inode, ran = _run_on(tmp_path, held, "guest")
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
     assert keys.stat().st_ino == inode
@@ -337,14 +342,13 @@ def test_the_pages_program_writes_a_key_into_the_file_the_engine_has(tmp_path, h
     assert len(written) >= 43 and written not in held
 
 
-def test_without_its_first_write_the_pages_program_withdraws_the_key(tmp_path):
-    """The page's own instruction for removing one, followed to the letter."""
-    program = _engine_key_program().splitlines(keepends=True)
-    first = next(i for i, line in enumerate(program) if "keys.write" in line)
-    del program[first]
-    held = "squadops: the-deploys\nguest: withdrawn\nother: kept\n"
+@pytest.mark.parametrize("line", ["guest: withdrawn", " \tguest: withdrawn", "#\tguest: withdrawn"])
+def test_the_pages_program_removes_a_key_however_its_line_stands(tmp_path, line):
+    """Bug caught: a key taken away while a counted Campaign has its line switched off left in the
+    file, where the runtime switches it on again at the Campaign's end (SIP-0109 §24fv)."""
+    held = f"squadops: the-deploys\n{line}\n# guest: a note\nother: kept\n"
 
-    keys, inode, ran = _run_on(tmp_path, held, "guest", "".join(program))
+    keys, inode, ran = _run_on(tmp_path, held, "guest", "remove")
 
     assert ran.returncode == 0
     assert keys.stat().st_ino == inode
@@ -352,7 +356,40 @@ def test_without_its_first_write_the_pages_program_withdraws_the_key(tmp_path):
         ("squadops", "the-deploys"),
         ("other", "kept"),
     ]
-    assert "withdrawn" not in keys.read_text()
+    assert "withdrawn" not in keys.read_text() and "# guest: a note" in keys.read_text()
+
+
+def test_the_line_the_pages_program_writes_is_one_the_runtime_can_switch(tmp_path):
+    """The page and the adapter agree on the line's form, and ``keep`` changes the form alone. Bug
+    caught: a counted Campaign that can never have the engine, though the page was followed."""
+    from adapters.llm.engine_clients import TensorFoldClients
+
+    held = "squadops: the-deploys\nguest: its-own\n"
+    keys, _, ran = _run_on(tmp_path, held, "guest", "keep")
+
+    assert ran.returncode == 0
+    read = _keys_the_engine_reads(keys.read_text())
+    assert read == [("squadops", "the-deploys"), ("guest", "its-own")]
+    clients = asyncio.run(TensorFoldClients("http://e", "the-deploys", keys).clients())
+    assert [(c.label, c.own, c.switchable) for c in clients] == [
+        ("squadops", True, False),
+        ("guest", False, True),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("label", "do", "why"),
+    [
+        ("guest", "keep", "no line with that label"),
+        ("guest", "remove", "no line"),
+        ("a", "x", "new,"),
+    ],
+)
+def test_the_pages_program_refuses_what_it_cant_do_before_it_writes(tmp_path, label, do, why):
+    held = "squadops: the-deploys\nother: kept\n"
+    keys, _, ran = _run_on(tmp_path, held, label, do)
+    assert ran.returncode != 0 and why in ran.stderr
+    assert keys.read_text() == held
 
 
 @pytest.mark.parametrize("label", ["squadops", "", "two words", "a:b", "x" * 65, "guest\n"])
@@ -361,7 +398,7 @@ def test_the_pages_program_refuses_a_label_before_it_writes(tmp_path, label):
     then refuses every client, the deploy's own included. And ``squadops`` is the deploy's line."""
     held = "squadops: the-deploys\nother: kept\n"
 
-    keys, _, ran = _run_on(tmp_path, held, label, _engine_key_program())
+    keys, _, ran = _run_on(tmp_path, held, label)
 
     assert ran.returncode != 0
     assert "not a label to write" in ran.stderr
