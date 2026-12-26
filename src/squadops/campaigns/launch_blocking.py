@@ -26,6 +26,10 @@ campaign waits in ``launch_blocked`` with one row saying so, spends none of its 
 escalates for it, and each sweep reads the box until the lease is released or expires. A refusal
 after that (a model the operator left resident) is the box's first counted attempt.
 
+**A deploy's hold is waited out the same way (§24fu; SIP-0119 §3.5).** It has no expiry, so the wait
+is as long as the hold. A launch that waited on one of the two and now meets the other writes a row
+again, since the last one names what no longer holds it.
+
 **One create refusal is waited out instead (#3045):** no worker available for a tool the work
 requires, every blocking finding ``skillset_availability``. A worker comes back, so the campaign waits
 in ``launch_blocked`` as for the box, and each due attempt's create reads it afresh. Its attempts are
@@ -68,9 +72,17 @@ def _episode(log: list[ControlLogEntry]) -> list[ControlLogEntry]:
     return list(reversed(rows))
 
 
+#: What a launch waits out without spending an attempt, and what its row says it waits for: somebody
+#: said that they were taking the box, so it is a handover and no fault.
+_WAITED_OUT = {
+    LaunchRefusal.OPERATOR_HOLDS_THE_BOX: "the operator's lease to be released or expire",
+    LaunchRefusal.DEPLOY_HOLDS_THE_BOX: "the deploy's hold to be given back",
+}
+
+
 def _held(entry: ControlLogEntry) -> bool:
-    """A row recording a launch that waits on the operator's lease, which counts no attempt."""
-    return entry.binding.get("refusal") == str(LaunchRefusal.OPERATOR_HOLDS_THE_BOX)
+    """A row recording a launch that waits for whoever holds the box, which counts no attempt."""
+    return entry.binding.get("refusal") in {str(r) for r in _WAITED_OUT}
 
 
 def _counted(rows: list[ControlLogEntry]) -> int:
@@ -95,12 +107,12 @@ def _blocked(
     key_seq: int,
     refused_by: str = "the box",
 ) -> CampaignTransition:
-    held = verdict.refusal is LaunchRefusal.OPERATOR_HOLDS_THE_BOX
-    escalates = not held and attempt >= campaign.policy.launch_blocked_attempts
+    waits_for = _WAITED_OUT.get(verdict.refusal) if verdict.refusal is not None else None
+    escalates = waits_for is None and attempt >= campaign.policy.launch_blocked_attempts
     reason = (
-        f"launch {launch_id} waits for the operator's lease to be released or expire; it "
+        f"launch {launch_id} waits for {waits_for}; it "
         f"counts no attempt ({attempt} of {campaign.policy.launch_blocked_attempts} spent)"
-        if held
+        if waits_for is not None
         else f"{refused_by} refused launch {launch_id} ({verdict.refusal}), attempt {attempt} of "
         f"{campaign.policy.launch_blocked_attempts}"
         + ("; escalated to the owner" if escalates else "")
@@ -128,7 +140,7 @@ def first_refusal(
     campaign: Campaign, intent: LaunchIntent, verdict: LaunchVerdict, *, actor: str
 ) -> CampaignTransition:
     """The box refused a pending intent's launch: attempt 1, from the state that wrote it, or,
-    when the operator holds the box, a wait that counts none (§24dw)."""
+    when the operator or a deploy holds the box, a wait that counts none (§24dw, §24fu)."""
     if verdict.allowed:
         raise ValueError("an allowed launch is not blocked")
     return _blocked(
@@ -136,7 +148,7 @@ def first_refusal(
         verdict,
         launch_id=intent.launch_id,
         blocked_from=campaign.state.value,
-        attempt=0 if verdict.refusal is LaunchRefusal.OPERATOR_HOLDS_THE_BOX else 1,
+        attempt=0 if verdict.refusal in _WAITED_OUT else 1,
         actor=actor,
         key_seq=1,
     )
@@ -144,7 +156,7 @@ def first_refusal(
 
 def retry_due(campaign: Campaign, log: list[ControlLogEntry], now: datetime) -> bool:
     """A blocked campaign's next attempt is due: at once after the owner's resume, at every
-    sweep while it waits on the operator's lease (a release resumes it within one), otherwise
+    sweep while it waits for the operator or a deploy (a release resumes it within one), otherwise
     ``launch_blocked_interval_s`` after the last attempt."""
     if campaign.state is not CampaignState.LAUNCH_BLOCKED:
         return False
@@ -160,8 +172,8 @@ def blocked_launch_step(
 ) -> CampaignTransition | None:
     """The due attempt's row: the unblock when the box now allows the launch, otherwise the
     next refused attempt, which escalates at the policy's count. ``None`` while it still waits
-    on the operator's lease and its last row already says so: a wait is one row, not one a
-    sweep (§24dw)."""
+    on the operator's lease, or on a deploy's hold, and its last row already says so: a wait is one
+    row, not one a sweep (§24dw, §24fu)."""
     last = _last_blocked(log)
     if last is None:
         raise ValueError(f"campaign {campaign.campaign_id} is blocked with no blocked launch")
@@ -181,8 +193,8 @@ def blocked_launch_step(
             binding={"launch_id": launch_id, "blocked_from": blocked_from},
         )
     episode = _episode(log)
-    if verdict.refusal is LaunchRefusal.OPERATOR_HOLDS_THE_BOX:
-        if episode and _held(episode[-1]):
+    if verdict.refusal in _WAITED_OUT:
+        if episode and episode[-1].binding.get("refusal") == str(verdict.refusal):
             return None
         attempt = _counted(episode)
     else:

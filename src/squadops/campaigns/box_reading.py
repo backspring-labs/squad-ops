@@ -114,7 +114,7 @@ class BoxReader:
     async def runs_running_or_queued(self) -> tuple[str, ...]:
         """§24dw (#2287): every run executing or queued to start, by id. The operator's lease is
         taken only with none: a queued run would start the moment the lease ended, and the
-        operator's acquire says the box is free now."""
+        operator's acquire says the box is free now. So is a deploy's hold (§24fu)."""
         return await self._runs((RunStatus.RUNNING.value, RunStatus.QUEUED.value))
 
     async def _runs(self, statuses: tuple[str, ...]) -> tuple[str, ...]:

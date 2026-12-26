@@ -176,3 +176,46 @@ async def test_a_launch_meeting_the_operators_lease_waits_without_spending_its_a
         S.AT_PROPOSAL,
     )
     assert [c.cycle_id for c in await cycles.list_cycles("group_run")] == [launched.cycle_id]
+
+
+DEPLOYING = LaunchVerdict(
+    LaunchRefusal.DEPLOY_HOLDS_THE_BOX,
+    ("the deploy deploy-7 holds the box, since 2026-12-25 10:00:00Z",),
+)
+
+
+async def test_a_launch_meeting_a_deploys_hold_waits_for_days_and_spends_no_attempt():
+    """§24fu (SIP-0119 §3.5; #3532). Bugs caught: a campaign that meets a deploy's hold spending its
+    attempts and escalating for a hold somebody is finishing; a row for every sweep of a hold with
+    no end; and a launch that waited on the operator, and now waits on a deploy, whose last row
+    still names the operator."""
+    campaigns, cycles, box, launcher, intent = await _world(attempts=2)
+    box.now = HELD
+    await launcher.drain()
+    box.now = DEPLOYING
+    assert len(await launcher.retry_blocked(_later(60))) == 1
+    for day in range(1, 5):
+        assert await launcher.retry_blocked(_later(day * 86400)) == []
+    box.now = LOUD
+    [counted] = await launcher.retry_blocked(_later(5 * 86400))
+    box.now = LaunchVerdict(None)
+    [unblock] = await launcher.retry_blocked(_later(6 * 86400))
+    [launched] = await launcher.drain()
+
+    blocked = [
+        e
+        for e in await campaigns.control_log(CID)
+        if e.operation is ControlOperation.LAUNCH_BLOCKED
+    ]
+    assert [(e.binding["refusal"], e.binding["attempt"]) for e in blocked] == [
+        ("operator_holds_the_box", 0),
+        ("deploy_holds_the_box", 0),
+        ("box_not_quiet", 1),
+    ]
+    assert blocked[1].reason.startswith(
+        f"launch {intent.launch_id} waits for the deploy's hold to be given back; it counts no "
+        "attempt (0 of 2 spent)"
+    )
+    assert blocked[1].binding["reasons"] == list(DEPLOYING.reasons)
+    assert (counted.next_state, unblock.next_state) == (S.LAUNCH_BLOCKED, S.AT_PROPOSAL)
+    assert [c.cycle_id for c in await cycles.list_cycles("group_run")] == [launched.cycle_id]

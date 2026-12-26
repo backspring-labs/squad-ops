@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
-from squadops.campaigns import box, lifecycle
+from squadops.campaigns import box, deploy_hold, lifecycle
 from squadops.campaigns.box import BoxLease
 from squadops.campaigns.close_contribution import closing_binding
 from squadops.campaigns.models import (
@@ -46,6 +46,7 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
         self._intents: dict[str, LaunchIntent] = {}
         self._lease: BoxLease | None = None
         self._operator_log: list[box.OperatorLeaseEntry] = []
+        self._deploy_hold_log: list[deploy_hold.DeployHoldEntry] = []
         self._lock = asyncio.Lock()
         #: ``transitions_held``'s, per Project. Apart from ``_lock``, which the body's reads take.
         self._held: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -110,6 +111,34 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
                 raise box.OperatorLeaseRefused(entry)
             self._lease = box.operator_leased(change, self._lease, now)
             return box.OperatorLeaseResult(entry, False, self._lease)
+
+    async def deploy_hold_log(self, *, limit: int = 50) -> list[deploy_hold.DeployHoldEntry]:
+        return list(reversed(self._deploy_hold_log))[:limit]
+
+    async def change_deploy_hold(
+        self, change: deploy_hold.DeployHoldChange, *, runs_in_flight: tuple[str, ...]
+    ) -> deploy_hold.DeployHoldResult:
+        async with self._lock:
+            now = _now()
+            prior = next(
+                (e for e in self._deploy_hold_log if e.idempotency_key == change.idempotency_key),
+                None,
+            )
+            replay = deploy_hold.replayed(prior, change, self._lease, now)
+            if replay is not None:
+                return replay
+            live = tuple((c.campaign_id, c.state) for c in self._campaigns.values())
+            refusal, reasons = deploy_hold.deploy_hold_refusal(
+                change, self._lease, now, runs_in_flight=runs_in_flight, live_campaigns=live
+            )
+            entry = deploy_hold.deploy_hold_entry(
+                change, len(self._deploy_hold_log) + 1, now, refusal, reasons
+            )
+            self._deploy_hold_log.append(entry)
+            if refusal is not None:
+                raise deploy_hold.DeployHoldRefused(entry)
+            self._lease = deploy_hold.deploy_held(change, self._lease, now)
+            return deploy_hold.DeployHoldResult(entry, False, self._lease)
 
     async def pending_launch_intents(self) -> list[LaunchIntent]:
         pending = [

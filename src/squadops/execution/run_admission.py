@@ -71,22 +71,42 @@ class RunAdmission:
         Past it the run fails unstarted, with the reasons. A run outside every campaign has no lease to
         wait out, and on a box that is not quiet it is refused at once, as its launch is (the
         create route's 409). An executor with no box reader has no box to read.
+
+        **While a deploy holds the box there is no ceiling** (§24fu, SIP-0119 §3.5), for a run in a
+        campaign or outside every one. The hold has no expiry, so nothing says how long is too long,
+        and it is the deploy that has to be finished, not the run. Every ceiling above counts from
+        the hold's end: a run that waited a day behind a deploy has waited none of its own time.
         """
         if self._box_verdict is None:
             return
+        refused_since: datetime | None = None
+        deploy_holds = False
         started: datetime | None = None
         bound_s = 0.0
         while True:
             verdict = await self._box_verdict()
             now = datetime.now(UTC)
             if verdict.allowed:
-                if started is not None:
+                if refused_since is not None:
                     logger.info(
                         "run_start_box_free run=%s waited_s=%.0f",
                         run_id,
-                        (now - started).total_seconds(),
+                        (now - refused_since).total_seconds(),
                     )
                 return
+            refused_since = refused_since or now
+            if verdict.refusal is LaunchRefusal.DEPLOY_HOLDS_THE_BOX:
+                if not deploy_holds:
+                    logger.warning(
+                        "run_start_waiting_for_box run=%s refusal=%s bound_s=none: %s",
+                        run_id,
+                        verdict.refusal,
+                        "; ".join(verdict.reasons),
+                    )
+                deploy_holds, started = True, None
+                await asyncio.sleep(BOX_POLL_S)
+                continue
+            deploy_holds = False
             if started is None:
                 started = now
                 campaign_id = await self._waited_on(cycle_id, now)

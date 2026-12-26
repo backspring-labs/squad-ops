@@ -246,7 +246,7 @@ class CampaignLauncher:
                     campaign, log, await self._box_verdict(), actor=self._actor
                 )
                 if transition is None:
-                    continue  # §24dw: still waiting on the operator's lease, already recorded
+                    continue  # §24dw, §24fu: still waiting for the box's holder, already recorded
                 result = await self._campaigns.transition(campaign.campaign_id, transition)
                 if not result.replayed:
                     written.append(result.entry)

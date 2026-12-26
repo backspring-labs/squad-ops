@@ -2360,6 +2360,98 @@ class TestARunStartsOnlyWhenALaunchCould:
         assert "what the operator's lease held it for" in failure
         assert "the operator (ada) holds the box until" in failure
 
+    @staticmethod
+    async def _deploy_hold(reg, operation: str):
+        from squadops.campaigns.deploy_hold import DeployHoldChange, DeployHoldOperation
+
+        taking = operation == "acquire"
+        await reg.change_deploy_hold(
+            DeployHoldChange(
+                operation=DeployHoldOperation(operation), deploy_id="deploy-7", actor="svc",
+                actor_role="deploy-service", reason="a deploy", idempotency_key=operation,
+                overdue_at=datetime.now(UTC) if taking else None,
+            ),
+            runs_in_flight=(),
+        )  # fmt: skip
+
+    async def _behind_a_deploy(self):
+        """A deploy holds the box, and ``cmp_c``'s runs would wait 60 s for anyone else."""
+        from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
+        from tests.unit.campaigns.builders import campaign, policy
+
+        reg = MemoryCampaignRegistry()
+        await reg.create_campaign(
+            campaign("cmp_c", policy=policy(lease_expiry_s=60)),
+            actor="o", actor_role="o", reason="r", idempotency_key="c",
+        )  # fmt: skip
+        await self._deploy_hold(reg, "acquire")
+        return reg
+
+    @pytest.mark.parametrize("campaign_id", [None, "cmp_c"], ids=["in no campaign", "in one"])
+    async def test_a_queued_run_waits_for_as_long_as_a_deploy_holds_the_box(
+        self, executor, mock_registry, mock_queue, cycle, campaign_id
+    ):
+        """§24fu (SIP-0119 §3.5; #3532). Bugs caught: a queued run failed by its own campaign's
+        lease while a deploy is unfinished; and a run outside every campaign refused at once under a
+        hold that will be given back."""
+        reg = await self._behind_a_deploy()
+        executor._campaign_registry = reg
+        executor._box_verdict = self._verdict(reg, [])
+        self._in_campaign(mock_registry, cycle, campaign_id)
+        self._enforcing_transitions(mock_registry)
+        TestSequentialHappyPath._wire_canned_replies(mock_queue)
+        polls: list[list] = []
+
+        async def sleep(_seconds):
+            if not (await reg.box_lease()).deploy_holds():
+                return  # another sleeper
+            polls.append([c.args[1] for c in mock_registry.update_run_status.call_args_list])
+            if len(polls) == 20:  # 15 minutes of the clock below, past a 60 s lease
+                await self._deploy_hold(reg, "release")
+
+        with (
+            patch("squadops.execution.run_admission.datetime", self._clock()),
+            patch("squadops.execution.run_admission.asyncio.sleep", side_effect=sleep),
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        statuses = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
+        assert polls == [[]] * 20
+        assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
+
+    async def test_a_runs_own_bound_counts_from_the_end_of_the_deploys_hold(
+        self, executor, mock_registry, cycle
+    ):
+        """§24fu. A model is resident when the hold ends, and its 60 s of patience starts then. Bug
+        caught: a bound counted from when the run first waited, which a long deploy has already
+        spent, so the run fails at its first reading of a box it never waited for."""
+        reg = await self._behind_a_deploy()
+        executor._campaign_registry = reg
+        executor._box_verdict = self._verdict(reg, ["llama3.1:8b"])
+        self._in_campaign(mock_registry, cycle, "cmp_c")
+        run = self._enforcing_transitions(mock_registry)
+        waited = {"held": 0, "after": 0}
+
+        async def sleep(_seconds):
+            if (await reg.box_lease()).deploy_holds():
+                waited["held"] += 1
+                if waited["held"] == 5:
+                    await self._deploy_hold(reg, "release")
+            else:
+                waited["after"] += 1
+
+        with (
+            patch("squadops.execution.run_admission.datetime", self._clock()),
+            patch("squadops.execution.run_admission.asyncio.sleep", side_effect=sleep),
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        # Each poll is 45 s on: past the hold, one more wait is inside 60 s and the next isn't.
+        assert waited == {"held": 5, "after": 2}
+        assert run["status"] is RunStatus.FAILED
+        failure = mock_registry.update_run_status.call_args_list[-1].kwargs["failure_reason"]
+        assert "waited 60s for the box, one full lease of its campaign" in failure
+
     async def test_a_run_outside_every_campaign_is_refused_at_once_on_a_box_not_quiet(
         self, executor, mock_registry, cycle
     ):

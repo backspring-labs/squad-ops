@@ -17,6 +17,7 @@ from squadops.campaigns.box import (
     OperatorLeaseEntry,
     OperatorLeaseResult,
 )
+from squadops.campaigns.deploy_hold import DeployHoldChange, DeployHoldEntry, DeployHoldResult
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -153,6 +154,27 @@ class CampaignRegistryPort(ABC):
     @abstractmethod
     async def operator_lease_log(self, *, limit: int = 50) -> list[OperatorLeaseEntry]:
         """The operator lease's log, newest first (§24dw)."""
+
+    @abstractmethod
+    async def change_deploy_hold(
+        self, change: DeployHoldChange, *, runs_in_flight: tuple[str, ...]
+    ) -> DeployHoldResult:
+        """Take, move or give back a deploy's hold on the box, with its row in the hold's log, in
+        one transaction that holds the lease's lock (§24fu; SIP-0119 §3.5). The campaigns are read
+        inside it.
+
+        ``runs_in_flight`` is what the caller read of the box's running and queued runs. The rules
+        are ``deploy_hold.deploy_hold_refusal``'s. A key already used replays its row when the
+        change is the same.
+
+        Raises:
+            DeployHoldRefused: If the change is refused, recorded as a row first; or its key was
+                used for a different change, with no row.
+        """
+
+    @abstractmethod
+    async def deploy_hold_log(self, *, limit: int = 50) -> list[DeployHoldEntry]:
+        """The deploy hold's log, newest first (§24fu)."""
 
     @abstractmethod
     async def control_log(self, campaign_id: str) -> list[ControlLogEntry]:
