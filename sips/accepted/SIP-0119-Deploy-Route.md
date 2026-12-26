@@ -89,6 +89,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | Rollback, with the rule for a migrated database (§3.7) | **shipped** | 2.11: #3841, and the migrations' declaration #3840 |
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
 | The scan of a release's records file (§6.5) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
+| A stored document whose shape changes says how it rolls back (§6.6) | **shipped** | 2.11: #3846 |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
@@ -831,3 +832,44 @@ that can deploy has either, and neither scope reads anything of a deploy.
 
 **Who ruled.** The owner, 2026-12-25: the design of #3547 and its three decisions, of which this is the second. The outside review
 asked for each change of 2026-12-26, and the implementer chose the numbers, for the review's second reading.
+
+### 6.6 A stored document says how it rolls back (2026-12-26)
+
+This is the pull request that §6.4 names under "Stored documents".
+
+**What changes.** §3.7's declaration covered the schema. It now covers the JSON documents as well:
+- **Each stored document is registered,** with the classes it is written from and what its reader does with a key it doesn't
+  know: `ignores` or `refuses` (`src/squadops/deploy/stored_documents.py`). Every JSON column is there, and the files that the
+  framework reads back with a strict or a versioned reader.
+- **Each has a fingerprint,** made from those classes: their fields, types and defaults, and an enum's words. A baseline file
+  holds the ones of the day the rule came, and is never edited.
+- **A change is declared by a migration,** beside its `-- rollback:` line: `-- document: <name> <fingerprint>`. A change with no
+  change to the schema is a migration that holds these lines and `SELECT 1;`. So the service needed no new code. It reads
+  `-- rollback:` as before, and refuses a rollback over `restore` without the owner's word.
+- **An undeclared change doesn't merge.** The guard compares each fingerprint with the last one declared.
+- **`compatible` needs a written reason** when a reader of the document refuses unknown keys, now or in any revision
+  that declared it: `-- document-compatible: <name> <why>`. A rollback goes back to the older reader, so making a reader
+  tolerant doesn't help the revision before it.
+
+**Why.** An older runtime can fail to read what a newer one wrote, on a schema that didn't change.
+
+**Evidence.** Each reader was run on a document with one key more. Of the 71 documents that a class describes, 48 are read
+without the key and 23 are refused. An artifact's `metadata.json` is one of the 23: one new field on `ArtifactRef`, and the
+older revision reads no artifact that the newer one stored. `test_stored_document_readers.py` runs them all, and
+`test_deploy_service.py` asks for a rollback over a migration that has no DDL.
+
+**Its first find** was in a change that waited beside it (#3541). That one adds a key to a Campaign's policy, which the older
+reader refuses, and its migration 2307 said `compatible`. The guard stopped on it, and 2307 says `restore` now.
+
+**What it doesn't cover:**
+- **A change from before the baseline.** Nothing declares one, so the first deploy that carries the baseline is read by a person.
+- **29 documents have no class.** A machine can't tell that they changed. The registry says who writes each.
+- **A key that only the writing code knows.** The fingerprint is of the classes.
+- **What `ignores` means is an added key,** and nothing else. A key removed, renamed or retyped, and a new enum word, can break a
+  reader that ignores unknown keys. The author answers for that, and the rule says so (`infra/migrations/README.md`).
+- **A file in the vault isn't put back by a restore,** which is of the database. For a file, `restore` stops the rollback
+  until the owner has looked. It doesn't undo what was written.
+- **The deploy journal** is read by the service's own checkout, which a rollback doesn't move.
+- **The words of TEXT columns,** which are the schema's to declare.
+
+**Who ruled.** The owner's independent outside review asked for it. The implementer chose how, for the review.
