@@ -141,6 +141,7 @@ class DeployService:
         runtime down, and says so when the container engine can't be read."""
         history, now = self.history, self._clock()
         good, before = history.known_good, history.before_known_good
+        unfinished = history.unfinished_restore()
         try:
             services: Mapping[str, Service] | None = self._host.services()
             unreadable = None
@@ -174,11 +175,11 @@ class DeployService:
             "box_held_by": history.holder,
             "database_closed_to_writers": history.fence_up,
             "restore_unfinished": {
-                "record_id": history.restore.record_id,
-                "backup": history.restore.backup.name,
-                "owes": [duty.value for duty in history.restore.owes],
+                "record_id": unfinished.record_id,
+                "backup": unfinished.backup.name,
+                "owes": [duty.value for duty in unfinished.owes],
             }
-            if history.restore
+            if unfinished
             else None,
             "recovery_needed": overdue
             or (waiting_on is not None and waiting_on.state is not RecordState.WAITING),
@@ -739,11 +740,11 @@ class DeployService:
     def _restore_in_service(self) -> Restore | None:
         """The restore whose database is in service and that still owes something. One that was cut
         short between the exchange of the databases and its line is read from the server. One that
-        never got as far left the database that was there, and that one owes nothing."""
+        never got as far left the database that was there, with what an earlier restore of it owes."""
         restore = self.history.restore
         if restore is not None and RestoreDuty.DATABASE in restore.owes:
             if not self._host.has_database(restore.kept_as):
-                return None
+                return restore.replaces
             self._did(restore.record_id, RestoreDuty.DATABASE, "read from the server")
         return self.history.restore
 
@@ -779,7 +780,7 @@ class DeployService:
     def _empty_what_a_recovery_by_hand_left(self) -> None:
         """Somebody opened a restored database themselves. Its held-out plays go all the same, and
         nothing is deployed or verified on it before they have."""
-        restore = self.history.restore
+        restore = self._restore_in_service()
         if restore is not None and restore.owes == (RestoreDuty.WITHHELD_PLAYS,):
             self._empty_withheld_plays(restore.record_id)
 

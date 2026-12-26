@@ -746,7 +746,9 @@ it was fixed.
 - **Nothing lets the login back while the first three are owed** (`restore_unfinished`), whatever step asks. `current` names
   the restore and what it still owes.
 - **A restored database whose rows don't read as the backup's stays shut,** however often the rollback is asked for. The way out
-  is the owner's: a new authorization for the same backup, given since that restore began, restores it again.
+  is the owner's: a new authorization for the same backup, given since that restore began, restores it again. That second
+  restore takes the first one's place only when its database does. One that ends before the exchange leaves the first one's
+  database in service, with everything it owes (the review's second reading, 2026-12-26).
 - **A recovery by hand** that opened the database and released the box ends the open restore, since the owner took it over. If the
   withheld plays were still owed, the service empties them before it deploys or verifies anything.
 
