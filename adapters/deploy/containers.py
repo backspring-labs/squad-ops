@@ -22,8 +22,10 @@ ENGINE_CONTAINER = "squadops-tensorfold"
 #: (§3.5, "the engine and the models aren't the route's"). TensorFold isn't compose's at all.
 _ENGINE = frozenset({"ollama"})
 
-#: The opt-in service of a compose profile, which every compose call here has to know of.
-_PROFILES = ("--profile", "sandbox")
+#: Every profile, since each compose call here has to know of whatever the deploy runs. One named here
+#: would replace those that the deploy's own settings turn on (``COMPOSE_PROFILES``, #3892). Nothing is
+#: started by its profile: ``start`` names each service.
+_PROFILES = ("--profile", "*")
 
 #: Each keeps running through a rollback, and mounts files from the deploy's directory that compose
 #: doesn't compare. So each is made again, and reads the revision's files.

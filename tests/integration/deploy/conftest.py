@@ -2,7 +2,8 @@
 
 A Compose project under a name of its own, with nothing published on the host: a Postgres, and a
 "runtime" that reads its password from the secret file, applies its migrations and holds a session,
-as the real one does. Its "Prefect" takes the password from its environment, as that one does.
+as the real one does. Its "Prefect" takes the password from its environment, as that one does. Its
+exporter is in a Compose profile, and no test runs it but the one on that.
 
 Both run on the Postgres image, which declares a volume, and no image of the real deploy that a rollback
 removes does. So each has memory mounted there, or every container made here would leave a volume.
@@ -43,6 +44,11 @@ services:
     image: {image}
     environment: {{PGPASSWORD: "${{POSTGRES_PASSWORD:?}}"}}
     entrypoint: ["bash", "-c", "psql -qX -h postgres -U squadops -d squadops -c 'select 1' && exec sleep infinity"]
+    tmpfs: ["/var/lib/postgresql/data"]
+  exporter:
+    image: {image}
+    profiles: ["gpu"]
+    entrypoint: ["sleep", "infinity"]
     tmpfs: ["/var/lib/postgresql/data"]
 volumes: {{pgdata: {{}}}}
 secrets: {{db_password: {{file: ./secrets/db_password.txt}}}}

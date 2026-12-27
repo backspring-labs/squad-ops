@@ -437,6 +437,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A rollback by the deploy service puts back a service that a Compose profile turns on** (#3892), such as the GPU's
+  exporter. It stopped there before, with the runtime and the agents already down.
 - **The process that parses JavaScript and TypeScript ends with the one that started it** (#3881). It waited on a pipe that it
   held open itself, so it ran on for good when an agent, the runtime or a test run was killed outright.
 - **The release capture removes the app that it rebuilt** (#3881), a failed capture's too, with its container. Each one had

@@ -336,6 +336,24 @@ def test_a_deploy_and_a_rollback_that_restores_let_no_other_writer_in(small_depl
     assert route.runtime.told[-1] == "matched"
 
 
+def test_a_rollback_puts_back_a_service_whose_profile_the_deploys_own_settings_turn_on(
+    small_deploy, tmp_path
+):
+    """The Spark's GPU exporter. Bug caught (#3892): a Compose call that names one profile, and with it
+    no longer sees those in ``COMPOSE_PROFILES``. The rollback had stopped every writer by then."""
+    route, d = Route(small_deploy, tmp_path, SmallHost), small_deploy
+    with (d.where / ".env").open("a") as settings:
+        settings.write("COMPOSE_PROFILES=gpu\n")
+    d.compose("up", "--detach", "--no-deps", "exporter")
+    route.b_is_deployed_over_a()
+
+    record = route.roll_back_with_a_restore()
+
+    assert record.state is RecordState.WAITING, (record.refusal, record.said)
+    assert d.containers.services()["exporter"].running
+    route.verify(record.record_id)
+
+
 def test_a_service_killed_between_the_new_password_and_the_login_lets_nobody_in(
     small_deploy, tmp_path
 ):
