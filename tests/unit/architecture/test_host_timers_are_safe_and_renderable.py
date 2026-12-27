@@ -137,6 +137,16 @@ def test_the_deploy_services_unit_starts_what_its_settings_example_configures(mo
     assert "EnvironmentFile=__REPO_ROOT__/.env.deployer" in unit
 
 
+def test_stopping_the_deploy_service_never_signals_its_step_first():
+    """Bug caught (#3863): under ``control-group`` systemd signals the step's script with the service,
+    which then writes the dead script down as a failed deploy. The record has to stay unfinished, so
+    that the next start reads it as interrupted (SIP-0119 §3.6). ``process`` and ``none`` would
+    leave the script deploying with nobody writing down what it does."""
+    unit = _executable_lines(_SYSTEMD / "squadops-deployer.service")
+
+    assert re.findall(r"^\s*KillMode=(\S+)", unit, re.M) == ["mixed"]
+
+
 def test_the_log_archives_unit_can_write_its_own_directory_and_nothing_else():
     """It runs as the deploy's account, beside every checkout and key that account holds, and all it
     does is copy logs (#3536). Bug caught: an edit that gives it the run of the disk."""

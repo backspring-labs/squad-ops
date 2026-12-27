@@ -421,6 +421,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **Stopping the deploy service in the middle of a deploy leaves its record `interrupted`, as the design says** (#3863).
+  Its unit signalled the step's script and the service at once, so the service recorded the dead script as a failed
+  deploy. The service isn't installed anywhere yet.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
