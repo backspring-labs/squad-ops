@@ -423,6 +423,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The process that parses JavaScript and TypeScript ends with the one that started it** (#3881). It waited on a pipe that it
+  held open itself, so it ran on for good when an agent, the runtime or a test run was killed outright.
 - **A play's screenshots are taken again on Roblox Studio 0.751** (#3859, SIP-0117 R5.67). Studio's update made its
   screenshot tool require the view by name, and refused every capture without it. The worker asks for the player's view
   now. The checks of a play were never affected, and the worker needs no new qualification.

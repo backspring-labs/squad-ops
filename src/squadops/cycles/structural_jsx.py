@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import logging
 import multiprocessing
+import os
 import threading
 from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
@@ -142,6 +143,23 @@ _worker: ProcessPoolExecutor | None = None
 _worker_lock = threading.Lock()
 
 
+def _end_with_the_parent() -> None:
+    """Run in the worker as it starts: it ends when its parent does, however the parent ends (#3881).
+
+    The pool's worker waits on its queue of calls and holds that pipe's writing end too, so a
+    parent killed outright never closed it, and the worker waited for good. Only the parent holds
+    the other end of the pipe that ``parent_process()`` watches, and the kernel closes it.
+    """
+    parent = multiprocessing.parent_process()
+    assert parent is not None  # only a pool's worker runs this
+
+    def _follow() -> None:
+        parent.join()
+        os._exit(1)
+
+    threading.Thread(target=_follow, name="ends-with-the-parent", daemon=True).start()
+
+
 def _in_worker(fn: Callable[..., Any], *args: Any) -> tuple[bool, Any]:
     """``(True, fn(*args))`` computed in the parse worker, or ``(False, None)`` when the worker
     died or hung on it (#1626).
@@ -156,7 +174,9 @@ def _in_worker(fn: Callable[..., Any], *args: Any) -> tuple[bool, Any]:
     with _worker_lock:
         if _worker is None:
             _worker = ProcessPoolExecutor(
-                max_workers=1, mp_context=multiprocessing.get_context("spawn")
+                max_workers=1,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=_end_with_the_parent,
             )
         worker = _worker
     try:
