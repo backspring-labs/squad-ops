@@ -36,11 +36,11 @@ any kind. The final demonstration follows it, and gets a file of its own.
 |---|---|---|
 | **§3's rule, in force since before exercise A started** | The owner decides it. The lanes keep it | Proposed here |
 | Exercise C has passed, and its record is in | Both sides | Not run |
-| The deploy route (#3532), and the ladder's rung 4 taken through it (#3539) | The Spark lane, then the operator | Designed and approved, not built |
+| The deploy route (#3532), and the ladder's rung 4 taken through it (#3539) | The Spark lane, then the operator | Built, and merged on 2026-12-26 (PR #3840, PR #3841). The service isn't installed, and its demonstration isn't made |
 | Change control in force, with an identity that reviews and another that builds (#3538) | The owner's settings | Designed and approved. The settings wait for the owner's word |
-| Two clients for the deploy route, one that deploys and one that verifies. It refuses a verification from the client that deployed | The owner creates them | Designed and approved, not built |
+| Two clients for the deploy route, one that deploys and one that verifies. It refuses a verification from the client that deployed | The owner creates them | The two roles are in the realm since 2026-12-27. No client holds either |
 | The place the operator's building roles work in (#3601) | The operator's side | Open |
-| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is, the prompt of each writing task included (PR #3743). Container logs wait for the review of PR #3666, and nobody on the operator's side could read one today (exercise C's choice 9). §4 says what stays out of reach |
+| What a diagnosis needs, served by a route (#3536) | The Spark lane | Most of it is, the prompt of each writing task included (PR #3743). Container logs are served since 2026-12-27 (PR #3666), once the owner has the host unit installed that keeps them, and nobody on the operator's side could read one today (exercise C's choice 9). §4 says what stays out of reach |
 | A run in which the fix is read live (§6) | The owner approves its definition, and names a play window if it is on the played product | Known once the finding is |
 
 **Who does what on the operator's side** (reported, planned, and none of it done yet). The role that rules Campaigns

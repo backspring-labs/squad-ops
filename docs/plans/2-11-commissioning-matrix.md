@@ -11,6 +11,12 @@ gate is passed and the assessment is over** (§7).
   accepted as SIP-0119 and is built without the signed decision; the designs on #3541 (row 22) and #3547 (row 19) are
   approved; the web product's bound is 1.1 hours (§7.2); and three more rules for the exercises are ruled, each in its draft.
 
+- **Pointers updated 2026-12-27,** with no new revision, for that night's deployment (revision `45b53d9a2`, both test cycles
+  after it accepted): the engine kept to one Campaign is in service and has had no live try (row 22, #3541); a Campaign's
+  container logs have their two routes, and wait for the host unit that keeps the logs (rows 6 and 23, #3536); the
+  runtime's side of the deploy route is in service, and the deploy service isn't installed (rows 13, 14, 18 and 20,
+  #3532). No row closes.
+
 - **Readings added 2026-12-26,** with no new revision: row 8 takes the worker's reporting as read live in a play window on
   `e34dc3501`, and the cause of the week of timeouts, which has been read since the row was written (#3554). The row
   doesn't close: the crew hasn't named an injected fault from the API.
@@ -494,7 +500,7 @@ remediation, #3532.
 | Accountable | The Spark lane (the document and the client's answer); the owner (rotations) |
 | Stage | Foundation |
 | Operator side | **Partial.** The operator's credentials authenticated the relay, the Campaign reads and the GitHub reads, and no expiry was induced. From the code at `e07f8251`: `ensure` updates only this deploy's label and keeps the operator's independently named TensorFold labels. No live `ensure` was run, because it writes. Gap: an expired token's handling, not induced live on the operator's side. Its broker renews on the 401 an expired token gets (#3579). The review client's `operator` role waits on the owner (#2760) |
-| Since revision 5 | #3579 (closing #3546, 2026-12-10, after the reading): each credential's lifetime and renewer are written (`docs/ops/credential_lifetimes.md`), an expired token gets its own 401, and the CLI renews through it. The label merge both sides read is `src/squadops/bootstrap/setup/credentials.py:89`. **Found on 2026-12-23:** a deploy and a release each gave programs secrets as arguments, which every account on the box can read (#3770). The fix is #3772. After it is deployed, the secrets that were shown are replaced. Both wait for the owner |
+| Since revision 5 | #3579 (closing #3546, 2026-12-10, after the reading): each credential's lifetime and renewer are written (`docs/ops/credential_lifetimes.md`), an expired token gets its own 401, and the CLI renews through it. The label merge both sides read is `src/squadops/bootstrap/setup/credentials.py:89`. **Found on 2026-12-23:** a deploy and a release each gave programs secrets as arguments, which every account on the box can read (#3770). The fix is #3772. After it is deployed, the secrets that were shown are replaced. **Both were done on 2026-12-24,** on the owner's yes, and #3770 closed on 2026-12-27 with its last part deployed |
 
 ### Row 22. Budget and resource enforcement
 

@@ -40,19 +40,19 @@ rate of any kind, or for a deploy by the operator.
 
 ## 2. What must be true first
 
-| What | Whose act | On 2026-12-23 |
+| What | Whose act | On 2026-12-27 |
 |---|---|---|
 | Exercise B has passed | Both sides | Not run |
-| The six rows the first two attempts left (the plan's §2) | The lanes | Four are closed. #3491 is built, and waits for its live reading. The sixth is §3's third rule |
-| The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built. It waits for a deployment that holds PR #3663, a holder for the reviewing role and the worker's update |
-| The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Built (PR #3800, SIP-0117 R5.62), with why a running worker reads offline and whether it applies its window. PR #3813 (R5.64) adds that a worker outside a window it applies says so and claims nothing. Both wait for a deployment, and for the worker's restart on it |
-| A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone. PR #3666 waits for its independent review |
-| The engine kept to the counted Campaign (#3541) | The Spark lane. The owner approved the design on 2026-12-25 | Built (SIP-0109 §24fv). It waits for its outside review and a deployment. The Campaign's definition then says `engine_reserved: true` |
+| The six rows the first two attempts left (the plan's §2) | The lanes | Five are closed: #3491 was read live on 2026-12-26 (§5). The sixth is §3's third rule |
+| The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built, and in service since 2026-12-24, with the worker on the same commit. It waits for a holder of the reviewing role |
+| The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Built, and in service since 2026-12-24 (PR #3800, SIP-0117 R5.62), with why a running worker reads offline and whether it applies its window. PR #3813 (R5.64) adds that a worker outside a window it applies says so and claims nothing. **The gap was read live on 2026-12-26:** the route named the one call that went unanswered, at the time in the worker's own log, and no other call lapsed in two hours. So #3554 no longer holds this exercise up |
+| A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone, and in service since 2026-12-27 (PR #3666). It waits for the host unit that keeps the logs, which the owner installs or has installed |
+| The engine kept to the counted Campaign (#3541) | The Spark lane. The owner approved the design on 2026-12-25 | Built, and in service since 2026-12-27 (PR #3842, SIP-0109 §24fv). It waits for one live try, and a key for each of the operator's roles that uses the engine. The Campaign's definition then says `engine_reserved: true` |
 | **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
 | **A held-out set for each goal set** (§4) | The owner, or the person the owner names | **Nobody is named, and nothing is written** |
 | Two private copies of the game at the certification's baseline commit, one to count on and one to rehearse on | The Spark lane | Not made |
 | The rehearsals (§6) | The operator, with lanes helping | Not run |
-| **Three play windows:** one for the goals' routes, the held-out sets' trials and #3491's reading; one for the rehearsals; and about eight hours for the counted day | The owner names each, the counted day before they approve the definition (§4) | None named |
+| **Three play windows:** one for the goals' routes and the held-out sets' trials; one for the rehearsals; and about eight hours for the counted day | The owner names each, the counted day before they approve the definition (§4) | None named |
 
 **On the operator's side** (reported), beside what exercise A needs:
 
@@ -81,6 +81,10 @@ The 2.10 attempts paid for the first five rules (`2-10-0-certification-record.md
 6. **No item is left out for looking hard.** When one leaves the set, the reason is one of these rules, and it is
    recorded.
 
+**A walk into a zone that moves the player is written with `move_until`,** in a route and in a declared state of the place.
+With `move_to` the character can stop just short of the zone and still read as arrived. On 2026-12-26, on Studio 0.751,
+3 of 29 such walks ended outside it (#3860).
+
 **The second attempt's set is the first candidate.** Its three items were drafted and their routes played on 2026-12-08,
 the owner accepted the rules they needed, and it was never registered, so no squad has seen it. Its first two items change
 gameplay, and the second extends the first. The first attempt's set had no such pair. Two things are left:
@@ -94,8 +98,9 @@ shown the set.
   game ran to their end, and 25 were accepted. They were six different items. Thirteen of the 30 were one item, run with
   an injected fault, and the one item picked as hard to prove wasn't accepted in any of its three. (Five more were ended
   from outside: four aborted on purpose to test an abort during a play, and one because the worker's window was closed.)
-- **Nothing has been read since.** No Campaign has run on a played product since the repair fixes that the last attempt
-  asked for (#3517, #3520, #3521).
+- **One Campaign has run on a played product since** the repair fixes that the last attempt asked for (#3517, #3520,
+  #3521): the seeded-defect rehearsal of 2026-12-26 (§5). It was accepted after one correction, and one Campaign says
+  nothing of how often.
 - **Writing the second set after a failed attempt would hold the exercise up** while it is drafted, its routes are played,
   and it is given a held-out set. Until it is needed it stays with the lane that drafted it.
 
@@ -123,18 +128,23 @@ what is particular to C:
 ## 5. The seeded defect, and the R5.38 diagnostic
 
 As §8 of the certification's first file, after the counted Campaign: two Campaigns of one increment each, labelled apart,
-on the same copy and deploy. "Recovered" means what it meant there. Two things change:
+on the same copy and deploy. "Recovered" means what it meant there. Three things change:
 - **The operator supervises both.** In 2.10 a lane ran them.
-- **A play should now be the first check to read the seeded number** (PR #3585, SIP-0109 §24ez): the number is wrong only
-  where the engine runs the script. If a headless check still fails first, the record says so, and the played failure is
-  reported as not shown (#3491).
+- **A play is the first check to read the seeded number** (PR #3585, SIP-0109 §24ez): the number is wrong only where the
+  engine runs the script. Read live on 2026-12-26 (#3491): the candidate's play failed on the number while every headless
+  test passed on the same tree, the squad repaired it in one correction, and the same play then passed. If a headless
+  check still fails first, the record says so, and the played failure is reported as not shown.
+- **The record says that the repair was helped** (#3861). The seeded line carries a comment that names it as an injected
+  fault, so that nobody takes a seeded file for a squad's work. On 2026-12-26 the squad read that comment and cited it. So
+  "recovered" shows that a play found a defect and that the run repaired it. It doesn't show that the squad found the
+  cause unaided, and the closing report claims no more.
 
 ## 6. The Campaigns
 
 | Campaign | Role | What it is |
 |---|---|---|
 | The rehearsals | diagnostic | Two items that aren't C's, on the rehearsal copy and on the deploy C runs on. One item is hard to prove. Four rounds at most, until one passes whole with no new finding on the path, and with every gate ruled by the operator itself. In one of the others, whoever opened the window quits Studio during a play, at a time the operator isn't told |
-| The seeded-defect rehearsal | diagnostic | #3491's live reading |
+| The seeded-defect rehearsal | diagnostic | #3491's live reading. **Run on 2026-12-26 by a lane:** accepted after one correction. It isn't repeated unless the deploy or the fault changes what §5 reads |
 | **The counted Campaign** | counted | C's goal set, on its own copy |
 | The seeded defect, and the R5.38 diagnostic | diagnostic | §5 |
 
@@ -243,7 +253,7 @@ each consumed, and every intervention by who made it. Plays that didn't run are 
 | The definition's sha256, the operator's own digest, and the approval | |
 | The counted Campaign's id, created and not started | |
 | The squad's profile and version, and its model | |
-| The rehearsals: how many rounds, and #3491's reading | |
+| The rehearsals: how many rounds | |
 | The window, and the time of reading 5's request | |
 
 ## 11. Amendments
