@@ -6,6 +6,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A crash of the Docker daemon leaves the deploy running, once live-restore is on** (#3887, `docs/ops/host_reboot.md` §6a). On
+  2026-12-27 one stopped everything, and nothing started again by itself.
+  - The Spark's bootstrap turns on Docker's live-restore, with no container stopped. On a box already set up, run
+    `scripts/dev/ops/docker_live_restore.py on` once; it asks for sudo.
+  - `squadops doctor local-spark` fails while it is off, and warns when the daemon has crashed since it was last started.
+  - Turn it off before a planned reboot or a Docker update: `docker_live_restore.py off`.
 - **`squadops doctor` says what finished work left on the machine** (#3881; `--check leftovers`). It warns about old
   worktrees, large temporary folders, unnamed Docker volumes and helper processes without a parent. It removes nothing, and
   never fails the doctor.

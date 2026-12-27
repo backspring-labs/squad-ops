@@ -93,6 +93,11 @@ docker_services:
     endpoint: "http://localhost:8180/health/ready"
     timeout_seconds: 90
 
+# #3887: without live-restore, a crash of the Docker daemon stops the whole deploy and nothing starts
+# it again. The bootstrap turns it on with scripts/dev/ops/docker_live_restore.py, and
+# `squadops doctor local-spark --check docker` asks the running daemon.
+docker_live_restore: true
+
 ollama_models:
   # Must cover every squad profile this box runs (config/squad-profiles.yaml):
   # smoke → qwen2.5:3b-instruct, lite → qwen2.5:7b, full → qwen3.6:27b. Keep in

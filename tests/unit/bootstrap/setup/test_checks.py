@@ -1100,6 +1100,61 @@ class TestMemoryContainment:
         assert checks_mod._collect_memory_checks(load_bootstrap_profile("local-spark"))
 
 
+class TestDockerDaemon:
+    """#3887: the Docker daemon crashed on 2026-12-27, the next one stopped every container of the
+    deploy, and nothing on the box said that the setting which prevents it was off."""
+
+    _FIX = "./scripts/dev/ops/docker_live_restore.py on"
+
+    def _rows(self, monkeypatch, profile: str, info: tuple[int, str], restarts: str) -> dict:
+        """The docker category as the doctor runs it, with the daemon and systemd answering."""
+        monkeypatch.setattr(
+            checks_mod,
+            "check_docker_service",
+            lambda svc: checks_mod.CheckResult(svc.name, "docker", True, "up"),
+        )
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, restarts))
+
+        def run(command, **kwargs):
+            assert command[:2] == ["docker", "info"]
+            return MagicMock(returncode=info[0], stdout=info[1])
+
+        monkeypatch.setattr(checks_mod.subprocess, "run", run)
+        rows = checks_mod.run_checks(load_bootstrap_profile(profile), category="docker")
+        return {row.name: row for row in rows if row.name.startswith("docker:")}
+
+    @pytest.mark.parametrize(
+        ("info", "passed", "heuristic", "said", "fix"),
+        [
+            ((0, "true\n"), True, False, "live-restore is on", None),
+            ((0, "false\n"), False, False, "nothing starts them again", _FIX),
+            # `docker info` prints its template's zero value when the daemon is away, and exits 1.
+            ((1, "false\n"), False, True, "the Docker daemon doesn't answer", None),
+        ],
+        ids=["on", "off", "no-daemon"],
+    )
+    def test_the_running_daemon_is_asked(self, monkeypatch, info, passed, heuristic, said, fix):
+        rows = self._rows(monkeypatch, "local-spark", info, "0")
+
+        assert list(rows) == ["docker:live-restore"]
+        row = rows["docker:live-restore"]
+        assert (row.passed, row.heuristic, row.fix_command) == (passed, heuristic, fix)
+        assert said in row.message
+
+    @pytest.mark.parametrize(("restarts", "said"), [("1", "by itself once"), ("3", "3 times")])
+    def test_a_crash_since_the_last_start_is_a_warning_and_not_a_failure(
+        self, monkeypatch, restarts, said
+    ):
+        row = self._rows(monkeypatch, "local-spark", (0, "true"), restarts)["docker:daemon-crashes"]
+
+        assert (row.passed, row.heuristic) == (False, True)
+        assert said in row.message
+
+    def test_a_profile_that_makes_no_claim_is_asked_nothing(self, monkeypatch):
+        """Docker Desktop has no systemd and no such setting to answer for."""
+        assert self._rows(monkeypatch, "dev-mac", (0, "false"), "1") == {}
+
+
 class TestMemoryWatchdog:
     """#3578: the Spark served on TensorFold for two months with the watchdog's unit never
     installed, and the doctor had nothing to say about it."""

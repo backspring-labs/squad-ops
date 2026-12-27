@@ -58,6 +58,11 @@ run_bootstrap() {
 
     ensure_docker_group
     enable_docker_on_boot
+    # #3887: a crash of the Docker daemon leaves the containers running. Reloaded, never restarted.
+    if [[ "${SKIP_DOCKER:-0}" != "1" ]]; then
+        run_or_dry python3 scripts/dev/ops/docker_live_restore.py on \
+            || warn "Docker's live-restore wasn't turned on: a crash of the Docker daemon would stop the whole deploy, and 'squadops doctor local-spark' will name it"
+    fi
     DEPLOYMENT_PROFILE=local
     required_step ".env and the deploy's credentials" ensure_env_file
     # Ollama in a container, and the `gpu` profile's services (the DCGM exporter, #2204), start

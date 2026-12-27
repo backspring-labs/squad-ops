@@ -544,6 +544,29 @@ class TestDiskFloorDeclaration:
             load_bootstrap_profile("bad-floor", profiles_dir=tmp_profile_dir)
 
 
+class TestDockerLiveRestoreDeclaration:
+    """#3887: the profile says whether the bootstrap turns live-restore on and the doctor asks."""
+
+    @pytest.mark.parametrize("value", ["false", "yes", 1, None])
+    def test_anything_but_true_or_false_is_refused(
+        self, tmp_profile_dir, write_profile, minimal_profile_data, value
+    ):
+        """Bug caught: ``"false"`` in quotes, a string, read as a yes."""
+        write_profile("quoted", {**minimal_profile_data, "docker_live_restore": value})
+
+        with pytest.raises(BootstrapProfileError, match="docker_live_restore"):
+            load_bootstrap_profile("quoted", profiles_dir=tmp_profile_dir)
+
+    def test_a_profile_that_leaves_it_out_makes_no_claim(
+        self, tmp_profile_dir, write_profile, minimal_profile_data
+    ):
+        write_profile("silent", minimal_profile_data)
+
+        profile = load_bootstrap_profile("silent", profiles_dir=tmp_profile_dir)
+
+        assert profile.docker_live_restore is False
+
+
 class TestMemoryContainmentDeclaration:
     """#1178: the profile is the one home for the thresholds the bootstrap writes and the
     doctor verifies, so a partial or out-of-range declaration must fail at load."""

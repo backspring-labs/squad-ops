@@ -1068,7 +1068,10 @@ def _collect_tools_checks(profile: BootstrapProfile) -> list[CheckResult]:
 
 
 def _collect_docker_checks(profile: BootstrapProfile) -> list[CheckResult]:
-    return [check_docker_service(svc) for svc in profile.docker_services]
+    results = [check_docker_service(svc) for svc in profile.docker_services]
+    if profile.docker_live_restore:
+        results.extend(check_docker_daemon())
+    return results
 
 
 def _collect_database_checks(profile: BootstrapProfile) -> list[CheckResult]:
@@ -1454,6 +1457,75 @@ def check_memory_containment(containment: MemoryContainment) -> list[CheckResult
                 fix_command=(
                     None if matches else f"sudo sysctl -w vm.swappiness={containment.swappiness}"
                 ),
+            )
+        )
+    return results
+
+
+_LIVE_RESTORE_FIX = "./scripts/dev/ops/docker_live_restore.py on"
+
+
+def check_docker_daemon() -> list[CheckResult]:
+    """Does a crash of the Docker daemon leave the deploy running, and has there been one? (#3887)
+
+    Without live-restore, the daemon systemd starts after a crash stops every container that
+    outlived it, and ``restart: unless-stopped`` doesn't start those again. On 2026-12-27 that was
+    the whole deploy. The running daemon is asked, not its file, which it may not have loaded.
+    """
+    results: list[CheckResult] = []
+    name = "docker:live-restore"
+    try:
+        proc = subprocess.run(
+            ["docker", "info", "--format", "{{.LiveRestoreEnabled}}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        answer = proc.stdout.strip() if proc.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        answer = ""
+    if answer not in ("true", "false"):
+        results.append(
+            CheckResult(
+                name=name,
+                category="docker",
+                passed=False,
+                heuristic=True,
+                message="the Docker daemon doesn't answer, so its live-restore can't be read",
+            )
+        )
+    else:
+        on = answer == "true"
+        results.append(
+            CheckResult(
+                name=name,
+                category="docker",
+                passed=on,
+                message=(
+                    "live-restore is on: the containers keep running if the Docker daemon crashes"
+                    if on
+                    else "live-restore is off: a crash of the Docker daemon stops every container, "
+                    "and nothing starts them again"
+                ),
+                fix_command=None if on else _LIVE_RESTORE_FIX,
+            )
+        )
+
+    rc, restarts = _systemctl("show", "docker.service", "--property=NRestarts", "--value")
+    if rc == 0 and restarts.isdigit() and int(restarts) > 0:
+        times = "once" if restarts == "1" else f"{restarts} times"
+        results.append(
+            CheckResult(
+                name="docker:daemon-crashes",
+                category="docker",
+                passed=False,
+                heuristic=True,  # it is over; what it left is what the other checks read
+                message=(
+                    f"the Docker daemon has ended by itself {times} since it was last started by "
+                    "the boot or by hand"
+                ),
+                detail="journalctl -u docker | grep -E 'panic|Failed with result'",
             )
         )
     return results

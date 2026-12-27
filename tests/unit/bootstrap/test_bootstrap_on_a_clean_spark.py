@@ -185,6 +185,29 @@ def test_a_profile_that_cannot_be_read_is_not_one_that_declares_nothing(spark):
     assert "declares no memory containment" not in done.stdout
 
 
+def test_live_restore_is_turned_on_before_any_service_starts(spark):
+    """#3887. Bug caught: a Spark set up without it. The first crash of the Docker daemon would stop
+    the whole deploy, as it did on 2026-12-27."""
+    program(spark.root / "bin/docker", LOGS_AND_MAY_BREAK)
+
+    done = spark.bootstrap(skip=("--skip-models",))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    turned_on = spark.log().index("python3 scripts/dev/ops/docker_live_restore.py on")
+    assert turned_on < spark.log().index("docker compose up -d")
+
+
+def test_live_restore_that_is_refused_is_said_and_the_deploy_still_starts(spark):
+    refuses = 'case "$1" in */docker_live_restore.py) exit 1 ;; esac'
+    program(spark.root / "bin/python3", f"#!/bin/sh\n{refuses}\n{PYTHON3.partition(chr(10))[2]}")
+
+    done = spark.bootstrap(skip=("--skip-models",))
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Docker's live-restore wasn't turned on" in done.stdout + done.stderr
+    assert "Bootstrap complete" in done.stdout
+
+
 def test_a_model_that_is_not_pulled_is_said_and_the_others_are_tried(spark):
     """Bug caught: a failed pull lost behind the next one's success. Every squad profile this box runs
     names one of these models, and the bootstrap ended without a word about the missing one."""
