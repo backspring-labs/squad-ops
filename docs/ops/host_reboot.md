@@ -24,6 +24,11 @@ section 4 reads; it doesn't reboot the box.
 - **Record what is read in section 4 now,** so the reading after the boot has something to be held
   to: the engine, the lease's holder, each agent's revision, and which containers are stopped on
   purpose.
+- **Last, turn Docker's live-restore off:** `scripts/dev/ops/docker_live_restore.py off`. Docker then
+  stops every container itself, in the way each one asks for, and starts them again after the boot.
+  With it on, Docker leaves them running when it stops, and the shutdown ends them instead. That way
+  hasn't been tried. After the boot turn it on again: section 4's doctor fails until it is.
+  **A Docker update is done the same way:** Docker supports live-restore across patch releases alone.
 
 ## 2. What returns by itself
 
@@ -36,10 +41,13 @@ section 4 reads; it doesn't reboot the box.
 | A Campaign's next step | on startup the runtime API launches pending launch intents, starts a launched cycle's first run, and re-hears cycles that ended with no decision (SIP-0109 §12a, §12b) | |
 | A cycle that was mid-task | the runtime API takes its run up again from the last checkpoint (SIP-0109 §12a) | none was running; section 6 |
 | The nightly backup and the weekly Docker reclaim | host timers, enabled; a run missed while the box was down fires after the boot | |
+| The containers, when only the Docker daemon stopped | live-restore: the next daemon takes them over while they run (#3887) | not part of a boot; section 6a |
 | The memory watchdog | a host service, enabled once installed | not installed on that boot (#3578) |
 
 **A container stopped on purpose stays stopped.** `unless-stopped` remembers a deliberate stop,
-which is what keeps the fallback engine down beside the serving one.
+which is what keeps the fallback engine down beside the serving one. A daemon that starts after a
+crash with live-restore off stops the running ones in that same way, so they stay stopped too
+(section 6a).
 
 ## 3. What does not return by itself
 
@@ -91,6 +99,7 @@ the boot (`uptime -s`), and the output of the host commands in section 4.
 | what is read | what it means | who acts |
 |---|---|---|
 | The box doesn't answer on the network | nothing can be read from outside. It isn't always down: from 2026-11-24 to 11-26 it ran with its network cable half out at the switch | **the owner** (physical access) |
+| Most containers stopped at one moment, and `uptime -s` is older | the Docker daemon crashed with live-restore off (#3887) | section 6a: whoever has a shell |
 | Row 1: a component isn't `online` | its container didn't start or isn't ready | whoever has a shell: `docker compose up -d <its service>`, then its log. Name it: a start that names none also starts the model server that is stopped |
 | Row 2: the engine isn't listed, or the model server's container exited | the GPU's device spec is wrong, or the model didn't load | whoever has a shell reads `squadops doctor local-spark --check gpu`; its fix rewrites a file under `/etc`, which is **the owner's** (sudo) |
 | Row 2: the fallback engine is resident beside or in place of the recorded one | a memory kill restored it | read `var/engine_switch/` for the record; switching back is `engine_switch.py`, outside every Campaign |
@@ -161,6 +170,31 @@ kernel. The box was idle in the first three, and the model was at work in the ot
   was running, and the journal's last lines. The next step is the vendor's.
 - **A box that is up and lets nobody in is out of memory, not stopped** (#1178). `earlyoom` is there to
   prevent it, and `squadops doctor local-spark --check memory` reads that it runs.
+
+## 6a. When the Docker daemon crashed and the box didn't stop
+
+`squadops doctor local-spark --check docker` says that it happened (`docker:daemon-crashes`) and whether
+live-restore is on. `journalctl -u docker | grep -E 'panic|Failed with result'` says when, and why.
+
+**With live-restore on, nothing has to be started.** The containers run on, and the next daemon takes
+them over. On 2026-12-27 systemd had it answering 15 seconds after the crash. Until it answers,
+published ports don't, and a container can't look up another's name, though one that has the address
+still reaches it. So a run can meet a short outage of any service: section 5's `_away` rows. This was
+tried with Docker 29.1.3 inside a container, by killing its daemon, and not yet on this box.
+
+**With it off, the next daemon stops every container and starts none.** To recover, `docker start` them
+in this order, then read section 4:
+1. Postgres, Redis and RabbitMQ
+2. Keycloak, Prefect, LangFuse, the metrics services and the engine the deploy records
+3. the sandbox service and the runtime API
+4. the agents, the console and Caddy
+
+Don't start the engine that was stopped on purpose. Then turn live-restore on
+(`scripts/dev/ops/docker_live_restore.py on`, with sudo). It stops nothing.
+
+**Known cause: `docker buildx history ls`.** Docker 29.1.3 crashes on it whenever a build record is
+waiting to be deleted. Don't run it on a box that serves a deploy until its Docker has the correction,
+which 29.6.2 does.
 
 ## 7. What this page leaves to others
 

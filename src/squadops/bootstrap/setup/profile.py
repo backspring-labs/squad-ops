@@ -41,6 +41,7 @@ _ALLOWED_TOP_LEVEL_KEYS = frozenset(
         "memory_containment",
         "inference_engine",
         "disk_floor",
+        "docker_live_restore",
     }
 )
 
@@ -184,6 +185,8 @@ class BootstrapProfile:
     memory_containment: MemoryContainment | None = None
     disk_floor: DiskFloor | None = None
     inference_engine: InferenceEngine | None = None
+    #: The Docker daemon keeps its containers running when it crashes (#3887). False makes no claim.
+    docker_live_restore: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +327,13 @@ def _validate_memory_containment(raw: dict | None) -> MemoryContainment | None:
         free_swap_percent=int(raw["free_swap_percent"]),
         swappiness=raw.get("swappiness"),
     )
+
+
+def _validate_docker_live_restore(raw: object) -> bool:
+    """``docker_live_restore`` is a yes or a no: ``"false"`` in quotes would read as a yes."""
+    if not isinstance(raw, bool):
+        raise BootstrapProfileError(f"docker_live_restore: must be true or false, got {raw!r}")
+    return raw
 
 
 def _validate_docker_service(svc_data: dict, index: int) -> DockerService:
@@ -532,6 +542,7 @@ def load_bootstrap_profile(name: str, *, profiles_dir: Path | None = None) -> Bo
         memory_containment=_validate_memory_containment(raw.get("memory_containment")),
         disk_floor=_validate_disk_floor(raw.get("disk_floor")),
         inference_engine=_validate_inference_engine(raw.get("inference_engine")),
+        docker_live_restore=_validate_docker_live_restore(raw.get("docker_live_restore", False)),
     )
 
 
