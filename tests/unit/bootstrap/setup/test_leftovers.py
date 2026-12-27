@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import tempfile
 import time
 
 import pytest
@@ -75,10 +76,60 @@ def test_a_large_folder_is_named_by_its_deepest_large_part(tmp_path, monkeypatch
     (root / "tool" / "session" / "copies" / "a").write_bytes(os.urandom(400_000))
     (root / "small" / "a").write_bytes(b"x")
 
-    message = leftovers.large_temporary_folders(root).message
+    message = leftovers.large_temporary_folders([root]).message
 
     assert f"{root}/tool/session/copies " in message
     assert message.count(str(root)) == 1
+
+
+def _large(folder):
+    folder.mkdir(parents=True)
+    (folder / "a").write_bytes(os.urandom(400_000))
+
+
+def _temporary_folders(monkeypatch, default, shared):
+    """What the doctor reads when nobody names a folder."""
+    monkeypatch.setattr(leftovers, "TEMP_FOLDER_BYTES", 200_000)
+    monkeypatch.setattr(tempfile, "tempdir", str(default))
+    monkeypatch.setattr(leftovers, "SHARED_TEMP", str(shared))
+    return leftovers.READERS["temporary folders"](None)
+
+
+def test_the_accounts_folder_and_the_shared_one_behind_a_link_are_both_read(tmp_path, monkeypatch):
+    """A Mac's layout, with real ``du``: the default folder is the account's own, and ``/tmp`` is a
+    link. Bug caught (#3890): 9 GB under ``/private/tmp`` and "no leftover temporary folders"."""
+    _large(tmp_path / "account" / "tests")
+    _large(tmp_path / "private" / "sessions")
+    (tmp_path / "tmp").symlink_to("private")
+
+    message = _temporary_folders(monkeypatch, tmp_path / "account", tmp_path / "tmp").message
+
+    assert f"{tmp_path.resolve()}/account/tests " in message
+    assert f"{tmp_path.resolve()}/private/sessions " in message
+
+
+def test_one_folder_with_two_names_is_measured_and_named_once(tmp_path, monkeypatch):
+    """Without ``TMPDIR`` both are ``/tmp``. Bugs caught: a large folder said twice, under two names,
+    and a folder that takes 20 s to give up on read twice."""
+    _large(tmp_path / "private" / "sessions")
+    (tmp_path / "tmp").symlink_to("private")
+
+    found = _temporary_folders(monkeypatch, tmp_path / "private", tmp_path / "tmp")
+
+    assert found.message.count("sessions") == 1
+    assert found.look == f"du -k -d 3 {tmp_path.resolve()}/private | sort -rn | head"
+
+
+def test_a_folder_that_isnt_there_doesnt_hide_the_other_and_isnt_called_clean(
+    tmp_path, monkeypatch
+):
+    """Bug caught: ``du`` prints no total for a missing folder, which read as nothing in it."""
+    _large(tmp_path / "shared" / "sessions")
+
+    message = _temporary_folders(monkeypatch, tmp_path / "gone", tmp_path / "shared").message
+
+    assert f"{tmp_path.resolve()}/shared/sessions " in message
+    assert f"{tmp_path.resolve()}/gone couldn't be measured" in message
 
 
 def test_a_folder_too_full_to_measure_is_said_and_not_passed(tmp_path, monkeypatch):
@@ -88,7 +139,7 @@ def test_a_folder_too_full_to_measure_is_said_and_not_passed(tmp_path, monkeypat
     (tmp_path / "bin" / "du").write_text("#!/bin/sh\nexec sleep 30\n")
     monkeypatch.setattr(leftovers, "TEMP_MEASURE_TIMEOUT_S", 0.2)
 
-    assert "holds very many files" in leftovers.large_temporary_folders(tmp_path).message
+    assert "holds very many files" in leftovers.large_temporary_folders([tmp_path]).message
 
 
 @pytest.mark.parametrize(

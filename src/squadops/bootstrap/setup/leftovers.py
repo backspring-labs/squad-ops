@@ -13,7 +13,7 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,6 +22,9 @@ from pathlib import Path
 WORKTREE_AGE_DAYS = 14
 #: Age alone misses a pile that grew fast: of the 141 worktrees of 2026-12-27, 5 were that old.
 WORKTREES = 20
+#: The temporary folder that every account shares. On a Mac it isn't the default one, which is the
+#: account's own under ``/var/folders``, and it is a link (#3890).
+SHARED_TEMP = "/tmp"
 #: One temporary folder. A run of the whole suite writes well under this.
 TEMP_FOLDER_BYTES = 5 * 10**9
 #: A folder whose files can't be counted in this time holds millions of them.
@@ -79,9 +82,31 @@ def worktrees(repo: Path, now: float | None = None) -> Leftover | None:
     )
 
 
-def large_temporary_folders(root: Path | None = None) -> Leftover | None:
-    root = root or Path(tempfile.gettempdir())
-    look = f"du -k -d 3 {root} | sort -rn | head"
+def large_temporary_folders(roots: Iterable[str | Path] | None = None) -> Leftover | None:
+    roots = roots or (tempfile.gettempdir(), SHARED_TEMP)
+    # du measures a link itself, which is 0, so each is resolved. Two names of one folder are one.
+    folders = list(dict.fromkeys(Path(root).resolve() for root in roots))
+    look = f"du -k -d 3 {' '.join(map(str, folders))} | sort -rn | head"
+    said: list[str] = []
+    sizes: dict[Path, int] = {}
+    for folder in folders:
+        measured = _sizes(folder)
+        if isinstance(measured, str):
+            said.append(measured)
+        else:
+            sizes |= measured
+    large = {path: size for path, size in sizes.items() if size >= TEMP_FOLDER_BYTES}
+    # A folder is named by its deepest part that is large by itself.
+    deepest = {p: s for p, s in large.items() if not any(p in other.parents for other in large)}
+    ranked = sorted(deepest.items(), key=lambda entry: entry[1], reverse=True)
+    if ranked:
+        parts = "; ".join(f"{p} {s / 10**9:.0f} GB" for p, s in ranked)
+        said.insert(0, f"large temporary folders: {parts}")
+    return Leftover(". ".join(said), look) if said else None
+
+
+def _sizes(root: Path) -> dict[Path, int] | str:
+    """Each folder under ``root`` with its size in bytes, or why ``root`` couldn't be measured."""
     try:
         # -k and -d are the forms BSD and GNU share (#2402). An unreadable entry, such as another
         # account's, makes du exit non-zero with every total that it could read.
@@ -92,26 +117,19 @@ def large_temporary_folders(root: Path | None = None) -> Leftover | None:
             timeout=TEMP_MEASURE_TIMEOUT_S,
         )
     except subprocess.TimeoutExpired:
-        return Leftover(
-            f"{root} couldn't be measured in {TEMP_MEASURE_TIMEOUT_S} s: it holds very many files",
-            look,
+        return (
+            f"{root} couldn't be measured in {TEMP_MEASURE_TIMEOUT_S} s: it holds very many files"
         )
     except OSError as exc:
-        return Leftover(f"{root} couldn't be measured ({exc})", look)
+        return f"{root} couldn't be measured ({exc})"
     sizes = {}
     for line in done.stdout.splitlines():
         size, _, path = line.partition("\t")
         sizes[Path(path)] = int(size) * 1024
-    large = {path: size for path, size in sizes.items() if size >= TEMP_FOLDER_BYTES}
-    # A folder is named by its deepest part that is large by itself.
-    named = {p: s for p, s in large.items() if not any(p in other.parents for other in large)}
-    if not named:
-        return None
-    ranked = sorted(named.items(), key=lambda entry: entry[1], reverse=True)
-    return Leftover(
-        "large temporary folders: " + "; ".join(f"{p} {s / 10**9:.0f} GB" for p, s in ranked),
-        look,
-    )
+    if root not in sizes:
+        # du ends with the root's own total, whatever it couldn't read below it.
+        return f"{root} couldn't be measured ({done.stderr.strip() or 'du gave no total'})"
+    return sizes
 
 
 def unnamed_volumes() -> Leftover | None:
