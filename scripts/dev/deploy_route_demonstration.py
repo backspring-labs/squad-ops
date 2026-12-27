@@ -411,8 +411,8 @@ def owner_authorizes(d: Round, covers: Covers, revision: str, backup: str | None
 
 
 def stop_the_service(_: Round) -> str:
-    # The unit ends every process of the service's with it (``KillMode=control-group``), so a step that
-    # was under way ends here too, a hung one included.
+    # The service ends first, and then the unit kills whatever is left of a step that was under way, a hung
+    # one included (``KillMode=mixed``, #3863).
     return f"On the deploy's host:\n  sudo systemctl stop {UNIT}"
 
 
@@ -452,9 +452,6 @@ def hang_the_step(act: str) -> Callable[[Round], str]:
         # without a bound of its own. It is frozen as it begins, before it stops anything: the runtime has
         # to answer while the hold reads overdue. A rollback ends it all the same: a stopped process doesn't
         # act on SIGTERM, and SIGKILL follows (``Shell.end_marked``).
-        #
-        # Not in ``checks``, whose bound is shorter: as the service stops, its unit ends the script at the
-        # same moment, and there the service reads a script that ended as failed checks at once.
         marked = f"{RECORD_MARK}={d.fact(act, 'record_id')}"
         return (
             "At once, on the deploy's host, as the service's account. It waits for the script of the "

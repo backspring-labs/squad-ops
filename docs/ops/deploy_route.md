@@ -30,8 +30,9 @@ Each step is made once. Steps 2, 5 and 6 change the box or the deploy, so each i
 5. **The unit:** `scripts/dev/ops/install_host_unit.sh squadops-deployer`, from the clone. It needs `sudo`.
 6. **Its role in the database** is made at its first use: `squadops_recovery`, a superuser with no
    password, which the network refuses and only the database container's own socket lets in.
-7. **What is in service is verified.** Ask for any deploy. It is refused (`in_service_unverified`), and the
-   refusal names the record of what was found. A verifier has it read. When it matches, the route begins.
+7. **What is in service is verified.** Ask for a deploy of a revision that the owner has authorized. It is refused
+   (`in_service_unverified`), and the refusal names the record of what was found. A verifier has it read. When it
+   matches, the route begins. Without an authorization the refusal is `not_authorized`, and nothing is found.
 
 **The demonstration that accepts the route** (SIP-0119 §4) is made one act at a time with
 `scripts/dev/deploy_route_demonstration.py`. It starts with `status --folder <a new folder>`, which names the next act.
