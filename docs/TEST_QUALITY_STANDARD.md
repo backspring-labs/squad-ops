@@ -242,6 +242,38 @@ A handler with 4 strong tests is worth more than 20 weak ones.
 
 ---
 
+## Planting Faults
+
+The way to know that a test catches a bug is to make the bug. `scripts/dev/plant_faults.py` changes one place in a copy of your checkout, runs the tests you name, and says whether one of them failed (#3881). Use it for a new guard, a changed seam, or any test that passed the first time you ran it.
+
+```yaml
+# faults.yaml
+tests: [tests/unit/cycles/test_retry.py]
+faults:
+  - name: the last attempt is retried
+    path: src/squadops/cycles/retry.py
+    find: "if attempt < limit:"        # occurs exactly once in the file
+    replace: "if attempt <= limit:"
+```
+
+```bash
+python scripts/dev/plant_faults.py faults.yaml   # --workers 4 --timeout 120
+```
+
+| Result | What it means |
+|--------|---------------|
+| `caught` | A test failed, and it is named. Check that it is the test you meant. |
+| `caught by a timeout` | The tests were still running at the limit. |
+| `NOT CAUGHT` | Every test passed with the bug in place. Write the test that is missing. |
+| `NOT APPLIED` | `find` isn't there exactly once, so nothing was tested. |
+| `NOTHING RAN` | No test gave a result: the fault broke the import, or ended pytest. Plant a bug that still runs. |
+
+**Rule:** Name each fault for the bug, not for the line, and plant one that somebody could really make. `NOT CAUGHT` for a change that alters no behavior says nothing about the tests.
+
+The tests run once with no fault first, and nothing is planted if that fails. Uncommitted work is tested too, and your checkout is never changed. Don't copy the project by hand for this: the script reuses a few copies and removes them, and the next run removes what a killed one left.
+
+---
+
 ## Reviewing Existing Tests
 
 When modifying a test file, take 60 seconds to scan for anti-patterns. If you find tautological or mock-call-only tests, note them but do not delete them in the same PR — improvements are separate work. Exception: if you are already modifying that specific test, improve it in place.
