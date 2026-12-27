@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **`squadops doctor` says what finished work left on the machine** (#3881; `--check leftovers`). It warns about old
+  worktrees, large temporary folders, unnamed Docker volumes and helper processes without a parent. It removes nothing, and
+  never fails the doctor.
+- **One script plants faults, to show that a test catches a bug** (#3881). `scripts/dev/plant_faults.py` reuses a few copies of
+  the checkout, removes them when it ends, and removes what a killed run left once nothing uses it.
 - **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.5; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
   - The deploy service scans a release's records file for the deploy's secrets, answers by file, line and kind, and keeps a
     clean one under its sha256: `squadops release-files submit`, `show` and `fetch`. The realm has one role more,
@@ -299,6 +304,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
+- **A merge removes the worktree it finished** (#3881). `safe_merge.sh` removes the merged branch and its worktree, or says
+  why they stay. The hygiene tool also keeps a worktree with an ignored file that isn't a cache, with a process or container
+  that uses it, or on which nothing has begun, and it fetches a pull request's own head before it judges.
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
   answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
   `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.
