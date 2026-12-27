@@ -199,7 +199,8 @@ def small_deploy(tmp_path: Path):
         deploy.compose("--profile", "*", "down", "--volumes", "--remove-orphans", "--timeout", "2")
         kept = subprocess.check_output(
             ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]
-            + ["--filter", f"reference={project}-*"],
+            + ["--filter", f"reference={project}-*"]
+            + ["--filter", f"reference=squadops-kept/{project}/*"],
             text=True,
         ).split()
         subprocess.run(["docker", "image", "rm", *kept], capture_output=True, check=False)
