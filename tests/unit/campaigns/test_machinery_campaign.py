@@ -302,7 +302,9 @@ async def _decide(world, run, gate: str, now) -> None:
     )  # fmt: skip
 
 
-async def _until_settled(world, *, seconds: float = 120) -> None:
+async def _until_settled(world, *, seconds: float = 600) -> None:
+    """The bound only ends a Campaign that hangs, which any bound does. On a slow runner one cycle takes
+    50 s, and a test here runs three."""
     ruled: set = set()
     loop = asyncio.get_running_loop()
     deadline = loop.time() + seconds
