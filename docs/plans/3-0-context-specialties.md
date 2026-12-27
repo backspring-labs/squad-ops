@@ -203,7 +203,7 @@ Three, all for platform `roblox`, variant `studio-place`. Each is a directory un
 - **#3474** The Luau runner contract names what a runner prints, not what a spec is given, so the QA skill teaches one product's test functions.
 - **#3462** A client criterion kind, so something asks a test task for a client spec (deferred to 3.0).
 - **#3477** Outcome Evaluation has no surface kind for a played product in the suite model (deferred to 3.0).
-- **#3480** A place map carries each text label's value at each state. **#3444** The squad drafts a place's states, and the owner approves them at a gate. A skill can now hold a proposal to every sentence of its backlog item (#3482, SIP-0116 §17ag).
+- A place map carries each text label's value at each state (#3480, delivered). **#3444** The squad drafts a place's states, and the owner approves them at a gate. A skill can now hold a proposal to every sentence of its backlog item (#3482, SIP-0116 §17ag).
 - **#3471** A private product's names in the tracked tree. A release cut looks for them since PR #3677, and three rulings are the owner's. **#3464** The `dev-pc` bootstrap profile declares Lune.
 
 **Left out by SIP-0116 (§11 L564-571, §15 L641-656):** pack discovery, loading, installation and packaging; the interface for shipped pack code; recruitment and routing by skillset; the general permission model; console views; any implementation for another engine.

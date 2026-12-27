@@ -11,6 +11,10 @@ gate is passed and the assessment is over** (§7).
   accepted as SIP-0119 and is built without the signed decision; the designs on #3541 (row 22) and #3547 (row 19) are
   approved; the web product's bound is 1.1 hours (§7.2); and three more rules for the exercises are ruled, each in its draft.
 
+- **Readings added 2026-12-26,** with no new revision: row 8 takes the worker's reporting as read live in a play window on
+  `e34dc3501`, and the cause of the week of timeouts, which has been read since the row was written (#3554). The row
+  doesn't close: the crew hasn't named an injected fault from the API.
+
 - **The owner's ruling of 2026-12-24 on the Studio worker** (SIP-0117 R5.65, PR #3831), with no new revision: parts 4 to 6
   of #3533 leave 2.11, and a person starts the worker for each window the owner names and stops it afterwards. So rows 14
   and 20 no longer ask that the worker come back by itself, and rows 4 and 8 rest on what is built. What a person starting
@@ -274,7 +278,7 @@ can be read by no operator role.
 | Repository | SquadOps |
 | Identity | `cycles:read` |
 | Needs a lane today | **Yes, for the tool's own failures.** A play that never started, a lost tool connection and a crash are in the worker's log on its host, and nowhere the runtime serves |
-| Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. **What only the worker's host log holds, 2026-11-27 to 2026-12-08** (the MacBook lane's reading): 504 lines of the identity provider not answering, between 2026-11-30 and 2026-12-06, cause unread (#3554); 78 session calls that got no answer, 52 of them heartbeats; one start-up reset refused because the tool had replaced itself with a newer version; one play stopped by a cancel; no crash |
+| Live reading | The deploy's records since 2026-11-28: 316 plays settled, half inside 83 seconds and nine in ten inside 98. **What only the worker's host log holds, 2026-11-27 to 2026-12-08** (the MacBook lane's reading): 504 lines of the identity provider not answering, between 2026-11-30 and 2026-12-06 (#3554: the worker's host asleep, closed and on battery, for five of the seven days; the other two are in no record); 78 session calls that got no answer, 52 of them heartbeats; one start-up reset refused because the tool had replaced itself with a newer version; one play stopped by a cancel; no crash. **Read live on 2026-12-26,** the runtime and the worker both on `e34dc3501`: the API said why the worker wasn't ready (`tool_not_reset`, after the tool came back on another release channel), and `last_gap` named the window's one unanswered call, the runtime's own planned restart, at the same microsecond as the worker's log. That log holds no other unanswered call from 18:02 to 20:13 ET (#3554) |
 | Remediation | #3536 for the read; #3533 for the worker reporting its own failures in its reading. **Its first part is built** (PR #3800): why a worker isn't ready, its last connection gap, and that it is stopping, with the reason |
 | Closed when | A fault injected into the tool during a guided run is named by the crew from the API alone |
 | Blocks | C |
