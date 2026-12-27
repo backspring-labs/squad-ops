@@ -31,7 +31,8 @@ one); ``character_navigation`` puts the character at its point; ``input_errors``
 tools that answer an error; ``console`` is the output log. ``console_edit``, when given, is what
 the log holds in edit mode: Studio clears its console when play starts (read 2026-11-26).
 ``console_reads_in_play`` answers successive reads in play, the last thereafter. Each input call's arguments are
-appended to ``input_log`` when the world names one.
+appended to ``input_log`` when the world names one. ``captures`` turns ``screen_capture`` on:
+true answers an image, and ``"fail"`` refuses.
 """
 
 import json
@@ -333,12 +334,17 @@ def console():
 
 
 def screen_capture(args):
-    """Studio's view, as an image: its bytes name the capture and the mode it was taken in."""
+    """Studio's view, as an image: its bytes name the capture, the view asked for and the mode it
+    was taken in. A call that names no view is refused in Studio 0.751's words (#3859)."""
     import base64
 
+    if not args.get("datamodel_type"):
+        return text("datamodel_type is required", error=True)
     if world.get("captures") == "fail":
         return text("the viewport can't be captured now", error=True)
-    image = f"JPEG {args.get('capture_id')} in {world.get('mode')}".encode()
+    image = (
+        f"JPEG {args.get('capture_id')} of {args['datamodel_type']} in {world.get('mode')}".encode()
+    )
     return {"content": [{"type": "image", "mimeType": "image/jpeg",
                          "data": base64.b64encode(image).decode()}]}  # fmt: skip
 
