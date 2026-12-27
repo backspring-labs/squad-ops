@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from datetime import UTC, datetime
 
@@ -174,10 +175,47 @@ def test_a_rollback_runs_the_kept_image_and_not_the_name(small_deploy):
         assert (now.image_id, now.revision) == (good, "a" * 9)
     finally:
         subprocess.run(
-            ["docker", "image", "rm", f"squadops-kept/runtime-api:known-good-{'a' * 40}"],
+            [
+                "docker",
+                "image",
+                "rm",
+                f"squadops-kept/{d.project}/runtime-api:known-good-{'a' * 40}",
+            ],
             capture_output=True,
             check=True,
         )
+
+
+def test_a_deploy_forgets_its_own_kept_images_and_nobody_elses(small_deploy):
+    """Docker's names are the whole box's. Bug caught (#3867): a verification that takes away another
+    deploy's known-good images, or a tag that a person made, and with it the way back."""
+    d = small_deploy
+    image = d.containers.services()["runtime-api"].image_id
+    here = f"squadops-kept/{d.project}/runtime-api"
+    kept, old = f"{here}:known-good-{'a' * 40}", f"{here}:known-good-{'b' * 40}"
+    others = {
+        f"squadops-kept/{d.project}-two/runtime-api:known-good-{'b' * 40}",
+        f"squadops-kept/{d.project}two:known-good-{'b' * 40}",
+        f"{here}:made-by-hand",
+    }
+    d.containers.keep_images("a" * 40, {"runtime-api": image})
+    d.containers.keep_images("b" * 40, {"runtime-api": image})
+    for name in others:
+        subprocess.run(["docker", "tag", image, name], check=True)
+
+    def standing() -> set[str]:
+        said = subprocess.check_output(
+            ["docker", "image", "inspect", "--format", "{{json .RepoTags}}", image], text=True
+        )
+        names = json.loads(said)
+        return {x for x in names if x.startswith(f"squadops-kept/{d.project}")}
+
+    try:
+        assert standing() == {kept, old, *others}
+        d.containers.forget_images(["a" * 40])
+        assert standing() == {kept, *others}
+    finally:
+        subprocess.run(["docker", "image", "rm", *standing()], capture_output=True, check=True)
 
 
 def test_the_framework_files_of_a_container_are_read_against_the_commit(small_deploy):

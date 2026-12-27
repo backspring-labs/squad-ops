@@ -35,6 +35,7 @@ _ALSO_WRITES = frozenset({"prefect-server"})
 _WRITES_NOTHING = frozenset({"squadops-console"})
 
 _KEPT = "squadops-kept"
+_KNOWN_GOOD = ":known-good-"
 _REVISION = "org.opencontainers.image.revision"
 
 #: Where each image holds the framework's files, and which they are. An agent's is the default.
@@ -172,8 +173,14 @@ class Containers:
 
     # Images.
 
+    @property
+    def _kept_here(self) -> str:
+        """Where this deploy's own kept images are named. Docker's names are the whole box's, and
+        another deploy may keep its own beside them (#3867)."""
+        return f"{_KEPT}/{self.project}/"
+
     def _kept(self, revision: str, service: str) -> str:
-        return f"{_KEPT}/{service}:known-good-{revision}"
+        return f"{self._kept_here}{service}{_KNOWN_GOOD}{revision}"
 
     def keep_images(self, revision: str, images: Mapping[str, str]) -> None:
         for service, image in images.items():
@@ -191,11 +198,19 @@ class Containers:
         return done.stdout.decode().strip() or None
 
     def forget_images(self, keep: Collection[str]) -> None:
+        """Remove the tags ``keep_images`` made for any other revision than these. A tag of another
+        deploy's, or one that a person made, is never this deploy's to remove."""
         listed = self.docker(
             *("image", "ls", "--format", "{{.Repository}}:{{.Tag}}"),
-            *("--filter", f"reference={_KEPT}/*"),
+            *("--filter", f"reference={self._kept_here}*"),
         ).split()
-        gone = [x for x in listed if x.rpartition(":known-good-")[2] not in keep]
+        gone = [
+            name
+            for name in listed
+            if name.startswith(self._kept_here)
+            and _KNOWN_GOOD in name
+            and name.partition(_KNOWN_GOOD)[2] not in keep
+        ]
         if gone:
             self.docker("image", "rm", *gone)
 

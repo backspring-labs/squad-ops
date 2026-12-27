@@ -105,6 +105,8 @@ Everything is in the state directory, which only the service's account may enter
 | The realm's public keys, for a start while the realm is down | `realm-keys.json` |
 | The last 20 release files that held no secret | `release-files/` |
 
-The images of the two verified revisions are kept under the tags `squadops-kept/<service>:known-good-<revision>`.
+The images of the two verified revisions are kept under the tags
+`squadops-kept/<compose project>/<service>:known-good-<revision>`. The service removes only tags of that form, for its
+own project.
 A database that a restore replaced is kept as `squadops_before_restore_<time>`. Nothing removes one by
 itself: it is dropped by the owner's word, once nothing in it is wanted.
