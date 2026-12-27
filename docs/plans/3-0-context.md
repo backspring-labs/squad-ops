@@ -59,7 +59,6 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3464 | The `dev-pc` bootstrap profile declares Lune | Somebody with such a box. SIP-0118's ledger is re-placed with it |
 | #3473 | A page loader, a framework file, is left out of what a Campaign contributes to a web product | An outside review. Its inventory and its design are on the issue |
 | #3474 | The Luau runner's contract says what a spec is given, so the QA skill stops teaching one product's functions | A ruling that moves it to the second game, which is the lanes' recommendation |
-| #3480 | One live reading: a proposal is shown the map's text values | A Campaign on the played product, and the Studio worker on code at or past PR #3673 |
 | #3488 | Why a dev repair's dispute of a QA spec names no failing row, and whether the development role should go first | A cycle that shows an unmatched dispute. The instrument has shipped |
 | #3499 | Output budgets for each task type, from calls that weren't cut off | Cycles on the deploy. No call has been stored since the limits changed |
 
