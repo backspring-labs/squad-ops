@@ -489,8 +489,11 @@ def test_a_job_inside_the_server_refuses_the_restore(small_deploy, tmp_path):
         d.containers.start(["postgres"])
 
     d.sql("alter system set shared_preload_libraries = 'pg_prewarm'", "postgres")
+    runtime = d.containers.inspected()["runtime-api"]["Id"]
     restart_the_server()
-    d.containers.start(["runtime-api"])  # it ended with its session
+    # It ends with its session. Started before that, it is waited for as it ends.
+    assert eventually(lambda: _state(runtime) == "exited")
+    d.containers.start(["runtime-api"])
     assert d.database.unlisted_writers() == ("server library pg_prewarm",)
 
     record = route.roll_back_with_a_restore()
