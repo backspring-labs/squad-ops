@@ -15,8 +15,11 @@ Each step is made once. Steps 2, 5 and 6 change the box or the deploy, so each i
    ```bash
    mkdir -m 700 ~/squadops-deployer
    git clone https://github.com/backspring-labs/squad-ops ~/squadops-deployer/clone
-   cd ~/squadops-deployer/clone && python3.12 -m venv .venv && .venv/bin/pip install -e . -c requirements/constraints.txt
+   cd ~/squadops-deployer/clone && python3.12 -m venv .venv
+   .venv/bin/pip install -r requirements/api.lock && .venv/bin/pip install --no-deps -e .
    ```
+
+   The lock is what the runtime's own image installs. The package alone has no web server in it.
 
 2. **One full deploy by hand** of a revision that holds the runtime's side of the route: the deploy's hold
    on the box, the realm's roles, and the service's client, whose secret the deploy writes into its own

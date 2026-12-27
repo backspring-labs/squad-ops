@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import threading
 import time
@@ -51,6 +52,23 @@ def test_a_script_sees_none_of_the_services_own_settings(shell, tmp_path, monkey
     seen = end.tail[-1].split()
     assert {"PATH", "SOURCE_HASH", "SQUADOPS_DEPLOY_RECORD"} <= set(seen)
     assert not {"SQUADOPS__DEPLOY__STATE_DIR", "VIRTUAL_ENV"} & set(seen)
+
+
+def test_a_script_makes_files_that_a_container_can_read_and_its_log_stays_private(shell, tmp_path):
+    """The service runs under its unit's own mask, which keeps what it makes from everybody else."""
+    makes = "from pathlib import Path; Path('config').mkdir(); Path('config/x.yml').write_text('a')"
+    before = os.umask(0o077)
+    try:
+        shell.script(
+            "dep-1", [sys.executable, "-c", makes], cwd=tmp_path, log=tmp_path / "logs" / "x.log"
+        )
+    finally:
+        os.umask(before)
+    modes = {
+        name: (tmp_path / name).stat().st_mode & 0o777
+        for name in ("config", "config/x.yml", "logs", "logs/x.log")
+    }
+    assert modes == {"config": 0o755, "config/x.yml": 0o644, "logs": 0o700, "logs/x.log": 0o600}
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the mark is read from /proc")

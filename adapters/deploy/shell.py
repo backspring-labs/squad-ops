@@ -5,6 +5,9 @@
 - **What a program printed is shown with the deploy's secrets taken out,** wherever it goes.
 - **A record's own scripts are marked in their environment,** which their children inherit. So what a
   step left running is found by the mark, after this service restarted too.
+- **A program makes files that others can read,** as in a person's shell. The service's own are its
+  account's alone, by its unit, and a program inherits that. A checkout made so is copied into images
+  and mounted into containers whose own account can't read it, and its contents still match the commit.
 """
 
 from __future__ import annotations
@@ -26,6 +29,10 @@ RECORD_MARK = "SQUADOPS_DEPLOY_RECORD"
 #: What a program needs of this process's environment, and no more: the service's own settings, and
 #: an activated virtual environment, are not the revision's scripts' to see.
 _PASSED_ON = ("HOME", "PATH", "USER", "LOGNAME", "LANG", "LC_ALL", "TZ", "XDG_RUNTIME_DIR")
+
+#: What a program's new files are kept from: being written by others. A script that writes a secret
+#: narrows its own file.
+_UMASK = 0o022
 
 _TAIL_LINES = 20
 _GONE_WITHIN_S = 20.0
@@ -70,6 +77,7 @@ class Shell:
                 stdout=into if into is not None else subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=self.environment(env),
+                umask=_UMASK,
                 timeout=timeout,
                 check=False,
             )
@@ -109,6 +117,7 @@ class Shell:
                     stdout=out,
                     stderr=subprocess.STDOUT,
                     env=self.environment({**(env or {}), RECORD_MARK: record_id}),
+                    umask=_UMASK,
                     start_new_session=True,
                     check=False,
                 ).returncode
