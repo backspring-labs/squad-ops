@@ -996,6 +996,29 @@ async def test_two_requests_confirming_one_hold_at_once_get_one_answer(pool, fou
     assert await afresh.deploy_hold_log() == [second.entry, first.entry, taken.entry]
 
 
+async def test_a_confirm_sent_again_is_success_only_while_the_hold_is_the_boxs(pool):
+    """Bugs caught: a confirm answered from its row after the box was given back (#3848), and one
+    refused while the hold stands, because its time comes back from the database as another."""
+    from squadops.campaigns.deploy_hold import DeployHoldRefused
+
+    reg = await _squad_holds(pool)
+    taken = await reg.change_deploy_hold(_hold("acquire", "deploy-7", "a"), runs_in_flight=())
+    confirm = _hold("confirm", "deploy-7", "a:confirm", since=taken.lease.acquired_at)
+    first = await reg.change_deploy_hold(confirm, runs_in_flight=())
+    again = await reg.change_deploy_hold(confirm, runs_in_flight=("run_waiting",))
+    given = await reg.change_deploy_hold(_hold("release", "deploy-7", "r"), runs_in_flight=())
+
+    with pytest.raises(DeployHoldRefused) as late:
+        await reg.change_deploy_hold(confirm, runs_in_flight=())
+
+    assert (again.replayed, again.entry, again.lease) == (True, first.entry, first.lease)
+    assert (late.value.entry.seq, str(late.value.entry.refusal), late.value.entry.reasons) == (
+        0, "not_hold_holder", ("the squad holds the box",)
+    )  # fmt: skip
+    assert await reg.box_lease() == given.lease
+    assert await reg.deploy_hold_log() == [given.entry, first.entry, taken.entry]
+
+
 async def test_a_paused_campaign_refuses_a_deploy_and_a_rollback_takes_its_hold_over(pool):
     """Bugs caught: the campaigns read with the operator's list of quiet states; a refusal whose
     reasons don't come back from the database as they were written; a rollback refused by a campaign

@@ -8,7 +8,8 @@
 #
 #   1. the PR is open, isn't a draft, and its head is the full sha given;
 #   2. the head's own `CI` run has completed with success, and no check on the PR is pending
-#      or failed;
+#      or failed. A head can have two runs, when it is pushed and its base changed at once: CI's
+#      group cancels one of them, and the other one counts (#3852);
 #   3. main's newest `CI` run is on main's current tip, and has completed with success;
 #   4. it holds the merge lock, and 3 still holds under it;
 #   5. then: gh pr merge --squash --delete-branch --match-head-commit <sha>.
@@ -155,8 +156,9 @@ check_pr() {
 
 check_head() {
     local run status conclusion checks pending failed
-    if ! run=$(gh run list --workflow CI --commit "$sha" --limit 1 --json status,conclusion \
-        --jq '.[0] | [(.status // "none"), (.conclusion // "")] | @tsv'); then
+    if ! run=$(gh run list --workflow CI --commit "$sha" --limit 20 --json status,conclusion \
+        --jq '([.[] | select(.conclusion != "cancelled")][0] // .[0])
+              | [(.status // "none"), (.conclusion // "")] | @tsv'); then
         REASON="the head's CI run couldn't be read"
         return 4
     fi
@@ -171,8 +173,15 @@ check_head() {
         return 1
     fi
     # Every other check on the PR: a check run has a status and a conclusion, a commit status a state.
+    # A cancelled run's checks stay on the head. CI's are passed over: its run was read above, and a
+    # matrix job that never started has a name there that the other run doesn't have. Another
+    # workflow's are passed over when the same check wasn't cancelled in its other run.
     if ! checks=$(gh pr view "$pr" --json statusCheckRollup --jq '
-        [
+        [.statusCheckRollup[] | select(.conclusion != "CANCELLED") | [.workflowName, .name]] as $ran
+        | .statusCheckRollup |= map(select(
+            .conclusion != "CANCELLED"
+            or (.workflowName != "CI" and ([.workflowName, .name] | IN($ran[]) | not))))
+        | [
           ([.statusCheckRollup[]
             | select(((.status // "COMPLETED") != "COMPLETED")
                      or ((.state // "SUCCESS") | test("^(PENDING|EXPECTED)$")))]

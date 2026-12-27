@@ -29,6 +29,7 @@ attach = importlib.util.module_from_spec(_spec)
 sys.modules["attach_release_records"] = attach
 _spec.loader.exec_module(attach)
 deploy_secrets = sys.modules["deploy_secrets"]  # the module the script reads the list from
+log_archive = sys.modules["campaign_log_archive"]  # the module that says what a manifest publishes
 
 _DB_PASSWORD = "s3cret-db-pass"
 #: An invented held-out suite's step value and goal: never a real suite's (#2830).
@@ -328,6 +329,16 @@ _SINCE = "2026-10-01T19:05:17-04:00"  # the previous tag's commit
 _UNTIL = "2026-10-06T12:00:00-04:00"  # this tag's commit
 
 
+def _published_log(folder: Path, text: str) -> str:
+    """A log and its manifest, by the archive's own naming and format. Returns the log's name."""
+    sha = hashlib.sha256(text.encode()).hexdigest()
+    name = f"squadops-neo.{sha[:16]}.log"
+    _write(folder / name, text)
+    files = {"squadops-neo": {"file": name, "sha256": sha}}
+    _write(folder / "manifest.json", json.dumps({"format": log_archive.FORMAT, "files": files}))
+    return name
+
+
 @pytest.fixture
 def campaigns(box, monkeypatch):
     """Provenance naming the line's campaign, one before the window and one after it, one the
@@ -351,14 +362,12 @@ def campaigns(box, monkeypatch):
         ),
     )
     runs, logs = box / "var" / "campaigns", box / "var" / "campaign_logs"
-    _write(logs / "cmp_line" / "cyc_1" / "squadops-neo.0123456789abcdef.log", "a window\n")
+    _published_log(logs / "cmp_line" / "cyc_1", "a window\n")
     _write(runs / "cmp_line" / "proofs" / "1802-live-lease-proof.log", "5 of 5\n")
     _write(runs / "cmp_line.archive.log", "cyc_1: 10 bytes\n")
     _write(runs / "cmp_prior" / "logs" / "x.log", "an earlier line's\n")
     _write(runs / "cmp_next" / "logs" / "x.log", "a later line's\n")
-    _write(
-        logs / "cmp_operator" / "cyc_9" / "squadops-neo.0123456789abcdef.log", "an operator's own\n"
-    )
+    _published_log(logs / "cmp_operator" / "cyc_9", "an operator's own\n")
     window = (datetime.fromisoformat(_SINCE), datetime.fromisoformat(_UNTIL))
     monkeypatch.setattr(attach, "tag_window", lambda _main, _tag: window)
     return box
@@ -383,17 +392,77 @@ def test_the_lines_campaigns_are_carried_and_every_other_is_left_and_named(
 
     with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
         names = sorted(n.removeprefix("squadops-1.8.1-records/") for n in tar.getnames())
+    window = hashlib.sha256(b"a window\n").hexdigest()[:16]
     assert [n for n in names if n.startswith("var/campaign")] == [
-        "var/campaign_logs/cmp_line/cyc_1/squadops-neo.0123456789abcdef.log",
+        "var/campaign_logs/cmp_line/cyc_1/manifest.json",
+        f"var/campaign_logs/cmp_line/cyc_1/squadops-neo.{window}.log",
         "var/campaigns/cmp_line.archive.log",
         "var/campaigns/cmp_line/proofs/1802-live-lease-proof.log",
     ]
     package = yaml.safe_load((campaigns / "site/content/releases/v1.8.1/package.yaml").read_text())
     assert package["records"]["campaigns"] == ["cmp_line"]
-    assert package["records"]["files"] == 5
+    assert package["records"]["files"] == 6
     assert "campaigns carried: 1 (cmp_line)" in out
     assert "no outputs on this box: cmp_gone" in out
     assert "not carried, named by no provenance.yaml: cmp_operator" in out
+
+
+@pytest.mark.parametrize(
+    ("left", "text"),
+    [
+        ("squadops-max.0123456789abcdef.log", "a pass that was stopped wrote this\n"),
+        ("squadops-neo.fedcba9876543210.log.part", "half a li"),
+        ("manifest.json.part", '{"format": '),
+        ("notes.txt", "somebody's own\n"),
+    ],
+)
+def test_a_log_no_manifest_publishes_is_named_and_left(campaigns, tmp_path, capsys, left, text):
+    """Entered at ``main``. Bug this catches: a file that a stopped pass of the archive left behind,
+    published as the Campaign's log (#3850)."""
+    file = f"var/campaign_logs/cmp_line/cyc_1/{left}"
+    _write(campaigns / file, text)
+
+    assert _run(campaigns, tmp_path) == 0
+
+    assert f"no manifest publishes it as it is: {file}" in capsys.readouterr().out
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        carried = [n for n in tar.getnames() if "/cyc_1/" in n]
+    assert len(carried) == 2 and not any(n.endswith(left) for n in carried)
+
+
+@pytest.mark.parametrize(
+    "fault", ["changed", "a link", "a linked manifest", "no manifest", "another format"]
+)
+def test_a_log_that_isnt_as_its_manifest_records_it_is_never_carried(
+    campaigns, tmp_path, capsys, fault
+):
+    """Bugs this catches: a log changed after it was archived, or a link to a file outside the archive,
+    published as evidence; and a folder with no manifest that reads now, carried whole."""
+    folder = campaigns / "var/campaign_logs/cmp_line/cyc_1"
+    log = folder / _published_log(folder, "a window\n")
+    manifest = folder / "manifest.json"
+    if fault == "changed":
+        log.write_text("another window\n")
+    elif fault == "a link":
+        _write(tmp_path / "elsewhere.log", "a window\n")
+        log.unlink()
+        log.symlink_to(tmp_path / "elsewhere.log")
+    elif fault == "a linked manifest":
+        manifest.rename(tmp_path / "elsewhere.json")
+        manifest.symlink_to(tmp_path / "elsewhere.json")
+    elif fault == "no manifest":
+        manifest.unlink()
+    else:
+        manifest.write_text(manifest.read_text().replace(f": {log_archive.FORMAT},", ": 1,"))
+
+    assert _run(campaigns, tmp_path) == 0
+
+    assert (
+        f"no manifest publishes it as it is: {log.relative_to(campaigns)}"
+        in capsys.readouterr().out
+    )
+    with tarfile.open(tmp_path / "squadops-1.8.1-records.tar.gz") as tar:
+        assert not any(n.endswith(log.name) for n in tar.getnames())
 
 
 def test_a_credential_in_a_campaigns_log_refuses_the_upload(
@@ -402,8 +471,8 @@ def test_a_credential_in_a_campaigns_log_refuses_the_upload(
     """Bug this catches: the campaigns' log windows (container logs, the likeliest place for a
     token) added to a public tarball outside the scan."""
     jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJlLXZhbHVl"
-    log = "var/campaign_logs/cmp_line/cyc_1/squadops-neo.0123456789abcdef.log"
-    _write(campaigns / log, f"ok\nBearer {jwt}\n")
+    cycle = "var/campaign_logs/cmp_line/cyc_1"
+    log = f"{cycle}/{_published_log(campaigns / cycle, f'ok{chr(10)}Bearer {jwt}{chr(10)}')}"
     monkeypatch.setattr(attach.subprocess, "run", lambda *a, **k: pytest.fail("uploaded"))
 
     assert _run(campaigns, tmp_path, "--upload", "--expect-sha256", "any") == 1
@@ -509,7 +578,9 @@ def test_a_value_is_public_by_itself_and_not_by_its_source():
     assert (kept, public) == ([other], [("env X", "compose.yml")])
 
 
-@pytest.mark.parametrize("missing", ["a-container", "the-env-file", "a-credential", "the-key-file"])
+@pytest.mark.parametrize(
+    "missing", ["a-container", "the-env-file", "a-credential", "the-key-file", "a-key-alone"]
+)
 def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
     box, tmp_path, monkeypatch, missing
 ):
@@ -526,6 +597,8 @@ def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
         (box / ".env").unlink()
     if missing == "the-key-file":
         (box / "secrets/engine_keys.txt").unlink()
+    if missing == "a-key-alone":  # switched off, with no label and no digit (#3849)
+        _write(box / "secrets/engine_keys.txt", f"{_ENGINE_KEYS}# waxlanternorchard\n")
     if missing == "a-credential":
         more = {"credentials": [*_REGISTRY["credentials"], {"env": "NEW_PASSWORD"}]}
         _write(box / "infra/deploy_credentials.json", json.dumps(more))

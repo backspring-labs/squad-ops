@@ -174,8 +174,8 @@ async def take_deploy_hold(
     and the hold is on the box. Only then is the hold confirmed, and only a confirmed one is answered
     with success. A run found gives the box back, and the refusal is that acquisition's answer from
     then on. Whoever finds an acquisition that nobody confirmed, by the same key or another, makes
-    the reading that is missing. One that ended before anybody made it is refused
-    (``not_hold_holder``)."""
+    the reading that is missing. One that has ended is refused (``not_hold_holder``), whether or not
+    anybody made it before then."""
     actor, role = actor_from(identity)
     change = DeployHoldChange(
         operation=DeployHoldOperation.ACQUIRE,
