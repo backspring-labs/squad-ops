@@ -27,7 +27,9 @@ Restart=always
 RestartSec=5
 # A step that was under way ends with the service, and its record reads interrupted at the next
 # start. Nothing goes on deploying with nobody writing down what it does.
-KillMode=control-group
+# mixed: the service is stopped first, and then whatever is left of the step is killed. Under
+# control-group both are signalled at once, and the service records the dead step as failed (#3863).
+KillMode=mixed
 TimeoutStopSec=30
 UMask=0077
 NoNewPrivileges=true
