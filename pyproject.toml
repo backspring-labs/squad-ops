@@ -176,6 +176,8 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 pythonpath = [".", "src"]
 addopts = "-v --tb=short --strict-markers --disable-warnings --color=yes --durations=10"
+# A passed test's temporary folder goes with it. A failed one's stays, to be read (#3881).
+tmp_path_retention_policy = "failed"
 
 markers = [
     # Test type markers

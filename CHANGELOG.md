@@ -429,6 +429,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   stayed under `~/.cache/squadops-capture`. `--keep-up` keeps both.
 - **The boot audit removes the app that it rebuilt** (#3881), a failed audit's too. Each one had stayed under
   `/tmp/squadops-sandbox-audit`, its dependencies included. `--keep` keeps it. The download caches beside it stay.
+- **A test run keeps the files of its failed tests alone** (#3881), and the integration tests write their temporary files to a
+  folder of their own run, as the unit tests do.
 - **A play's screenshots are taken again on Roblox Studio 0.751** (#3859, SIP-0117 R5.67). Studio's update made its
   screenshot tool require the view by name, and refused every capture without it. The worker asks for the player's view
   now. The checks of a play were never affected, and the worker needs no new qualification.
