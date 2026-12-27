@@ -6,6 +6,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **One script plants faults, to show that a test catches a bug** (#3881). `scripts/dev/plant_faults.py` reuses a few copies of
+  the checkout, removes them when it ends, and removes what a killed run left once nothing uses it.
 - **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.5; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
   - The deploy service scans a release's records file for the deploy's secrets, answers by file, line and kind, and keeps a
     clean one under its sha256: `squadops release-files submit`, `show` and `fetch`. The realm has one role more,
