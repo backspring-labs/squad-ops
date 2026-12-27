@@ -569,3 +569,91 @@ def test_clear_lock_deletes_the_lock_and_does_nothing_else(tmp_path):
     )
     assert (misused.returncode, misused_calls) == (2, [])
     assert "--clear-lock is given alone" in misused.stderr
+
+
+_GH_FOR_A_REAL_REPOSITORY = """#!/usr/bin/env bash
+case "$*" in
+  "pr view 7 "*"state,isDraft,headRefOid"*) printf 'OPEN\\tfalse\\t%s\\n' "$HEAD" ;;
+  "pr view 7 "*"statusCheckRollup"*) printf '0\\t\\n' ;;
+  "pr view 7 "*"state,mergeCommit"*) printf 'MERGED\\tdeadbeef\\n' ;;
+  "pr view 7 --json headRefName"*) echo feature/done ;;
+  "run list --workflow CI --commit "*) printf 'completed\\tsuccess\\n' ;;
+  "run list --branch main "*) printf '%s\\tcompleted\\tsuccess\\n' "$TIP" ;;
+  "pr merge "*) echo "failed to delete the local branch" >&2; exit 1 ;;
+  "pr list --head feature/done "*) cat "$PRS" ;;
+  "api "*) exit 0 ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.skipif(shutil.which("lsof") is None, reason="lsof isn't installed")
+@pytest.mark.parametrize("dirty", [False, True], ids=["finished", "unsaved-work"])
+def test_a_merge_removes_the_worktree_that_its_own_script_lies_in(tmp_path, dirty):
+    """Entered as a lane runs it: the script of the branch's worktree, from another folder, on real
+    git and the real hygiene tool. Bugs caught: the worktree left at each merge (94 of them by
+    2026-12-27); a removal that the script's own open file prevents; a worktree that stays turning
+    a merge that was made into a refusal."""
+
+    def git(*args, cwd):
+        who = ("-c", "user.email=t@t", "-c", "user.name=t")
+        return subprocess.run(
+            ["git", *who, *args], cwd=cwd, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    origin, main, worktree = tmp_path / "origin.git", tmp_path / "repo", tmp_path / "repo-done"
+    git("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
+    git("init", "-q", "-b", "main", str(main), cwd=tmp_path)
+    git("remote", "add", "origin", str(origin), cwd=main)
+    scripts = main / "scripts" / "dev"
+    scripts.mkdir(parents=True)
+    for name in ("safe_merge.sh", "worktree_hygiene.py", "checkouts.py"):
+        shutil.copy(SCRIPT.parent / name, scripts / name)
+    (main / ".gitignore").write_text("__pycache__/\n")
+    git("add", ".", cwd=main)
+    git("commit", "-q", "-m", "init", cwd=main)
+    git("push", "-q", "origin", "main", cwd=main)
+    git("worktree", "add", "-q", "-b", "feature/done", str(worktree), cwd=main)
+    (worktree / "work.txt").write_text("done")
+    git("add", ".", cwd=worktree)
+    git("commit", "-q", "-m", "work", cwd=worktree)
+    head = git("rev-parse", "HEAD", cwd=worktree)
+    if dirty:
+        (worktree / "unsaved.txt").write_text("only here")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, text in (("gh", _GH_FOR_A_REAL_REPOSITORY), ("docker", "#!/bin/sh\nexit 0\n")):
+        (bin_dir / name).write_text(text)
+        (bin_dir / name).chmod(0o755)
+    prs = [{"number": 7, "state": "MERGED", "headRefOid": head}]
+    (tmp_path / "prs").write_text(json.dumps(prs))
+    env = os.environ | {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "HEAD": head,
+        "TIP": git("rev-parse", "HEAD", cwd=main),
+        "PRS": str(tmp_path / "prs"),
+    }
+
+    merged = subprocess.run(
+        ["bash", str(worktree / "scripts" / "dev" / "safe_merge.sh"), "7", head],
+        cwd=main,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+    assert merged.returncode == 0, merged.stderr
+    assert "merged PR #7 as deadbeef" in merged.stdout
+    if dirty:
+        assert (worktree / "unsaved.txt").read_text() == "only here"
+        assert "uncommitted work in 1 paths" in merged.stdout
+    else:
+        assert not worktree.exists(), merged.stdout + merged.stderr
+        assert git("branch", "--list", "feature/done", cwd=main) == ""
+
+
+def test_a_worktree_that_cant_be_looked_for_doesnt_make_the_merge_a_refusal(tmp_path):
+    result, _ = _run(tmp_path, "3249", HEAD)
+
+    assert result.returncode == 0
+    assert "worktree wasn't looked for" in result.stderr

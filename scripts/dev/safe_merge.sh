@@ -14,6 +14,11 @@
 #   4. it holds the merge lock, and 3 still holds under it;
 #   5. then: gh pr merge --squash --delete-branch --match-head-commit <sha>.
 #
+# After the merge it removes the branch's worktree here, or says why it stays (#3881:
+# worktree_hygiene.py --retire). gh can't delete a branch that a worktree holds, so each merge
+# left both: 94 by 2026-12-27. Run this from another folder than that worktree. A shell whose
+# working directory is in it counts as using it.
+#
 # The lock is the branch `safe-merge-lock`, created at main's tip through the API. GitHub creates
 # a ref atomically and refuses one that exists, so of two waiters released by the same run on
 # main, one merges and the other waits for the run that merge starts. Without it both merged
@@ -357,3 +362,18 @@ if [ "$(field "$merged" 1)" != "MERGED" ]; then
     exit 1
 fi
 echo "safe_merge: merged PR #$pr as $(field "$merged" 2). Read every job of main's run on that commit."
+
+# Whatever happens from here on, the merge is made, so the exit is 0.
+if ! branch=$(gh pr view "$pr" --json headRefName --jq .headRefName) \
+    || ! common=$(git rev-parse --path-format=absolute --git-common-dir); then
+    echo "safe_merge: PR #$pr's worktree wasn't looked for: its branch or this repository couldn't be read" >&2
+    exit 0
+fi
+hygiene="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/worktree_hygiene.py"
+main="$(dirname "$common")"
+python="$main/.venv/bin/python"
+[ -x "$python" ] || python=python3
+# This file may lie in the worktree that goes, and bash keeps it open to its end: exec lets go of it.
+cd "$main"
+exec sh -c '"$@" || echo "safe_merge: the merge is made, and the worktree of its branch stays" >&2; exit 0' \
+    sh "$python" "$hygiene" --retire "$branch"

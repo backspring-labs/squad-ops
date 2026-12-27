@@ -245,8 +245,11 @@ into a commit.
   ours, the pull request that corrects it is the one exception, merged with `--fixes-red-main`:
   that pull request's own CI run still passes, and main's run is still on main's tip and
   completed. A pull request whose job was re-run says so in a comment, with the error's lines.
-- **Then remove the merged branch and its worktree.** A worktree that holds records under `var/` is
-  swept by the release's housekeeping, which keeps the records first.
+- **`safe_merge.sh` then removes the merged branch and its worktree,** or says why it stays and prints
+  the command. Run it from another folder: a shell in the worktree counts as using it. A worktree that
+  holds records under `var/` which the main checkout lacks is swept by the release's housekeeping,
+  which keeps the records first. For a branch merged some other way:
+  `python scripts/dev/worktree_hygiene.py --retire <branch>`.
 
 ## 7. The deploy
 

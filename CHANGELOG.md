@@ -299,6 +299,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
+- **A merge removes the worktree it finished** (#3881). `safe_merge.sh` removes the merged branch and its worktree, or says
+  why they stay. The hygiene tool also keeps a worktree with an ignored file that isn't a cache, with a process or container
+  that uses it, or on which nothing has begun, and it fetches a pull request's own head before it judges.
 - **Every refusal of the runtime API is in the standard error body** (#3703). A request its route can't read was
   answered in the framework's own list, which the CLI cut short and the console showed as a bare `422`. It is now
   `VALIDATION_ERROR`, with every wrong field named in the message and in `details.fields`, and no value that was sent.

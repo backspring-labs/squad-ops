@@ -37,7 +37,8 @@ Free space goes from 448 GB to about 605 GB, an estimate. `df` before and after 
   `--all` would take them.
 - Every database backup, the stored results of Cycles, release evidence, deploy logs and session records.
 - Work in progress: change control, exercise B's page, the final demonstration's draft, the 3.0 context documents and
-  the verification driver's worktree. The hygiene tool marks that last one as removable, so it is locked first.
+  the verification driver's worktree. That last one was locked on 2026-12-27, before anything else: the hygiene tool
+  marked it as removable.
 - The sandbox's own folder, which its service mounts. The models of the fallback engine (52 GB). The build cache, which
   has a weekly cap of 20 GB.
 - Other products' files, and the operator's: the operator has its own plan.
@@ -86,9 +87,9 @@ Each goes only if its tip is still the commit read on 2026-12-27.
 **Stays:** `experiment/1966-risk-first`, because `docs/plans/verification-sets/2-4-0-risk-first-qa-ab-preregistration.md`
 cites its commit, and the draft #2848. Draft releases, Actions caches and expired artifacts are already clean.
 
-**What is gone for good after the 2.11.0 cut,** when the backup is deleted: `feat/vllm-arm` and
-`fix/1087-root-tables-react-store`, which never had a pull request, and the old local drafts and abandoned worktrees of
-section 2. GitHub keeps the commits of a pull request, closed ones included, so the others stay readable there.
+**Nothing unique is gone for good.** `feat/vllm-arm` and `fix/1087-root-tables-react-store` never had a pull request, and
+neither did the old local drafts and abandoned worktrees of section 2. They stay in a small permanent archive (section 5,
+step 2). GitHub keeps the commits of a pull request, closed ones included, so the others stay readable there too.
 
 **The owner's decision:** archive the private copy of a product whose last Cycle ran on 2026-11-10. No session uses it.
 It is never deleted, since release packages cite it.
@@ -97,31 +98,44 @@ It is never deleted, since release packages cite it.
 
 1. **Read first.** The stack's health and `df` before, so that an old fault isn't taken for the cleanup's. Each list is
    read again just before its items go, and what changed stays.
-2. **Save.** Every commit that no branch names gets a ref, uncommitted and untracked files included. One git bundle holds
-   them all. It is proved by cloning from it and finding each commit. Notes and scripts are copied beside it. Both are
-   scanned for credentials, kept outside every checkout, and deleted at the 2.11.0 cut, so that the backup isn't the next
-   leftover.
-3. **Copies of databases and settings go first,** and never into the backup.
+2. **Save,** in three parts, outside every checkout and scanned for credentials. *Made and proved on 2026-12-27.*
+   - **Commits:** a git bundle of every commit that main lacks, with a ref for each one that no branch names. A new clone
+     was restored from it and each commit was found: 194 of 194.
+   - **Files that were never committed.** A bundle doesn't hold them, so they are saved beside it, with each worktree's
+     staged and unstaged changes as patches. Each copy was compared with its original byte for byte: 78 of 78. No
+     settings file, credential or database copy is among them, and none goes into git history.
+   - **Notes and scripts** of the ended sessions: 3,052 files, 64 MB.
+
+   The first two are small, 8 MB, and they are the permanent archive. The notes are deleted at the 2.11.0 cut, so that
+   the backup isn't the next leftover.
+3. **Copies of databases and settings go first,** and never into the backup. Each database copy is read just before it
+   goes, to confirm that it is a copy made for a test and not a backup.
 4. **Worktrees** through `git worktree remove` without `--force`. That command deletes ignored files without a word, so
    each worktree's ignored files are listed first. On the Spark only the driver's worktree has any beyond caches.
 5. **The temporary folder** after its worktrees, at low disk priority. Root owns some of its files; a throwaway container
    that sees only that folder removes them.
 6. **Docker by name,** with the forms that refuse: no `--force`, no `prune`.
-7. **Never during a Campaign,** and the operator is told before it starts. On the Mac, the other projects' sessions are told
+7. **GitHub's branches** each with the tip that was read: `git push --force-with-lease=<branch>:<commit> origin :<branch>`
+   deletes nothing when somebody pushed in between.
+8. **Never during a Campaign,** and the operator is told before it starts. On the Mac, the other projects' sessions are told
    before images, volumes or test folders go, since their containers share Docker and the temporary area. After each
-   group: every container healthy, the API answering, `squadops doctor`.
+   group: every container healthy, the API answering, `squadops doctor`, and `df`, so that the record on #3881 gives the
+   space that each group freed.
+
+**The order:** large folders whose contents are proved to be copies first, then worktrees, Docker and branches. What is in
+doubt, or the only copy, stays. The owner approves each group.
 
 ## 6. What made the leftovers, and what changes
 
 | Cause | Change |
 |---|---|
-| **A planted fault got its own copy of the whole project,** and nothing removed the copies. That is the 130 GB | One helper plants faults: one copy, in one fixed folder, used for each fault in turn and removed at the end. It writes its process id there, so the next run removes what a killed one left |
-| **A merge leaves the worktree.** `gh pr merge --delete-branch` can't delete a branch that a worktree holds. That is 94 worktrees | `safe_merge.sh` removes the merged branch's worktree itself, with the hygiene tool's code: only if it's clean, has no ignored files beyond caches, isn't locked and isn't the folder it runs from. Otherwise it prints the command |
+| **A planted fault got its own copy of the whole project,** and nothing removed the copies. That is the 130 GB | One helper plants faults: a few copies, used in turn, in the run's own folder, and removed at the end. A run holds a lock on its folder, so the next one removes only what a killed run left |
+| **A merge leaves the worktree.** `gh pr merge --delete-branch` can't delete a branch that a worktree holds. That is 94 worktrees | `safe_merge.sh` removes the merged branch's worktree itself, with the hygiene tool's code: only if it's clean, has no ignored files beyond caches, isn't locked, has no record under `var/` that the main checkout lacks, and no process or container uses it. Otherwise it says why and prints the command |
 | **A pull request closed as replaced leaves its branch.** GitHub deletes a branch only when its own pull request merges | `gh pr close <n> --delete-branch`, once its replacement has merged. A line in `CLAUDE.md` |
 | **The audit and screenshot tools keep every app they rebuild** | Each removes its app at the end, unless asked to keep it |
-| **Tests leave files and volumes.** #3756 fixed the unit tests on 2026-12-23 | The same fixture for `tests/integration`; pytest keeps the files of failed tests only; the deploy tests fail if they end with more volumes than they started with; `test_docker_build.py` removes the two images it builds |
+| **Tests leave files and volumes.** #3756 fixed the unit tests on 2026-12-23 | The same fixture for `tests/integration`; pytest keeps the files of failed tests only; the deploy tests remove the volumes they made, and are judged by those and never by the machine's count; `test_docker_build.py` removes the two images it builds |
 | **The JSX parse helper outlives a killed parent.** Both machines have three pairs, the oldest 40 days old | The helper ends when its parent does |
-| **The hygiene tool misses cases** | It fetches the pull request's head before it judges, knows branches fetched by number, lists ignored files, and names worktrees that a container or a process uses. Release step 8 already runs it |
+| **The hygiene tool misses cases** | It fetches the pull request's head before it judges, knows branches fetched by number, keeps a worktree with ignored files beyond caches, with a process or container that uses it, or on which nothing has begun, and names why. It still copies the records under `var/` byte for byte first. Release step 8 already runs it |
 | **Nobody sees it grow** | `squadops doctor` reports old worktrees, large temporary folders, unnamed volumes and helpers without a parent. It only reports |
 
 **The rule for whoever works here, also for `CLAUDE.md`:** what you made for a task goes when the task ends, unless it's
