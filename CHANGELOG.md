@@ -423,6 +423,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
+  server error.
 - **Stopping the deploy service in the middle of a deploy leaves its record `interrupted`, as the design says** (#3863).
   Its unit signalled the step's script and the service at once, so the service recorded the dead script as a failed
   deploy. The service isn't installed anywhere yet.
@@ -432,8 +434,6 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **A deploy's record names what its failed or interrupted step found** (#3870): the writer that isn't on the list, the
   session that is open, the services as they were when the deploy service came back. Its route serves it as `found`, and
   `squadops deploys show` prints it. It was in the service's journal alone, which takes a shell on the box to read.
-- **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
-  server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
   of a pause was answered 200 and held nothing, so the supervisor's resume set the Campaign running again. Any pause the
   owner makes now holds until the owner's own resume, and a pause that lands while a resume is being judged isn't
