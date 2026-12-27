@@ -25,8 +25,9 @@ from squadops.auth.models import (
 from squadops.deploy.api import create_app, router
 from squadops.deploy.models import Action, Covers
 from squadops.deploy.release_files import ReleaseFiles
+from squadops.deploy.rules import MigrationKind
 from squadops.ports.auth.authentication import AuthPort
-from squadops.ports.deploy import ReleaseFilesPort
+from squadops.ports.deploy import DeployHostPort, ReleaseFilesPort
 from tests.unit.deploy.world import A, B, C, Deployment, ServiceStopped
 
 _NOW = datetime(2026, 12, 26, tzinfo=UTC)
@@ -260,6 +261,92 @@ def test_a_request_that_isnt_one_of_the_three_actions_is_refused_unread(http, d,
     assert answer.status_code == 422
     assert set(_error(answer)) >= {"code", "message"}
     assert len(d.journal.lines()) == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"revision": "$(touch /tmp/x)"},
+        {"revision": f"{B};id"},
+        # A pattern that ends in "$" takes this one.
+        {"revision": f"{B}\n"},
+        {"revision": f"--upload-pack=id{B}"},
+        {"idempotency_key": "request-1`id`"},
+        {"idempotency_key": "request-1\nid"},
+        {"action": "deploy; id"},
+        {"reason": "$(id)"},
+    ],
+    ids=lambda change: repr(next(iter(change.items()))),
+)
+def test_shell_text_in_a_request_reaches_neither_the_host_nor_the_journal(http, d, change):
+    """Bug caught: a field that is checked loosely, or after the host was first asked about it."""
+    d.authorize(B)
+    lines, asked = len(d.journal.lines()), list(d.world.log)
+    ask = {"action": "deploy", "revision": B, "idempotency_key": "request-1"}
+    answer = http.post("/api/v1/deploys", json={**ask, **change}, headers=DEPLOYER)
+    assert answer.status_code == 422
+    assert len(d.journal.lines()) == lines and d.world.log == asked
+    # The same request without it is taken.
+    assert http.post("/api/v1/deploys", json=ask, headers=DEPLOYER).status_code == 201
+
+
+def test_who_asks_and_under_which_key_reach_no_command(http, d):
+    """The realm's names are no part of a request, and nothing here says what may be in them. Every
+    command is run behind the host's port. Bug caught: a client's name or a key in a record's id, a
+    backup's name or a hold's reason, each of which a command is given."""
+    odd = "x'; $(id) \"& `id`"
+    owner, deployer, verifier = (
+        _as(role, client=f"{odd} {role} client", subject=f"{odd} {role}")
+        for role in (Role.ADMIN, Role.DEPLOYER, Role.DEPLOY_VERIFIER)
+    )
+    given: dict[str, str] = {}
+
+    def watched(name: str) -> Callable:
+        method = getattr(d.world, name)
+
+        def call(*args, **more):
+            given[name] = f"{given.get(name, '')} {args} {more}"
+            return method(*args, **more)
+
+        return call
+
+    for name in DeployHostPort.__abstractmethods__:
+        setattr(d.world, name, watched(name))
+
+    def ask(action: str, revision: str, key: str):
+        body = {"action": action, "revision": revision, "idempotency_key": key}
+        return http.post("/api/v1/deploys", json=body, headers=deployer)
+
+    def authorize(revision: str, covers: str, **more: str) -> None:
+        body = {"revision": revision, "covers": covers, "hours": 1, **more}
+        answer = http.post("/api/v1/deploy-authorizations", json=body, headers=owner)
+        assert answer.status_code == 201, answer.text
+
+    def verify(answer) -> dict:
+        path = f"/api/v1/deploys/{answer.json()['record_id']}/verifications"
+        read = http.post(path, headers=verifier)
+        assert (read.status_code, read.json()["state"]) == (201, "verified"), read.text
+        return read.json()
+
+    # A migration that a rollback restores over, so that every part of the host is asked.
+    d.world.migrations[B] |= {"2400_split.sql": MigrationKind.RESTORE}
+    authorize(B, "deploy")
+    verify(ask("deploy", B, "a-key-of-theirs-1"))
+    refused = ask("rollback", A, "a-key-of-theirs-2")
+    assert _error(refused)["details"]["refusal"] == "restore_not_authorized"
+    authorize(A, "restore", backup=_error(refused)["details"]["backup"])
+    record = verify(ask("rollback", A, "a-key-of-theirs-2"))
+    authorize(C, "rehearse")
+    assert ask("rehearse", C, "a-key-of-theirs-3").json()["state"] == "rehearsed"
+
+    acts = {"run_deploy", "take_backup", "restore", "write_hold", "write_runtime_record"}
+    assert acts | {"rehearse"} <= set(given)
+    assert not [name for name, what in given.items() if "a-key-of-theirs" in what]
+    # The runtime's record of who verified, which it is sent as JSON.
+    assert [name for name, what in given.items() if "$(id)" in what] == ["tell_verification"]
+    # They are kept as they are, and read back.
+    assert record["requested_by"]["name"] == f"{odd} deployer-name"
+    assert record["verification"]["by"]["client"] == f"{odd} deploy-verifier client"
 
 
 @pytest.mark.parametrize("hours", [0, -1, 7 * 24 + 1])
