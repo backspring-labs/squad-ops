@@ -40,14 +40,14 @@ rate of any kind, or for a deploy by the operator.
 
 ## 2. What must be true first
 
-| What | Whose act | On 2026-12-26 |
+| What | Whose act | On 2026-12-27 |
 |---|---|---|
 | Exercise B has passed | Both sides | Not run |
 | The six rows the first two attempts left (the plan's §2) | The lanes | Five are closed: #3491 was read live on 2026-12-26 (§5). The sixth is §3's third rule |
 | The reviewer's held-out play, read live with its refusals and its sweep (`2-11-held-out-acceptance-preregistration.md`). Its second sitting is in one of §6's rehearsals | Both sides. The owner approves the set it is read with | Built, and in service since 2026-12-24, with the worker on the same commit. It waits for a holder of the reviewing role |
 | The worker's window and commit, a gap in its connection, and why it stopped, served by the API (#3533's reporting, #3554) | The MacBook lane | Built, and in service since 2026-12-24 (PR #3800, SIP-0117 R5.62), with why a running worker reads offline and whether it applies its window. PR #3813 (R5.64) adds that a worker outside a window it applies says so and claims nothing. **The gap was read live on 2026-12-26:** the route named the one call that went unanswered, at the time in the worker's own log, and no other call lapsed in two hours. So #3554 no longer holds this exercise up |
-| A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone, and merged on 2026-12-26 (PR #3666). It waits for a deployment, and for the host unit that keeps the logs, which the owner installs or has installed |
-| The engine kept to the counted Campaign (#3541) | The Spark lane. The owner approved the design on 2026-12-25 | Built, and merged on 2026-12-26 (PR #3842, SIP-0109 §24fv). It waits for a deployment, one live try, and a key for each of the operator's roles that uses the engine. The Campaign's definition then says `engine_reserved: true` |
+| A cycle's logs, served by the API (#3536) | The Spark lane | Built, for the reviewing role alone, and in service since 2026-12-27 (PR #3666). It waits for the host unit that keeps the logs, which the owner installs or has installed |
+| The engine kept to the counted Campaign (#3541) | The Spark lane. The owner approved the design on 2026-12-25 | Built, and in service since 2026-12-27 (PR #3842, SIP-0109 §24fv). It waits for one live try, and a key for each of the operator's roles that uses the engine. The Campaign's definition then says `engine_reserved: true` |
 | **Two goal sets of three items** (§3) | The lanes. The owner is shown them outside the repository | One is drafted, and its routes have been played. The other isn't written |
 | **A held-out set for each goal set** (§4) | The owner, or the person the owner names | **Nobody is named, and nothing is written** |
 | Two private copies of the game at the certification's baseline commit, one to count on and one to rehearse on | The Spark lane | Not made |
