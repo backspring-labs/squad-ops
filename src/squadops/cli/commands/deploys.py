@@ -45,6 +45,13 @@ def _json(ctx: typer.Context) -> bool:
     return (ctx.obj or {}).get("format") == "json"
 
 
+def _in_words(what: object) -> str:
+    """What a refusal found. A list of names reads as one; anything deeper is shown as it is."""
+    if isinstance(what, list) and all(isinstance(x, str) for x in what):
+        return ", ".join(what) or "nothing"
+    return what if isinstance(what, str) else json.dumps(what)
+
+
 def _shown(ctx: typer.Context, record: dict) -> None:
     if _json(ctx):
         print_json(record)
@@ -58,6 +65,7 @@ def _shown(ctx: typer.Context, record: dict) -> None:
             "state": record["state"],
             "refused": record["refusal"] or "no",
             "said": record["said"],
+            **{f"found: {name}": _in_words(what) for name, what in record["found"].items()},
             "asked by": f"{by['name']} ({by['client']}) at {record['requested_at']}",
             "authorization": record["authorization_id"] or "none",
         }

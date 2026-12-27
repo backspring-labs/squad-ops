@@ -173,6 +173,7 @@ class History:
             state=RecordState.REFUSED,
             refusal=Refusal(entry.data["refusal"]),
             said=entry.data["said"],
+            found=entry.data["details"],
         )
 
     def _step_started(self, entry: Entry) -> None:
@@ -220,6 +221,7 @@ class History:
             state=RecordState(d["state"]),
             refusal=Refusal(d["refusal"]) if d.get("refusal") else None,
             said=d.get("said", ""),
+            found=d.get("details", {}),
         )
 
     def _hold_taken(self, entry: Entry) -> None:

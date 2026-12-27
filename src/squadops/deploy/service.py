@@ -846,7 +846,7 @@ class DeployService:
             raise DeployRefused(
                 Refusal.WRITER_UNLISTED,
                 "something that could write to the database isn't on the list",
-                {"found": list(unlisted)},
+                {"writers": list(unlisted)},
             )
         sessions = self._host.sessions()
         if sessions:
@@ -1085,8 +1085,14 @@ class DeployService:
             return
         record = self._record(record_id)
         if record.kind is RecordKind.REHEARSE:
-            self._say(Line.NOTE, record_id, details=dict(details))
-            self._say(Line.STATE, record_id, state="rehearsed", refusal=refusal.value, said=said)
+            self._say(
+                Line.STATE,
+                record_id,
+                state=RecordState.REHEARSED.value,
+                refusal=refusal.value,
+                said=said,
+                details=dict(details),
+            )
             self._clear(record_id)
             return
         if not record.touched_service and record.retry_of is None and self._undo(record_id):
@@ -1095,8 +1101,7 @@ class DeployService:
             )
             self._give_the_box_back(record_id, "refused before anything in service changed")
             return
-        self._say(Line.NOTE, record_id, details=dict(details))
-        self._stand(record_id, RecordState.FAILED, refusal=refusal, said=said)
+        self._stand(record_id, RecordState.FAILED, refusal=refusal, said=said, details=details)
 
     def _undo(self, record_id: str) -> bool:
         """Put back what a deploy stopped for its backup, before a refusal gives the box back
@@ -1122,6 +1127,7 @@ class DeployService:
         *,
         refusal: Refusal | None = None,
         said: str = "",
+        details: Mapping[str, Any] | None = None,
     ) -> None:
         self._say(
             Line.STATE,
@@ -1129,6 +1135,7 @@ class DeployService:
             state=state.value,
             refusal=refusal.value if refusal else None,
             said=said,
+            details=dict(details or {}),
         )
         self._move_overdue(record_id, self._clock() + STANDING_BOUND)
 
@@ -1338,8 +1345,8 @@ class DeployService:
             record_id,
             state=RecordState.INTERRUPTED.value,
             said="the service stopped while this was under way",
+            details=found,
         )
-        self._say(Line.NOTE, record_id, found=found)
         if running.kind is RecordKind.REHEARSE:
             self._clear(record_id)
         else:

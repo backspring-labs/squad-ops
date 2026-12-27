@@ -23,11 +23,11 @@ from squadops.auth.models import (
     scopes_for_roles,
 )
 from squadops.deploy.api import create_app, router
-from squadops.deploy.models import Covers
+from squadops.deploy.models import Action, Covers
 from squadops.deploy.release_files import ReleaseFiles
 from squadops.ports.auth.authentication import AuthPort
 from squadops.ports.deploy import ReleaseFilesPort
-from tests.unit.deploy.world import A, B, C, Deployment
+from tests.unit.deploy.world import A, B, C, Deployment, ServiceStopped
 
 _NOW = datetime(2026, 12, 26, tzinfo=UTC)
 
@@ -296,3 +296,44 @@ def test_starting_reads_the_journals_last_state(d, app):
     with TestClient(app) as http:
         assert called == ["recover"]
         assert http.get("/health").json() == {"status": "ok"}
+
+
+def test_a_record_names_what_its_failed_step_found(http, d):
+    """Bug caught (#3870): the writer that refused a rollback named in the service's journal alone, which
+    nobody can read who has no shell on the box."""
+    d.deployed(B)
+    d.world.unlisted = ["role backdoor can log in"]
+    ask = {"action": "rollback", "revision": A, "idempotency_key": "request-of-theirs"}
+    record_id = http.post("/api/v1/deploys", json=ask, headers=DEPLOYER).json()["record_id"]
+
+    record = http.get(f"/api/v1/deploys/{record_id}", headers=DEPLOYER).json()
+
+    assert (record["state"], record["refusal"]) == ("failed", "writer_unlisted")
+    assert record["found"] == {"writers": ["role backdoor can log in"]}
+
+
+def test_an_interrupted_record_names_what_was_there_when_the_service_came_back(d):
+    """Bug caught (#3870): a recovery that has to begin without knowing whether the step's own processes
+    ended, and which revision each service runs."""
+
+    def stop(name: str) -> None:
+        if name == "run_checks":
+            d.journal.dead = True
+            raise ServiceStopped
+
+    d.world.before = stop
+    with pytest.raises(ServiceStopped):
+        d.ask(Action.DEPLOY, B)
+    d.world.end_processes_of = lambda _: None  # one of them doesn't end
+    d.world.processes = ["4242 verify_loaded.py"]
+    d.start()
+    files = ReleaseFiles(NoFiles())
+    app = create_app(d.service, auth=Realm(), procedure=str, release_files=files)
+
+    [record, *_] = TestClient(app).get("/api/v1/deploys", headers=DEPLOYER).json()["deploys"]
+
+    assert record["state"] == "interrupted"
+    found = record["found"]
+    assert found["still_running"] == ["4242 verify_loaded.py"]
+    assert found["services"]["runtime-api"] == [B[:9], "running, healthy"]
+    assert found["box_held_by"] == record["record_id"]

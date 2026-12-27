@@ -89,6 +89,14 @@ def test_a_refusal_prints_what_it_names(run, d):
     assert "not_the_rollback_target" in said.lower() and A in said
 
 
+def test_a_failed_rollback_is_shown_with_what_it_found(run, d):
+    """Bug caught: a record that names the writer in the way, and a command that leaves it out."""
+    d.deployed(B)
+    d.world.unlisted = ["role backdoor can log in", "server library pg_cron"]
+    said = run(DEPLOYER, "deploys", "request", "rollback", A)
+    assert "role backdoor can log in, server library pg_cron" in said
+
+
 def test_a_request_sent_again_with_its_key_gives_the_same_record(run):
     ask = ("--format", "json", "deploys", "request", "deploy", B, "--idempotency-key", "again-0001")
     first, second = (json.loads(run(DEPLOYER, *ask))["record_id"] for _ in range(2))
