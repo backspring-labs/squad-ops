@@ -40,6 +40,7 @@ from squadops.bootstrap.setup.credentials import (
     read_env,
     readable_by_others,
 )
+from squadops.bootstrap.setup.leftovers import READERS as LEFTOVER_READERS
 from squadops.bootstrap.setup.profile import (
     BootstrapProfile,
     DiskFloor,
@@ -1590,6 +1591,25 @@ def _collect_disk_checks(profile: BootstrapProfile) -> list[CheckResult]:
     return [check_disk_floor(profile.disk_floor)] if profile.disk_floor is not None else []
 
 
+def _collect_leftovers_checks(profile: BootstrapProfile) -> list[CheckResult]:
+    """What finished work left here (#3881). Each is a warning and never a failure: a leftover
+    breaks nothing, and whether it goes is a person's decision."""
+    results = []
+    for what, read in LEFTOVER_READERS.items():
+        found = read(REPO)
+        results.append(
+            CheckResult(
+                name=f"leftovers:{what.replace(' ', '-')}",
+                category="leftovers",
+                passed=found is None,
+                message=found.message if found else f"no leftover {what}",
+                detail=f"Look: {found.look}" if found else None,
+                heuristic=True,
+            )
+        )
+    return results
+
+
 def _collect_auth_checks(profile: BootstrapProfile) -> list[CheckResult]:
     return [check_auth_token()]
 
@@ -1957,6 +1977,7 @@ _CHECK_REGISTRY: list[tuple[str, Callable[[BootstrapProfile], list[CheckResult]]
     ("gpu", _collect_gpu_checks),
     ("memory", _collect_memory_checks),
     ("disk", _collect_disk_checks),
+    ("leftovers", _collect_leftovers_checks),
     ("auth", _collect_auth_checks),
     ("broker", _collect_broker_checks),
     ("verification", _collect_verification_checks),
