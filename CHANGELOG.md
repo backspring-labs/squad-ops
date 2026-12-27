@@ -12,6 +12,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     `scripts/dev/ops/docker_live_restore.py on` once; it asks for sudo.
   - `squadops doctor local-spark` fails while it is off, and warns when the daemon has crashed since it was last started.
   - Turn it off before a planned reboot or a Docker update: `docker_live_restore.py off`.
+- **A rollback by the deploy service puts back a service that a Compose profile turns on** (#3892), such as the GPU's
+  exporter. It stopped there before, with the runtime and the agents already down.
 - **`squadops doctor` says what finished work left on the machine** (#3881; `--check leftovers`). It warns about old
   worktrees, large temporary folders, unnamed Docker volumes and helper processes without a parent. It removes nothing, and
   never fails the doctor. It reads the account's own temporary folder and `/tmp`, which are two on a Mac (#3890).
