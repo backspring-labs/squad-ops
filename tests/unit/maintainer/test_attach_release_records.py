@@ -578,7 +578,9 @@ def test_a_value_is_public_by_itself_and_not_by_its_source():
     assert (kept, public) == ([other], [("env X", "compose.yml")])
 
 
-@pytest.mark.parametrize("missing", ["a-container", "the-env-file", "a-credential", "the-key-file"])
+@pytest.mark.parametrize(
+    "missing", ["a-container", "the-env-file", "a-credential", "the-key-file", "a-key-alone"]
+)
 def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
     box, tmp_path, monkeypatch, missing
 ):
@@ -595,6 +597,8 @@ def test_a_release_isnt_scanned_with_part_of_the_deploys_credentials(
         (box / ".env").unlink()
     if missing == "the-key-file":
         (box / "secrets/engine_keys.txt").unlink()
+    if missing == "a-key-alone":  # switched off, with no label and no digit (#3849)
+        _write(box / "secrets/engine_keys.txt", f"{_ENGINE_KEYS}# waxlanternorchard\n")
     if missing == "a-credential":
         more = {"credentials": [*_REGISTRY["credentials"], {"env": "NEW_PASSWORD"}]}
         _write(box / "infra/deploy_credentials.json", json.dumps(more))
