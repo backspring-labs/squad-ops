@@ -421,6 +421,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A release carries the Campaign logs that a manifest publishes, and no others** (#3850). The upload of a release's
+  records took every file under `var/campaign_logs/`, so one that a stopped pass left behind would have gone out as
+  evidence. Each is named and left on the box now.
+- **A deploy that sends an old request again is never told that it holds a box it has lost** (#3848, SIP-0109 §24fu). The
+  request that took the box was answered from the log, although the hold had been given back or taken over since. It is
+  refused now, and says who has the box.
+- **A switched-off engine key that has no label is never passed over** (#3849). A comment of one word in the engine's key
+  file counted as a key only when it was long and had a digit. Any that isn't plainly a word stops the scan of a
+  release's records and the Campaign log archive now, by line: write it as `# label: key`, or take it out.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top

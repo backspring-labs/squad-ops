@@ -56,9 +56,20 @@ def test_a_file_the_engine_would_refuse_is_refused_by_line_and_shows_no_key(text
         ("# switched on 2026-12-22 by the runtime", ()),
         ("# seer had k-1112223334445556 until May", (1,)),
         ("# seer: k-1112223334445556 (gone)", (1,)),
+        ("# clients", ()),
+        ("# Clients:", ()),
+        ("# ----------------------------------------", ()),
+        ("# the runtime's own responsibilities", ()),
+        ("# short-key-1", (1,)),
+        ("# k7", (1,)),
+        ("# abcdefghijklmnopqrstuvwxyz", (1,)),
+        ("# wax/lantern+orchard=", (1,)),
+        ("# seer had abcdefghijklmnopqrstuvwxyz until May", (1,)),
     ],
 )
 def test_a_comment_that_could_hold_a_key_is_told_from_prose(comment, doubtful):
+    """Bug caught: a key alone, switched off, that is short or has no digit, passed over in silence, so
+    the scan of a release's records and the log archive never look for it (#3849)."""
     held = read_keys(f"{comment}\nsquadops: k-000\n")
     assert held.doubtful == doubtful
     assert [k.number for k in held.lines] == [2]

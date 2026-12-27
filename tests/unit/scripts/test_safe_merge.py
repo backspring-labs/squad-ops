@@ -19,7 +19,9 @@ ref creation, refuses when it exists, and deletes it, as GitHub does a ref.
 
 from __future__ import annotations
 
+import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -40,8 +42,14 @@ case "$*" in
     [ "$n" != "${FAKE_PR_UNREAD:-}" ] || exit 1
     printf '%s\\n' "$FAKE_PR"
     ;;
-  "run list --workflow CI --commit "*) printf '%s\\n' "$FAKE_HEAD_RUN" ;;
-  "pr view "*"statusCheckRollup"*) printf '%s\\n' "$FAKE_CHECKS" ;;
+  "run list --workflow CI --commit "*)
+    if [ -n "${FAKE_HEAD_RUNS_JSON:-}" ]; then
+      printf '%s' "$FAKE_HEAD_RUNS_JSON" | jq -r "${@: -1}"
+    else printf '%s\\n' "$FAKE_HEAD_RUN"; fi ;;
+  "pr view "*"statusCheckRollup"*)
+    if [ -n "${FAKE_CHECKS_JSON:-}" ]; then
+      printf '%s' "$FAKE_CHECKS_JSON" | jq -r "${@: -1}"
+    else printf '%s\\n' "$FAKE_CHECKS"; fi ;;
   "run list --branch main "*)
     n=$(cat "$FAKE_MAIN_COUNT" 2>/dev/null || echo 0)
     n=$((n + 1))
@@ -129,6 +137,92 @@ def _run(
     )
     calls = log.read_text().splitlines() if log.exists() else []
     return result, calls
+
+
+def _check(workflow: str, name: str, conclusion: str) -> dict[str, str]:
+    status = "COMPLETED" if conclusion else "IN_PROGRESS"
+    return {"workflowName": workflow, "name": name, "status": status, "conclusion": conclusion}
+
+
+def _two_runs(newest_first: tuple[str, str], other: str) -> dict[str, str]:
+    """A head pushed and given a new base in one second, as GitHub reported #3843's on 2026-12-26: two
+    CI runs, one cancelled. A matrix job of the cancelled one never got its whole name."""
+    runs = {
+        "cancelled": {"status": "completed", "conclusion": "cancelled"},
+        "success": {"status": "completed", "conclusion": "success"},
+        "failure": {"status": "completed", "conclusion": "failure"},
+        "": {"status": "in_progress", "conclusion": ""},
+    }
+    checks = [
+        _check("CI", "lint + regression", "CANCELLED"),
+        _check("CI", "lock-install import", "CANCELLED"),
+        _check("CI", "lint + regression", other.upper()),
+        _check("CI", "lock-install import (api)", other.upper()),
+        _check("secret scan", "secret scan (gitleaks)", "SUCCESS"),
+    ]
+    return {
+        "FAKE_HEAD_RUNS_JSON": json.dumps([runs[r] for r in newest_first]),
+        "FAKE_CHECKS_JSON": json.dumps({"statusCheckRollup": checks}),
+    }
+
+
+@pytest.fixture
+def jq():
+    """What ``gh --jq`` does, so the script's own filters read GitHub's JSON."""
+    if shutil.which("jq") is None:
+        if os.environ.get("CI"):
+            pytest.fail("CI has jq, and this run found none")
+        pytest.skip("jq isn't installed here")
+
+
+@pytest.mark.parametrize("cancelled_first", [True, False])
+@pytest.mark.parametrize(
+    ("other", "merged", "said"),
+    [
+        ("success", True, "merged PR #3249"),
+        ("failure", False, "the head's CI run concluded 'failure'"),
+        ("", False, "the head's CI run is 'in_progress'"),
+    ],
+)
+def test_a_cancelled_run_never_hides_the_heads_other_one(
+    tmp_path, jq, cancelled_first, other, merged, said
+):
+    """Bugs caught: #3843's merge refused for the cancelled one of its two runs, with the other going;
+    refused afterwards for the checks the cancelled one left; or merged past the other's failure."""
+    order = ("cancelled", other) if cancelled_first else (other, "cancelled")
+
+    result, calls = _run(tmp_path, "3249", HEAD, **_two_runs(order, other))
+
+    assert said in result.stdout + result.stderr
+    assert ([c for c in calls if c.startswith("pr merge")] == [MERGE]) is merged
+
+
+@pytest.mark.parametrize(
+    ("checks", "said"),
+    [
+        ([_check("secret scan", "gitleaks", "CANCELLED")], "failed checks: gitleaks"),
+        ([_check("secret scan", "gitleaks", "FAILURE")], "failed checks: gitleaks"),
+        ([_check("secret scan", "gitleaks", "")], "1 check(s) still running"),
+        ([{"context": "a status", "state": "ERROR"}], "failed checks: a status"),
+    ],
+)
+def test_a_check_that_never_passed_still_refuses(tmp_path, jq, checks, said):
+    """Bug caught: a check of another workflow that was cancelled and never ran again, or one that
+    failed, passed over with the cancelled ones."""
+    one = {"FAKE_CHECKS_JSON": json.dumps({"statusCheckRollup": checks})}
+
+    result, calls = _run(tmp_path, "3249", HEAD, **one)
+
+    assert result.returncode == 1 and said in result.stderr
+    assert not [c for c in calls if c.startswith("pr merge")]
+
+
+def test_the_only_run_cancelled_refuses(tmp_path, jq):
+    runs = json.dumps([{"status": "completed", "conclusion": "cancelled"}])
+
+    result, _calls = _run(tmp_path, "3249", HEAD, FAKE_HEAD_RUNS_JSON=runs)
+
+    assert result.returncode == 1 and "concluded 'cancelled'" in result.stderr
 
 
 def test_a_green_pr_on_a_settled_main_is_merged_at_the_head_given(tmp_path):

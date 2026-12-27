@@ -274,6 +274,10 @@ def _no_clone(_deploy, tmp):
     (tmp / "clone/.git/HEAD").unlink()
 
 
+def _a_key_alone_switched_off(deploy, _tmp):
+    (deploy / "secrets/engine_keys.txt").write_text(f"squadops: {SQUAD}\n# short-key-1\n")
+
+
 @pytest.mark.parametrize(
     ("broken", "said"),
     [
@@ -282,6 +286,7 @@ def _no_clone(_deploy, tmp):
         (_env_cut_short, ".env doesn't set OLD_PASSWORD"),
         (_without_the_keys, "secrets/engine_keys.txt, which is made from ENGINE_KEY, isn't there"),
         (_keys_nobody_can_read, "secrets/engine_keys.txt: line 2 is neither a key nor"),
+        (_a_key_alone_switched_off, "secrets/engine_keys.txt: line 2 is a comment that may hold"),
         (_no_docker, "docker ps: exit 1"),
         (_no_containers, "none of the deploy's containers was read"),
         (_no_clone, "what main publishes can't be read"),

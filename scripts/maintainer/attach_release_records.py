@@ -18,7 +18,8 @@ It does three things:
 
    **And its campaigns' outputs** (#1941 item 6): ``var/campaigns/<campaign>/`` (the recovery
    diagnostics' records, the live-lease proofs), the campaign's ``<campaign>.archive.log``, and
-   its log windows in ``var/campaign_logs/<campaign>/`` (#3536). A campaign's id names no line,
+   its log windows in ``var/campaign_logs/<campaign>/`` (#3536), of which only what each cycle's
+   manifest publishes: any other file there is named and left (#3850). A campaign's id names no line,
    so the line's campaigns are the ones a tracked ``examples/*/campaigns/provenance.yaml`` names
    (the campaigns SquadOps runs to verify itself) created after the previous tag and up to this
    one. A campaign directory that no provenance names is an operator's, or provenance is stale: it
@@ -87,6 +88,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "dev"))
+import campaign_log_archive  # noqa: E402
 import heldout_text_scan  # noqa: E402
 from checkouts import main_checkout  # noqa: E402
 from deploy_secrets import (  # noqa: E402
@@ -160,6 +162,7 @@ class CampaignRecords:
     carried: list[str]  # the line's campaigns whose outputs the tarball carries, by id
     no_outputs: list[str]  # named by provenance for the line, with nothing on this box
     unnamed: list[str]  # outputs on this box that no provenance names: never carried
+    unpublished: list[str]  # files among a carried campaign's logs that no manifest publishes
 
 
 def tag_window(main: Path, tag: str) -> tuple[datetime | None, datetime]:
@@ -196,21 +199,26 @@ def collect_campaigns(main: Path, tag: str) -> CampaignRecords:
     on_box = sorted({p.name for r in (root, logs) if r.is_dir() for p in r.iterdir() if p.is_dir()})
     unnamed = [cid for cid in on_box if cid not in named]
     if not named:
-        return CampaignRecords([], [], [], unnamed)
+        return CampaignRecords([], [], [], unnamed, [])
     since, until = tag_window(main, tag)
     members: list[tuple[str, Path]] = []
     carried: list[str] = []
     no_outputs: list[str] = []
+    unpublished: list[str] = []
     for cid in sorted(
         c for c, at in named.items() if (since is None or at > since) and at <= until
     ):
         files = sorted(p for p in (root / cid).rglob("*") if p.is_file())
         log = root / f"{cid}.archive.log"
         files += [log] if log.is_file() else []
-        files += sorted(p for p in (logs / cid).rglob("*") if p.is_file())
+        there = sorted(p for p in (logs / cid).rglob("*") if p.is_file())
+        cycles = sorted({p.parent for p in there})
+        archived = {p for cycle in cycles for p in campaign_log_archive.published(cycle)}
+        files += [p for p in there if p in archived]
+        unpublished += [p.relative_to(main).as_posix() for p in there if p not in archived]
         (carried if files else no_outputs).append(cid)
         members += [(f.relative_to(main).as_posix(), f) for f in files]
-    return CampaignRecords(members, carried, no_outputs, unnamed)
+    return CampaignRecords(members, carried, no_outputs, unnamed, unpublished)
 
 
 @dataclass(frozen=True)
@@ -416,6 +424,8 @@ def _print_carried(line: str, campaigns: CampaignRecords, engines: EngineRecords
         print(f"  named by provenance for {line}, but no outputs on this box: {cid}")
     for cid in campaigns.unnamed:
         print(f"  not carried, named by no provenance.yaml: {cid}")
+    for name in campaigns.unpublished:
+        print(f"  not carried, no manifest publishes it as it is: {name}")
     carried = ", ".join(engines.carried) or "none"
     print(f"engine records carried: {len(engines.carried)} ({carried})")
     for named in engines.undated:

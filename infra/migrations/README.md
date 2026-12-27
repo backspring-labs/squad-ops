@@ -63,7 +63,8 @@ If your work doesn't fit a reserved range, pick the next free hundred and add a 
   - **Two branches that change one document** each have a fingerprint, and neither is right once both are merged. The one that
     merges second takes a new one after its rebase.
   - **Never edit an applied migration, or `stored_documents.baseline.json`.** The baseline is what each document was when the
-    rule came. A box that applied the file already wouldn't be told.
+    rule came. A box that applied the file already wouldn't be told. A file that a release holds stays as it is, and
+    `test_new_migrations_say_how_they_roll_back.py` refuses a change to it.
   - **What it can't see:** a key that only the writing code knows, and a document with no class (`no-shape`). For those, the
     `-- rollback:` line is yours to get right.
 - **CHECK constraints** for enum-shaped columns must match the `Literal` types in the corresponding Python model (D3).
