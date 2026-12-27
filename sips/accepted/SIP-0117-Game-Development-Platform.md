@@ -239,6 +239,7 @@ ledger.
 | The Studio worker is restarted by hand with one command, onto a named commit of main that the worker then registers: refused by name before anything changes, the worker stopped before its checkout moves, drained where it is known to drain (R5.63; #3533's second part) | **shipped** | 2.11 (PR #3806; #3533 stays open for its parts 3 to 6) |
 | The Studio worker runs under a launcher that no deploy replaces, on a revision named by hand: prepared while the old one serves, switched when the Mac is free, and put back by itself when it doesn't come to serve; the Mac kept awake exactly while its window is open, and the worker `outside_window` when it isn't (R5.64; #3533's third part) | **shipped** | 2.11 (PR #3813; #3533 stays open for its parts 4 to 6) |
 | The launcher follows a deploy's signed decision, Studio work is refused while the revisions differ, and the whole is tested as its host is actually used: locked, after a reboot, and while a person uses it (the 2.11 plan's D7, the owner, 2026-12-10; R5.62 carries the approved design; its parts 4 to 6) | **unplaced**, deliberately: it left 2.11 by the owner's ruling of 2026-12-24, and it returns when the game development capability is built (R5.65) | #3533 |
+| A play's screenshots name the player's view, which Studio requires since 0.751 (R5.67) | **shipped** | 2.11 (PR #3878; #3859 stays open for the live reading: pictures from a play on the qualified Studio) |
 | A held-out play requested by a reviewing identity runs through the worker and the play execution as built, with no second execution path (SIP-0113 §10ag; the 2.11 plan's R1, the owner, 2026-12-10) | **placed** | 2.11, #3535 |
 
 **What closes this SIP:** phases 2a–2e and R5.7's rows shipped (Roblox integration works), the 2.9 plan's rows
@@ -5338,3 +5339,33 @@ started again, four times for each play. On main a stop in the first or the thir
 queue callback (`tests/unit/agents/test_entrypoint_task.py`).
 
 **Who ruled it.** The implementer, for the owner's review.
+
+## R5.67 A screenshot names the player's view (#3859, 2026-12-27; R5.43, R5.45)
+
+**What was wrong.** Studio updated itself to 0.751.0.7511605 on 2026-12-26, and its `screen_capture` then required an
+argument, `datamodel_type`. The harness didn't send it, so Studio refused every capture with "datamodel_type is required".
+Each play completed and its assertions were read, and each step's log entry said `not taken: …`, as R5.43 has it. So no
+play on that Studio carried a picture, and the re-qualification passed.
+
+**What changes.** The harness asks for `Client`. The tool's own definition offers two views: `Edit`, "the edit-time
+viewport", and `Client`, "what the player sees in a running playtest". A play's screenshots are taken only while it runs,
+so the view is fixed in the session and isn't a caller's choice.
+
+**What stays.**
+- It sends no camera arguments, a failed capture never fails the play, and the evidence and its check are R5.43's.
+- **The provider's version stays 2,** so the fix needs no re-qualification: no assertion reads a picture.
+- **A re-qualification still passes when every screenshot is refused.** The log names each one, and nothing reads the log for
+  it.
+
+**The evidence.**
+- **The definition was read** from the qualified Studio on 2026-12-27 with `tools/list` alone. Its digest is the one the
+  passing qualification record holds for `screen_capture` (`63d157e9…`).
+- **On main at `45b53d9a2`,** a hand play on 2026-12-27 was refused all seven of its captures.
+- **The tests** enter at `RobloxStudioRunner.run`. The stand-in refuses a call that names no view, in Studio's words. Seven
+  of the file's eight tests fail on the call as it was, and pass with this
+  (`tests/unit/remote_execution/test_roblox_studio_screenshots.py`).
+- **Not read yet:** a picture from a play on the real Studio. It needs a play window on the worker's Mac, and #3859 stays
+  open for it.
+
+**Who ruled it.** The owner placed #3859 in 2.11 on 2026-12-27, in the MacBook lane's session ("yes"), with its build and
+its merge. The view is the implementer's, from the tool's own definition.

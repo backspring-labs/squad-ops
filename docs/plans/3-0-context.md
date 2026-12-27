@@ -61,6 +61,7 @@ The plan's §11 passes on "every item of §3 not done at the line's last cut". N
 | #3474 | The Luau runner's contract says what a spec is given, so the QA skill stops teaching one product's functions | A ruling that moves it to the second game, which is the lanes' recommendation |
 | #3488 | Why a dev repair's dispute of a QA spec names no failing row, and whether the development role should go first | A cycle that shows an unmatched dispute. The instrument has shipped |
 | #3499 | Output budgets for each task type, from calls that weren't cut off | Cycles on the deploy. No call has been stored since the limits changed |
+| #3859 | One live reading: a play on Studio 0.751 whose steps each carry a picture of the player's view | A play window on the Studio worker's Mac, on a deploy that holds the fix |
 
 ## 4. In no plan, each with its condition for returning
 

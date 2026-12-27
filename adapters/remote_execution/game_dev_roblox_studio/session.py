@@ -50,6 +50,10 @@ CONTROL_TOOLS = frozenset(
 #: an image of Studio's own view, never the Mac's desktop.
 CAPTURE_TOOL = "screen_capture"
 
+#: #3859 (R5.67): the view a screenshot is of, which Studio requires by name since 0.751. A play's
+#: screenshots show what the player sees, so it is never ``Edit``, the editor's own viewport.
+CAPTURE_DATAMODEL = "Client"
+
 #: #3425: every tool the worker sends: what its proof's tool digest covers whole.
 CALLED_TOOLS = frozenset({*READ_ONLY_TOOLS, HARNESS_TOOL, *CONTROL_TOOLS, CAPTURE_TOOL})
 
@@ -247,14 +251,22 @@ class StudioMcpSession:
         return _text(tool, result)
 
     async def capture(self, studio_id: str, capture_id: str) -> bytes:
-        """Studio's view as an image (R5.43): the bytes ``screen_capture`` answers with. Only a
-        harness session sends it, with no camera arguments. Raises :class:`ToolDenied` in any
-        other session, and :class:`StudioToolError` when the answer holds no image."""
+        """The player's view in a running play, as an image (R5.43): the bytes ``screen_capture``
+        answers with. Only a harness session sends it, with no camera arguments. Raises
+        :class:`ToolDenied` in any other session, and :class:`StudioToolError` when the answer
+        holds no image."""
         if not self._harness:
             raise ToolDenied(f"this session doesn't run the harness; {CAPTURE_TOOL} was not sent")
         result = await self._request(
             "tools/call",
-            {"name": CAPTURE_TOOL, "arguments": {"studio_id": studio_id, "capture_id": capture_id}},
+            {
+                "name": CAPTURE_TOOL,
+                "arguments": {
+                    "studio_id": studio_id,
+                    "capture_id": capture_id,
+                    "datamodel_type": CAPTURE_DATAMODEL,
+                },
+            },
             self._call_seconds,
         )
         for item in (result or {}).get("content") or ():

@@ -120,6 +120,7 @@ PROVIDER = "roblox-studio"
 #: - 2 (#3176): ``gui_state`` ``visible`` reads a screen (a ``ScreenGui``) as enabled.
 #: It stays 2 for R5.39 (#3332): ``play_scenario`` reads exactly what it did. The state read is
 #: its own operation, and its ``ran_with`` names the ``map`` program's digest.
+#: It stays 2 for R5.67 (#3859): a screenshot is evidence and no reading.
 PROVIDER_VERSION = "2"
 OPERATION = "play_scenario"
 #: SIP-0117 R5.39 (#3332): one state of the place's map. Its scenario's setup is the state's

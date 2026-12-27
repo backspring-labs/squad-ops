@@ -2,8 +2,8 @@
 item 4).
 
 Entered at ``RobloxStudioRunner.run`` with a request as a worker is handed it, over the stand-in
-``StudioMCP``, whose ``screen_capture`` answers an image naming its capture and the mode it was
-taken in. The re-encode (macOS ``sips``) is the identity here, so CI runs it. The live play is in
+``StudioMCP``, whose ``screen_capture`` answers an image naming its capture, its view and the mode
+it was taken in. The re-encode (macOS ``sips``) is the identity here, so CI runs it. The live play is in
 the PR.
 """
 
@@ -44,7 +44,8 @@ async def test_each_step_is_screenshot_and_each_screenshot_names_its_play(tmp_pa
     """The plan's done-when, on the stand-in: one screenshot per step, each with the source
     revision, the place's pin, the scenario and the session. Bugs caught: a step left
     unscreenshot; a screenshot named for nothing, which a review can't tie to the play it reads;
-    one taken outside play; a result the requester refuses."""
+    one taken outside play; a result the requester refuses; and a capture that names no view, which
+    Studio refuses since 0.751, or that asks for the editor's and not the player's (#3859)."""
     request = _request()
 
     result = await _runner(_played(tmp_path, captures=True)).run(request)
@@ -60,9 +61,11 @@ async def test_each_step_is_screenshot_and_each_screenshot_names_its_play(tmp_pa
         "setup", 1, "rev_candidate", request.scenario.digest,
     )  # fmt: skip
     assert first["play_session"] and first["place_baseline"] == result.ran_with["place_baseline"]
-    image = next(e for e in result.evidence if e.name == first["name"])
-    assert image.media_type == "image/jpeg"
-    assert base64.b64decode(image.content) == b"JPEG ScreenCapture_setup_1 in Play"
+    images = {e.name: e for e in result.evidence if e.media_type == "image/jpeg"}
+    assert [base64.b64decode(images[s["name"]].content).decode() for s in index["screenshots"]] == [
+        f"JPEG ScreenCapture_{s['phase']}_{s['index']} of Client in Play"
+        for s in index["screenshots"]
+    ]
     assert result_defects(request, result) == []
 
 
