@@ -263,7 +263,9 @@ class Intruders:
 
     def __exit__(self, *_: object) -> None:
         names = [f"{self._d.project}-{name}" for name in self._tries]
-        subprocess.run(["docker", "rm", "--force", *names], capture_output=True, check=False)
+        subprocess.run(
+            ["docker", "rm", "--force", "--volumes", *names], capture_output=True, check=False
+        )
 
     def refused(self) -> dict[str, int]:
         """The server's own count, since its container was last made."""
