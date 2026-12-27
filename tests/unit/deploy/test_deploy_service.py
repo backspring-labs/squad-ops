@@ -271,7 +271,56 @@ def test_a_verification_that_doesnt_match_keeps_the_box_and_names_what_differs(d
     assert refused(d.ask, DEPLOY, C).refusal is Refusal.IN_SERVICE_UNVERIFIED
 
 
+def test_one_service_left_at_another_revision_doesnt_match(d):
+    """Bug caught: a deploy script that passes a service over and still ends well. The images are the
+    record's own and every service is healthy, so only the image's label says that the console, which
+    isn't an agent, runs the revision before."""
+    d.authorize(B)
+    run_deploy = d.world.run_deploy
+
+    def passes_the_console_over(record_id):
+        before = d.world.images["squadops-console"]
+        end = run_deploy(record_id)
+        d.world.images["squadops-console"] = before
+        return end
+
+    d.world.run_deploy = passes_the_console_over
+    record = d.ask(DEPLOY, B)
+    assert record.state is RecordState.WAITING, "its script and its own checks are well"
+
+    read = d.verify(record.record_id)
+    assert read.state is RecordState.NOT_MATCHED
+    wrong = {r["reading"]: r["said"] for r in read.verification.readings if not r["ok"]}
+    assert wrong == {"images": f"squadops-console is labelled {A[:9]}"}
+    # Nothing launches on it, and it is nothing to return to.
+    assert d.world.lease == HeldBy("deploy", record.record_id, True)
+    assert d.current["known_good"]["revision"] == A and d.current["recovery_needed"]
+
+
 # Rolling back.
+
+
+def test_a_deploy_nobody_verified_is_no_ground_for_another_and_a_rollback_leaves_it(d):
+    """Bug caught: a revision taken for known-good because its deploy and its own checks ended well.
+    The next deploy would then stand on it, and the rollback from that would return to it."""
+    d.deployed(B)
+    d.authorize(C)
+    d.authorize(D)
+    unread = d.ask(DEPLOY, C)
+    assert unread.state is RecordState.WAITING
+
+    asked = refused(d.ask, DEPLOY, D)
+    assert asked.refusal is Refusal.IN_SERVICE_UNVERIFIED
+    assert asked.details == {"record_id": unread.record_id, "state": "waiting_for_verification"}
+    assert d.world.head == C and d.world.lease == HeldBy("deploy", unread.record_id, True)
+
+    assert d.current["rollback_returns_to"] == B
+    assert refused(d.ask, ROLLBACK, C).refusal is Refusal.NOT_THE_ROLLBACK_TARGET
+    back = d.verify(d.ask(ROLLBACK, B).record_id)
+    assert back.state is RecordState.VERIFIED
+    assert d.world.head == B
+    assert {d.world.images[n] for n in BUILT} == {f"{n}@bbbb" for n in BUILT}
+    assert d.current["known_good"]["revision"] == B
 
 
 def test_a_rollback_returns_the_known_good_revision_with_nothing_built(d):

@@ -12,7 +12,7 @@ import os
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -25,7 +25,7 @@ from squadops.deploy.models import Action, Caller, Covers, DeployRefused, Record
 from squadops.deploy.readings import HoldAnswer, RuntimeDeploy
 from squadops.deploy.service import DeployService
 from squadops.ports.deploy import RuntimeUnreachable
-from tests.integration.deploy.conftest import SmallDeploy, _postgres_image
+from tests.integration.deploy.conftest import SmallDeploy, _postgres_image, eventually
 
 pytestmark = pytest.mark.docker
 
@@ -64,8 +64,16 @@ class SmallRuntime:
     def __init__(self, deploy: SmallDeploy) -> None:
         self._d = deploy
         self.told: list[str] = []
+        #: The container that runs and answers nothing, once a test made it so.
+        self.hung: str | None = None
 
     def _up(self) -> None:
+        # A rollback removes that container before it makes the next one.
+        if (
+            self.hung
+            and self._d.containers.inspected().get("runtime-api", {}).get("Id") == self.hung
+        ):
+            raise RuntimeUnreachable("the small runtime doesn't answer")
         runtime = self._d.containers.services().get("runtime-api")
         if runtime is None or not runtime.well:
             raise RuntimeUnreachable("the small runtime isn't running")
@@ -124,7 +132,7 @@ class Route:
     """The service on the small deploy, main's two revisions, and those who ask."""
 
     def __init__(self, d: SmallDeploy, tmp_path: Path, host: type[SmallHost]) -> None:
-        self.d, self._keys = d, 0
+        self.d, self._keys, self._tmp = d, 0, tmp_path
         for name, text in _SCRIPTS.items():
             (d.where / name).parent.mkdir(parents=True, exist_ok=True)
             (d.where / name).write_text(text)
@@ -155,9 +163,10 @@ class Route:
             stderr=subprocess.DEVNULL,
         )
         self.runtime = SmallRuntime(d)
+        self.revisions = Revisions(d.shell, clone=clone, deploy=d.where)
         self.host = host(
             shell=d.shell,
-            revisions=Revisions(d.shell, clone=clone, deploy=d.where),
+            revisions=self.revisions,
             containers=d.containers,
             database=d.database,
             runtime=self.runtime,  # type: ignore[arg-type]
@@ -178,6 +187,19 @@ class Route:
         )
         self.service.recover()
 
+    def commit(self, files: Mapping[str, str]) -> str:
+        """Another revision on main, after B, made in a clone of somebody's own."""
+        work = self._tmp / "work"
+        remote = str(self._tmp / "remote.git")
+        subprocess.check_call(["git", "clone", "--quiet", remote, str(work)])
+        for name, text in files.items():
+            (work / name).parent.mkdir(parents=True, exist_ok=True)
+            (work / name).write_text(text)
+        _git(work, "add", "--all")
+        _git(work, "commit", "--quiet", "-m", "C")
+        _git(work, "push", "--quiet", "origin", "HEAD:main")
+        return _git(work, "rev-parse", "HEAD")
+
     def ask(self, action: Action, revision: str):
         self._keys += 1
         key = f"request-{self._keys:04}"
@@ -188,15 +210,19 @@ class Route:
         assert record.state is RecordState.VERIFIED, record.verification
         return record
 
-    def b_is_deployed_over_a(self) -> None:
-        self.service.authorize(OWNER, revision=self.b, covers=Covers.DEPLOY, hours=1)
+    def deployed_over_a(self, revision: str):
+        """A is read and verified, and then this revision is deployed. Nobody has verified it."""
+        self.service.authorize(OWNER, revision=revision, covers=Covers.DEPLOY, hours=1)
         with pytest.raises(DeployRefused) as unverified:
-            self.ask(Action.DEPLOY, self.b)
+            self.ask(Action.DEPLOY, revision)
         assert unverified.value.refusal == "in_service_unverified"
         self.verify(unverified.value.details["record_id"])
-        record = self.ask(Action.DEPLOY, self.b)
+        record = self.ask(Action.DEPLOY, revision)
         assert record.state is RecordState.WAITING, (record.refusal, record.said)
-        self.verify(record.record_id)
+        return record
+
+    def b_is_deployed_over_a(self) -> None:
+        self.verify(self.deployed_over_a(self.b).record_id)
 
     def roll_back_with_a_restore(self):
         """Refused first, with what it would lose. Then with the owner's word."""
@@ -374,3 +400,107 @@ def test_the_same_writer_gets_in_when_the_fence_comes_down_onto_the_old_password
         record = route.roll_back_with_a_restore()
         kept = record.backup.rows["notes"]
         assert "intruder old" in _written(small_deploy)[kept:]
+
+
+def test_a_candidate_whose_checks_pass_and_whose_files_arent_the_commits_doesnt_match(
+    small_deploy, tmp_path
+):
+    """§4, "independent verification". Bug caught: a verification that takes the image's label, or the
+    candidate's own checks, for what the image holds. This one's build changes a file after it was
+    copied in, and its checks print that all is well whatever runs."""
+    route, d = Route(small_deploy, tmp_path, SmallHost), small_deploy
+    built_so = (d.where / "Dockerfile").read_text()
+    change = "RUN echo 'A = 3' > /app/src/squadops/a.py\nENTRYPOINT"
+    candidate = route.commit({"Dockerfile": built_so.replace("ENTRYPOINT", change)})
+
+    record = route.deployed_over_a(candidate)
+    assert (record.steps[-1].step, record.steps[-1].facts["rows"]) == ("checks", [["1", True]])
+    assert d.containers.services()["runtime-api"].revision == candidate[:9]
+
+    read = route.service.verify(VERIFIER, record.record_id)[0]
+
+    assert read.state is RecordState.NOT_MATCHED
+    wrong = {r["reading"]: r["said"] for r in read.verification.readings if not r["ok"]}
+    assert wrong == {"files": "runtime-api: src/squadops/a.py differs from the commit"}
+    now = route.service.current()
+    assert (now["known_good"]["revision"], now["box_held_by"]) == (route.a, record.record_id)
+    assert route.runtime.told[-1] == "not_matched"
+
+
+def test_a_runtime_that_hangs_with_its_session_open_is_stopped_before_anything_is_put_back(
+    small_deploy, tmp_path
+):
+    """§4, "nothing writing, throughout". Bug caught: a runtime that doesn't answer taken for one that
+    has stopped. Its first process is stopped by a signal, so it answers nothing and doesn't end when
+    it is asked to. Its session lives on in another process, and writes a row a second."""
+    d = small_deploy
+    #: The hung container's state and the open sessions, as the rollback puts the first thing back.
+    found: list[tuple[str, str]] = []
+
+    class Watched(SmallHost):
+        def move_tree(self, revision: str) -> None:
+            if route.runtime.hung:
+                found.append((_state(route.runtime.hung), d.sql(_OPEN_SESSIONS, "postgres")))
+            super().move_tree(revision)
+
+    route = Route(d, tmp_path, Watched)
+    route.b_is_deployed_over_a()
+    hung = d.containers.inspected()["runtime-api"]["Id"]
+    subprocess.check_call(["docker", "kill", "--signal", "STOP", hung], stdout=subprocess.DEVNULL)
+    route.runtime.hung = hung
+    before = len(_written(d))
+    assert eventually(lambda: len(_written(d)) > before + 1), "its session went with it"
+    assert _state(hung) == "running" and int(d.sql(_OPEN_SESSIONS, "postgres")) >= 1
+
+    record = route.roll_back_with_a_restore()
+
+    assert record.state is RecordState.WAITING, (record.refusal, record.said)
+    assert found == [("exited", "0")]
+    # The restored database holds the backup's rows, and after them the target's runtime's alone.
+    kept, written = record.backup.rows["notes"], _written(d)
+    assert len(written) > kept and set(written) == {"runtime A"}
+    # The box was taken without the runtime, and is held until somebody verifies.
+    assert route.service.current()["box_held_by"] == record.record_id
+    route.verify(record.record_id)
+    assert route.service.current()["box_held_by"] is None
+
+
+#: Each client's session on the database in service, read from another one.
+_OPEN_SESSIONS = """select count(*) from pg_stat_activity
+where datname = 'squadops' and backend_type = 'client backend'"""
+
+
+def _state(container: str) -> str:
+    asked = ["docker", "inspect", "--format", "{{.State.Status}}", container]
+    return subprocess.check_output(asked, text=True).strip()
+
+
+def test_a_job_inside_the_server_refuses_the_restore(small_deploy, tmp_path):
+    """§4, "every identity that can write is known". Bug caught: a list of writers that knows only who
+    can log in. A scheduler runs inside the server, with no login: pg_cron is a library that the server
+    loads as it starts. This image has no scheduler, so a library that it does have, loaded the same way
+    and with a worker of its own, stands in. That pg_cron itself is named isn't shown here."""
+    route, d = Route(small_deploy, tmp_path, SmallHost), small_deploy
+    route.b_is_deployed_over_a()
+
+    def restart_the_server() -> None:
+        restart = ["docker", "restart", d.database.container]
+        subprocess.check_call(restart, stdout=subprocess.DEVNULL)
+        d.containers.start(["postgres"])
+
+    d.sql("alter system set shared_preload_libraries = 'pg_prewarm'", "postgres")
+    restart_the_server()
+    d.containers.start(["runtime-api"])  # it ended with its session
+    assert d.database.unlisted_writers() == ("server library pg_prewarm",)
+
+    record = route.roll_back_with_a_restore()
+
+    assert (record.state, record.refusal) == (RecordState.FAILED, "writer_unlisted")
+    assert d.sql("select count(*) from _schema_migrations") == "2", "the backup was restored"
+    assert d.database.fence_is_up() and route.service.current()["recovery_needed"]
+
+    d.sql("alter system reset shared_preload_libraries", "postgres")
+    restart_the_server()
+    record = route.ask(Action.ROLLBACK, route.a)
+    assert record.state is RecordState.WAITING, (record.refusal, record.said)
+    assert d.sql("select filename from _schema_migrations") == "0001_first.sql"
