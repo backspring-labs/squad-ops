@@ -33,6 +33,9 @@ Each step is made once. Steps 2, 5 and 6 change the box or the deploy, so each i
 7. **What is in service is verified.** Ask for any deploy. It is refused (`in_service_unverified`), and the
    refusal names the record of what was found. A verifier has it read. When it matches, the route begins.
 
+**The demonstration that accepts the route** (SIP-0119 §4) is made one act at a time with
+`scripts/dev/deploy_route_demonstration.py`. It starts with `status --folder <a new folder>`, which names the next act.
+
 **It listens on this box only,** at port 8010. From another machine, use an SSH tunnel:
 `ssh -L 8010:127.0.0.1:8010 <the box>`.
 

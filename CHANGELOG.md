@@ -35,6 +35,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - Every step is in a journal before it starts. How to recover: `docs/ops/deploy_recovery.md`, which the service serves too.
   - `squadops box deploy-hold release` is the owner's own way to give the box back, after a recovery by hand.
   - `withhold_stored_plays.py --listed` empties the plays that a restore of an older backup brings back.
+  - `scripts/dev/deploy_route_demonstration.py` makes the route's demonstration (SIP-0119 §4) one act at a time, and keeps
+    its record. It prints what the owner or a person on the host does, and does none of that itself.
 - **A counted Campaign can have the inference engine to itself** (#3541, SIP-0109 §24fv). A Campaign's policy may say
   `engine_reserved: true`. While it is live, TensorFold answers the squad and the Campaign's supervisor and refuses every
   other client with `401`, no other cycle is launched beside it, and its record carries the engine's own counts of whom it
