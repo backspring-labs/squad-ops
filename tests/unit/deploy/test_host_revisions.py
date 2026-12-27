@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -95,6 +96,23 @@ def test_the_directory_moves_to_exactly_the_commit_and_runs_no_hook(repos, tmp_p
     assert set(revisions.tree().changes) == {"x", "new file"}
     with pytest.raises(DeployHostError):
         revisions.move_tree(first)
+
+
+def test_what_a_move_brings_can_be_read_by_a_container_with_an_account_of_its_own(repos, tmp_path):
+    """The unit's mask is the service's own (#3879). A file that only the deploy's account can read
+    matches the commit, and leaves an image's `node`, or Grafana, without it."""
+    remote, _, revisions = repos
+    second = _commit(remote, {"infra/grafana/new/board.json": "{}", "infra/evaluator/x.mjs": "1"})
+    before = os.umask(0o077)
+    try:
+        revisions.move_tree(second)
+    finally:
+        os.umask(before)
+    deploy = tmp_path / "deploy" / "infra"
+    assert {
+        name: (deploy / name).stat().st_mode & 0o777
+        for name in ("grafana/new", "grafana/new/board.json", "evaluator/x.mjs")
+    } == {"grafana/new": 0o755, "grafana/new/board.json": 0o644, "evaluator/x.mjs": 0o644}
 
 
 def test_a_migration_declares_its_kind_in_its_first_lines_alone(repos):

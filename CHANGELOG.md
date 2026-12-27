@@ -437,6 +437,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 - **Stopping the deploy service in the middle of a deploy leaves its record `interrupted`, as the design says** (#3863).
   Its unit signalled the step's script and the service at once, so the service recorded the dead script as a failed
   deploy. The service isn't installed anywhere yet.
+- **What a deploy by the deploy service puts on disk can be read by every container that needs it** (#3879). The service's own
+  file mode, which keeps its journal and backups private, was passed on to `git checkout`. So a changed file of the product
+  evaluator, Grafana or Prometheus would have been unreadable there, with its contents matching the commit. The first step
+  of `docs/ops/deploy_route.md` installs what the service needs, too.
 - **The deploy service removes only the kept images that are its own** (#3867). Docker's names are the whole box's, and a
   verification removed every image under `squadops-kept/` that its journal didn't name: another deploy's, or one that a
   person had kept. The name now carries the deploy's Compose project. The service isn't installed anywhere yet.
