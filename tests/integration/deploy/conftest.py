@@ -102,6 +102,43 @@ def _postgres_image() -> str | None:
     return next((x for x in listed.stdout.split() if x.endswith("postgres:15")), None)
 
 
+class OwnVolumes:
+    """The volumes that this project's containers mount, by the engine's own events, since a container
+    that a test removed can't be asked. Nobody else's are read: other projects use the same engine."""
+
+    def __init__(self, project: str, events: Path) -> None:
+        self._project, self._said = project, events
+
+    def __enter__(self) -> OwnVolumes:
+        with self._said.open("w") as said:
+            self._events = subprocess.Popen(
+                ["docker", "events", "--since", str(int(time.time())), "--format", "{{json .}}"]
+                + ["--filter", "type=container", "--filter", "event=create"]
+                + ["--filter", "type=volume", "--filter", "event=mount"],
+                stdout=said,
+            )
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._events.kill()
+        self._events.wait()
+
+    def left(self) -> set[str]:
+        """Those that are there now."""
+        assert self._events.poll() is None, "the engine's events aren't being read"
+        ours, mounted = set(), set()
+        for line in self._said.read_text().splitlines():
+            event = json.loads(line)
+            actor, told = event["Actor"]["ID"], event["Actor"]["Attributes"]
+            # Compose names a container `<id>_<project>-…` while it takes another's place.
+            if event["Type"] == "container" and self._project in told["name"]:
+                ours.add(actor)
+            elif event["Action"] == "mount" and told["container"] in ours:
+                mounted.add(actor)
+        here = subprocess.check_output(["docker", "volume", "ls", "--quiet"], text=True).split()
+        return mounted & set(here)
+
+
 @dataclass
 class SmallDeploy:
     where: Path
@@ -157,13 +194,29 @@ class SmallDeploy:
 
 
 @pytest.fixture
-def small_deploy(tmp_path: Path):
+def image() -> str:
     image = _postgres_image()
     if image is None:
         if os.environ.get("SQUADOPS_REQUIRE_SERVICES") == "1":
             pytest.fail("this needs Docker, with a postgres:15 image")
         pytest.skip("this needs Docker, with a postgres:15 image")
-    project = f"deploytest{secrets.token_hex(4)}"
+    return image
+
+
+@pytest.fixture
+def project(tmp_path: Path):
+    """A small deploy's name. Once it is down, no volume of its containers may be there (#3881)."""
+    name = f"deploytest{secrets.token_hex(4)}"
+    with OwnVolumes(name, tmp_path / "events") as volumes:
+        yield name
+        left = volumes.left()
+        if left:
+            subprocess.run(["docker", "volume", "rm", *left], capture_output=True, check=False)
+        assert not left, f"its containers left {len(left)} volume(s), removed now: {left}"
+
+
+@pytest.fixture
+def small_deploy(tmp_path: Path, image: str, project: str):
     where = tmp_path / project
     password = secrets.token_hex(24)
     files = {
@@ -209,6 +262,14 @@ def small_deploy(tmp_path: Path):
             text=True,
         ).split()
         subprocess.run(["docker", "image", "rm", *kept], capture_output=True, check=False)
+        # A revision that another was built over has no name left, and has Compose's label (#3881).
+        nameless = subprocess.check_output(
+            ["docker", "image", "ls", "--all", "--quiet", "--no-trunc"]
+            + ["--filter", f"label=com.docker.compose.project={project}"],
+            text=True,
+        ).split()
+        if nameless:
+            subprocess.run(["docker", "image", "rm", *nameless], capture_output=True, check=True)
 
 
 def eventually(condition, *, within_s: float = 20.0) -> bool:

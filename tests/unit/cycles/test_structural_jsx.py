@@ -7,6 +7,11 @@ used where a character offset belongs.
 
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
+import sys
+
 import pytest
 
 from squadops.cycles.structural_jsx import (
@@ -339,6 +344,30 @@ class TestANativeFaultKillsTheWorkerNotTheAgent:
 
         monkeypatch.setattr(m, "_in_worker", lambda fn, *a: (False, None))
         assert read(m) == (m.PARSER_DIED if expected == "PARSER_DIED" else expected)
+
+
+_A_PARENT = """
+import os, time
+from squadops.cycles import structural_jsx
+assert structural_jsx.jsx_syntax_error("a.js", "const a = 1\\n") is None
+print(structural_jsx._in_worker(os.getpid)[1], flush=True)
+time.sleep(600)
+"""
+
+
+def test_the_worker_ends_when_its_parent_is_killed():
+    """#3881: three workers and their resource trackers ran on for days after a kill of their
+    parents. Bug caught: a worker that waits on a pipe it holds open itself. The worker and the
+    tracker each hold the output they were started with, so it closes only once both have ended."""
+    parent = subprocess.Popen([sys.executable, "-c", _A_PARENT], stdout=subprocess.PIPE)
+    worker = int(parent.stdout.readline())
+    parent.kill()
+    try:
+        parent.communicate(timeout=10)
+    except subprocess.TimeoutExpired:
+        os.kill(worker, signal.SIGKILL)
+        pytest.fail("the worker outlived its parent by ten seconds")
+    assert parent.returncode == -signal.SIGKILL
 
 
 def _long_module(functions: int) -> str:

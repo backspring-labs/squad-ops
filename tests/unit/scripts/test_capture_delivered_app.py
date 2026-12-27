@@ -406,3 +406,122 @@ def test_a_cycle_built_on_an_accepted_one_is_photographed_whole_never_its_stubs(
     assert count == 2
     assert (out / "src/List.jsx").read_text() == "accepted list\n"
     assert (out / "src/Detail.jsx").read_text() == "capacity detail\n"
+
+
+# --------------------------------------------------------------------------- #
+# #3881: the rebuilt app is removed as the capture ends
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def run_the_capture(tmp_path, monkeypatch):
+    """The capture as it is run, from ``main``, up to the engine and the browser. ``said`` is each
+    command it gives the engine, with whether the app was there at that moment."""
+    app = tmp_path / ".cache" / "squadops-capture" / "cyc_1"
+    said: list[tuple[str, bool]] = []
+
+    def rebuilt(*args):
+        (app / "frontend").mkdir(parents=True)
+        (app / "frontend" / "main.jsx").write_text("x")
+        return 1
+
+    def engine(*args, check=True):
+        said.append((" ".join(args), app.exists()))
+        return ""
+
+    def run(*more: str, fails_at: str | None = None, engine=engine) -> int:
+        def step(name: str, answer=None):
+            def reached(*args, **kwargs):
+                if name == fails_at:
+                    raise SystemExit(f"the {name} failed")
+                return answer
+
+            return reached
+
+        monkeypatch.setattr(capture, "load_manifest", lambda *a: SQUAD)
+        monkeypatch.setattr(capture, "cycle_row", lambda *a: {})
+        monkeypatch.setattr(capture, "reconstruct", rebuilt)
+        monkeypatch.setattr(capture, "boot", step("boot"))
+        monkeypatch.setattr(capture, "shoot", step("photograph", []))
+        monkeypatch.setattr(capture, "sh", engine)
+        monkeypatch.setattr(capture.Path, "home", lambda: tmp_path)
+        argv = ["--cycle", "cyc_1", "--run", "r", "--version", "1.8.2", "--route", "/runs:list"]
+        monkeypatch.setattr(sys, "argv", ["capture", *argv, *more])
+        return capture.main()
+
+    run.app, run.said = app, said
+    return run
+
+
+@pytest.mark.parametrize("fails_at", [None, "boot", "photograph"])
+def test_the_rebuilt_app_goes_once_its_container_has_whatever_happened(run_the_capture, fails_at):
+    """Bugs caught: every captured app kept for good; one kept only when the capture fails, a boot
+    that never came up included; and the files taken from under a container that still serves them."""
+    if fails_at is None:
+        assert run_the_capture() == 0
+    else:
+        with pytest.raises(SystemExit, match=f"the {fails_at} failed"):
+            run_the_capture(fails_at=fails_at)
+    assert not run_the_capture.app.exists()
+    assert run_the_capture.said == [(f"docker rm -f {capture.CONTAINER}", True)]
+
+
+@pytest.mark.parametrize("fails_at", [None, "boot"])
+def test_keep_up_leaves_the_container_and_the_files_it_serves(run_the_capture, fails_at):
+    if fails_at is None:
+        assert run_the_capture("--keep-up") == 0
+    else:
+        with pytest.raises(SystemExit):
+            run_the_capture("--keep-up", fails_at=fails_at)
+    assert (run_the_capture.app / "frontend" / "main.jsx").read_text() == "x"
+    assert run_the_capture.said == []
+
+
+@pytest.mark.parametrize("the_engine_removes_it", [True, False])
+def test_files_that_this_account_cant_remove_are_removed_as_they_were_made_or_named(
+    run_the_capture, monkeypatch, capsys, the_engine_removes_it
+):
+    """The container writes as root, so the account that ran the capture can't delete all of it. Bugs
+    caught: what is left passed over in silence, and an error about it told in place of the failure
+    that the capture ended with."""
+    remove = capture.shutil.rmtree
+
+    def not_ours(path, ignore_errors=False):
+        raise PermissionError(f"not yours: {path}")
+
+    def engine(*args, check=True):
+        if args[1] == "run":
+            assert args[-3:] == ("rm", "-rf", "/x/cyc_1")
+            if not the_engine_removes_it:
+                raise SystemExit("failed: docker run")
+            remove(run_the_capture.app)
+        return ""
+
+    monkeypatch.setattr(capture.shutil, "rmtree", not_ours)
+
+    with pytest.raises(SystemExit, match="the photograph failed"):
+        run_the_capture(fails_at="photograph", engine=engine)
+
+    app = run_the_capture.app
+    assert app.exists() is not the_engine_removes_it
+    assert capsys.readouterr().err == (
+        "" if the_engine_removes_it else f"the rebuilt app stays at {app}: failed: docker run\n"
+    )
+
+
+def test_an_app_that_was_only_partly_copied_isnt_left(vault, tmp_path, monkeypatch):
+    """A disk that fills, or a stop by hand, while the files are copied out of the vault."""
+    for name in ("one", "two"):
+        _artifact(vault, "cyc_1", "run_1", f"art_{name}", f"src/{name}.jsx", "x\n", "t1")
+    out, copy = tmp_path / "app", capture.shutil.copy2
+
+    def fills_up(source, dest):
+        if any(out.rglob("*.jsx")):
+            raise OSError(28, "No space left on device")
+        return copy(source, dest)
+
+    monkeypatch.setattr(capture.shutil, "copy2", fills_up)
+
+    with pytest.raises(OSError, match="No space left"):
+        capture.reconstruct("group_run", "cyc_1", "run_1", out)
+    assert not out.exists()

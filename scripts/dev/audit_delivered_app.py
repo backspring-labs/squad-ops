@@ -36,7 +36,10 @@ support yet; 102.4's relocation subsumes this.
 
 Usage:
     .venv/bin/python scripts/dev/audit_delivered_app.py CYCLE_ID RUN_ID \
-        --contract path/to/contract.yaml [--project group_run]
+        --contract path/to/contract.yaml [--project group_run] [--keep]
+
+The rebuilt app is removed at the end, whatever the verdict, unless ``--keep`` is given (#3881).
+The download caches beside it stay, for the next audit.
 
 Exit 0 = PASS (install, build, boot, every probe). Exit 1 = FAIL, with the
 step and detail on stdout. Exit 2 = auditor error (could not assemble).
@@ -334,7 +337,7 @@ def route_failures(
 async def _audit(args: argparse.Namespace) -> int:
     contract = VerificationContract.from_yaml(Path(args.contract).read_text(encoding="utf-8"))
 
-    from capture_delivered_app import built_on_cycle, cycle_overrides
+    from capture_delivered_app import built_on_cycle, cycle_overrides, remove_app_at_the_end
 
     built_on = built_on_cycle(cycle_overrides(args.project, args.cycle_id))
     files, how = _select_deliverable(args.project, args.cycle_id, args.run_id, built_on)
@@ -353,7 +356,26 @@ async def _audit(args: argparse.Namespace) -> int:
     print(f"assembled {len(files)} files for stack {stack}: {how}")
 
     audit_cycle = f"audit_{args.run_id[:16]}"
-    shutil.rmtree(_AUDIT_ROOT / "cycles" / audit_cycle, ignore_errors=True)
+    app = _AUDIT_ROOT / "cycles" / audit_cycle
+    shutil.rmtree(app, ignore_errors=True)
+    try:
+        return await _stand_up_and_judge(args, contract, stack, files, audit_cycle)
+    finally:
+        # On stderr: whoever keeps the verdict reads the last line of stdout.
+        if args.keep:
+            print(f"the rebuilt app is kept at {app}", file=sys.stderr)
+        else:
+            remove_app_at_the_end(app)
+
+
+async def _stand_up_and_judge(
+    args: argparse.Namespace,
+    contract: VerificationContract,
+    stack: str,
+    files: dict[str, str],
+    audit_cycle: str,
+) -> int:
+    """The app's files written out, installed, built, booted and judged. The exit code."""
     store = WorkspaceStore(_AUDIT_ROOT / "cycles")
     env = get_environment_contract(stack)
     backend = ContainerBackend(
@@ -447,6 +469,11 @@ def main() -> int:
         default=_RENDER_CONTAINER,
         help="the container each declared route is rendered in (#1796): one with a browser and "
         "Node, the qa role's by default",
+    )
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help=f"keep the rebuilt app under {_AUDIT_ROOT}, which is removed as the audit ends",
     )
     return asyncio.run(_audit(parser.parse_args()))
 

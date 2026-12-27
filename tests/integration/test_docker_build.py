@@ -28,99 +28,52 @@ def project_root():
 
 
 @pytest.fixture(scope="module")
-def build_qa_image(project_root):
+def build(project_root):
+    """Build an agent's image under a name. Each image that was built is removed at the end (#3881)."""
+    built = []
+
+    def _build(name, role, *more):
+        result = subprocess.run(
+            ["docker", "build", "-t", name, "--build-arg", f"AGENT_ROLE={role}", *more]
+            + ["-f", "agents/Dockerfile", "."],
+            cwd=project_root,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if result.returncode == 0:
+            built.append(name)
+        return result
+
+    yield _build
+    if built:
+        removed = subprocess.run(
+            ["docker", "rmi", *dict.fromkeys(built)], capture_output=True, text=True, timeout=120
+        )
+        assert removed.returncode == 0, removed.stderr
+
+
+@pytest.fixture(scope="module")
+def build_qa_image(build):
     """Build QA agent Docker image for tests."""
-    result = subprocess.run(
-        [
-            "docker",
-            "build",
-            "-t",
-            "squadops/eve:test",
-            "--build-arg",
-            "AGENT_ROLE=qa",
-            "-f",
-            "agents/Dockerfile",
-            ".",
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    result = build("squadops/eve:test", "qa")
     if result.returncode != 0:
         pytest.skip(f"Docker build failed: {_why(result)}")
     return "squadops/eve:test"
 
 
-@pytest.fixture(scope="module")
-def build_dev_image(project_root):
-    """Build Dev agent Docker image for tests."""
-    result = subprocess.run(
-        [
-            "docker",
-            "build",
-            "-t",
-            "squadops/neo:test",
-            "--build-arg",
-            "AGENT_ROLE=dev",
-            "-f",
-            "agents/Dockerfile",
-            ".",
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    if result.returncode != 0:
-        pytest.skip(f"Docker build failed: {_why(result)}")
-    return "squadops/neo:test"
-
-
 @pytest.mark.integration
-def test_qa_docker_build_succeeds(project_root):
+def test_qa_docker_build_succeeds(build):
     """Test that QA agent Docker build succeeds."""
-    result = subprocess.run(
-        [
-            "docker",
-            "build",
-            "-t",
-            "squadops/eve:test",
-            "--build-arg",
-            "AGENT_ROLE=qa",
-            "-f",
-            "agents/Dockerfile",
-            ".",
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    result = build("squadops/eve:test", "qa")
 
     assert result.returncode == 0, f"Docker build failed: {_why(result)}"
 
 
 @pytest.mark.integration
-def test_dev_docker_build_succeeds(project_root):
+def test_dev_docker_build_succeeds(build):
     """Test that Dev agent Docker build succeeds."""
-    result = subprocess.run(
-        [
-            "docker",
-            "build",
-            "-t",
-            "squadops/neo:test",
-            "--build-arg",
-            "AGENT_ROLE=dev",
-            "-f",
-            "agents/Dockerfile",
-            ".",
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    result = build("squadops/neo:test", "dev")
 
     assert result.returncode == 0, f"Docker build failed: {_why(result)}"
 
@@ -212,29 +165,11 @@ def test_agent_can_start_in_container(build_qa_image):
 
 
 @pytest.mark.integration
-def test_build_hash_propagation(project_root):
+def test_build_hash_propagation(build):
     """Test that build hash is propagated to container labels."""
     test_hash = "test-hash-12345"
 
-    result = subprocess.run(
-        [
-            "docker",
-            "build",
-            "-t",
-            "squadops/hash-test:latest",
-            "--build-arg",
-            "AGENT_ROLE=qa",
-            "--build-arg",
-            f"BUILD_HASH={test_hash}",
-            "-f",
-            "agents/Dockerfile",
-            ".",
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
+    result = build("squadops/hash-test:latest", "qa", "--build-arg", f"BUILD_HASH={test_hash}")
 
     assert result.returncode == 0, f"Docker build failed: {_why(result)}"
 
@@ -253,6 +188,3 @@ def test_build_hash_propagation(project_root):
     )
 
     assert test_hash in inspect_result.stdout, f"Build hash not in labels: {inspect_result.stdout}"
-
-    # Cleanup
-    subprocess.run(["docker", "rmi", "squadops/hash-test:latest"], capture_output=True, timeout=30)

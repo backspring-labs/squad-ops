@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import subprocess
 from datetime import UTC, datetime
 
@@ -11,7 +12,7 @@ import pytest
 from adapters.deploy.database import WRITERS
 from squadops.deploy.models import Backup
 from squadops.ports.deploy import DeployHostError
-from tests.integration.deploy.conftest import SmallDeploy, eventually
+from tests.integration.deploy.conftest import OwnVolumes, SmallDeploy, eventually
 
 pytestmark = pytest.mark.docker
 
@@ -266,3 +267,24 @@ def test_the_hold_is_written_in_the_database_and_read_back(small_deploy):
 
     held = d.database.held_by()
     assert held is not None and (held.deploy_id, held.confirmed) == ("rb-1", False)
+
+
+def test_a_volume_that_its_own_container_leaves_is_named_and_nobody_elses(tmp_path, image):
+    """Each small deploy ends with this reading. Bugs caught: one that can't find a volume whose
+    container is gone, so that dozens were left before anybody counted (#3881); and one that counts
+    another project's, which come and go on the same engine."""
+    project = f"deploytest{secrets.token_hex(4)}"
+    made: dict[str, str] = {}
+    try:
+        with OwnVolumes(project, tmp_path / "events") as volumes:
+            for name in (f"{project}-mine", f"theirs-{secrets.token_hex(4)}"):
+                run = ["docker", "run", "--name", name, "--entrypoint", "true", image]
+                subprocess.check_call(run)
+                shown = ["docker", "inspect", "--format", "{{(index .Mounts 0).Name}}", name]
+                made[name] = subprocess.check_output(shown, text=True).strip()
+                subprocess.check_call(["docker", "rm", name], stdout=subprocess.DEVNULL)
+            assert eventually(lambda: volumes.left() == {made[f"{project}-mine"]}), volumes.left()
+            subprocess.check_call(["docker", "volume", "rm", made.pop(f"{project}-mine")])
+            assert volumes.left() == set()
+    finally:
+        subprocess.run(["docker", "volume", "rm", *made.values()], capture_output=True, check=False)

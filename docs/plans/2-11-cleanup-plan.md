@@ -4,8 +4,8 @@ The owner asked on 2026-12-27 for a thorough review of leftovers (temporary file
 with a plan before anything is done, and for changes that stop the build-up. This page covers the two machines that
 SquadOps is developed on, the Spark and the Mac, and the GitHub repository. Three other sessions checked it.
 
-**Everything here was only read and measured. Nothing is deleted until the owner says so.** Merging this page approves
-no deletion.
+**Done on 2026-12-27,** after an outside review of this page and with the owner's approval of each group. Section 7 has the
+result. Sections 1 to 6 are the plan as it was approved.
 
 ## 1. How it was read
 
@@ -144,3 +144,25 @@ the only copy; a record moves to its lasting place first. Something kept on purp
 **No timer.** Each check runs where the work already happens: at the merge, in the test, at the release, in the doctor.
 
 **Order.** The first five rows stop the build-up and come first. The last three are smaller and follow.
+
+## 7. What was done
+
+| Group, on the Spark | Free space after it |
+|---|---|
+| Before | 447 GiB |
+| The two ended sessions' temporary folders, with 28 worktrees in them | 577 GiB |
+| 102 other worktrees, their branches, the old local branches and six helper processes | 591 GiB |
+| Ten images, 146 empty volumes, a test's volume and network | 594 GiB |
+| Caches, old test files and five stray files | 604 GiB |
+
+- **GitHub:** the 22 branches are gone, each at the tip that was read, and the private copy of section 4 is archived.
+- **The Mac:** 444 to 468 GiB free. Two corrections to section 3: its three unnamed volumes were 46 to 66 MB each, and most
+  of the installers were disk images that failed updates had left mounted, which `rm` can't remove.
+- **Every service was healthy after each group,** and at the end all 436 checks of the code in service passed. The way
+  back, the backups and the stored results are untouched.
+- **Kept, against the list:** the two unnamed volumes that hold something, a test broker's state and a test's metrics,
+  under 1 MB together. The one stuck command, which waits for input and uses nothing.
+- **One outage, which the cleanup didn't cause:** the Docker service crashed at 11:44 ET, before anything was removed, and
+  the deploy was down for about three minutes (#3887).
+- **What section 6 lists is built:** #3883 (the merge script, the hygiene tool, `CLAUDE.md`) and the pull request that adds
+  this section (the doctor's report, the fault planter, and the tools and tests).

@@ -6,6 +6,7 @@ This file contains ONLY shared configuration:
 - pytest hooks for path-based marker assignment
 - the signal guard: no test may signal every process (``pytest_configure``)
 - the checkout a test's subprocess imports: this one (``pytest_configure``)
+- the run's own temporary folder (``temporary_files_are_this_runs_own``)
 - TEST_CONFIG constants
 
 Unit-specific fixtures are in tests/unit/conftest.py
@@ -15,6 +16,7 @@ Part of SIP-0.8.9 Phase 3: conftest.py split.
 """
 
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -114,3 +116,23 @@ def pytest_collection_modifyitems(config, items):
         # Mark slow tests
         if "slow" in item.name or "performance" in item.name:
             item.add_marker(pytest.mark.slow)
+
+
+# =============================================================================
+# Shared Fixtures
+# =============================================================================
+
+
+@pytest.fixture(scope="session", autouse=True)
+def temporary_files_are_this_runs_own(tmp_path_factory):
+    """What the code under test writes to the temporary folder goes into this run's own.
+
+    The executor keeps each run's PRD in ``<temporary folder>/squadops/runs``. That folder belonged to
+    the first account that ran the suite on a host, so 154 tests failed for the second one
+    (2026-12-23). A program that a test starts reads ``TMPDIR``, and this process reads ``tempdir``.
+    """
+    own = str(tmp_path_factory.mktemp("tmp"))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TMPDIR", own)
+        patch.setattr(tempfile, "tempdir", own)
+        yield

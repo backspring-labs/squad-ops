@@ -8,6 +8,7 @@ reads the floor, what restores it, and who removes what (#3581).
 | reader | what it says |
 |---|---|
 | `squadops doctor local-spark --check disk` | Fails under the floor, with the free space, the shortfall, and the size of each directory the profile names (`disk_floor.holders` in `config/profiles/bootstrap/local-spark.yaml`), largest first |
+| `squadops doctor <profile> --check leftovers` | Warns, on any box and above the floor too, about what finished work left: more than 20 worktrees, or any with no commit of the last 14 days, temporary folders of 5 GB or more, unnamed volumes that no container uses, and helper processes that outlived what started them (#3881). It removes nothing |
 | `GET /health/host` | The free space (`host.disk_root_available_bytes`), and `verdicts.disk.state`: `ok` or `below_floor` |
 
 **Without the deploy account's rights on the box** (its container engine, and its home directory), only the second can be

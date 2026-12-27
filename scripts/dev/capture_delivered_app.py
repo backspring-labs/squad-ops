@@ -199,40 +199,59 @@ def delivered_dirs(
     return latest, how
 
 
+def remove_app(app: Path) -> None:
+    """Remove a rebuilt app, or say that it can't be."""
+    if not app.exists():
+        return
+    try:
+        shutil.rmtree(app)
+    except PermissionError:
+        # `npm install` runs as root inside the container, so a capture leaves a root-owned
+        # `node_modules` the host user cannot unlink. Remove it the same way it was created
+        # rather than asking for sudo.
+        sh(
+            "docker",
+            "run",
+            "--rm",
+            "-v",
+            f"{app.parent}:/x",
+            SANDBOX_IMAGE,
+            "rm",
+            "-rf",
+            f"/x/{app.name}",
+        )
+        if app.exists():
+            raise SystemExit(f"could not clear {app} — remove it by hand and re-run") from None
+
+
+def remove_app_at_the_end(app: Path) -> None:
+    """``remove_app`` as the capture or the boot audit ends (#3881). An app that stays is named and
+    not raised: raised here, it would take the place of the failure that the tool is ending with."""
+    try:
+        remove_app(app)
+    except (OSError, SystemExit) as exc:
+        print(f"the rebuilt app stays at {app}: {exc}", file=sys.stderr)
+
+
 def reconstruct(project: str, cycle: str, run: str, out: Path, built_on: str | None = None) -> int:
     """The delivered tree (``delivered_dirs``), copied into ``out``."""
     latest, how = delivered_dirs(project, cycle, run, built_on)
-    if out.exists():
-        try:
-            shutil.rmtree(out)
-        except PermissionError:
-            # `npm install` runs as root inside the container, so a previous capture leaves a
-            # root-owned `node_modules` the host user cannot unlink. Remove it the same way it
-            # was created rather than asking for sudo.
-            sh(
-                "docker",
-                "run",
-                "--rm",
-                "-v",
-                f"{out.parent}:/x",
-                SANDBOX_IMAGE,
-                "rm",
-                "-rf",
-                f"/x/{out.name}",
-            )
-            if out.exists():
-                raise SystemExit(f"could not clear {out} — remove it by hand and re-run") from None
+    remove_app(out)
     print(f"  {how}")
-    for name, art_dir in latest.items():
-        source = art_dir / name
-        if not source.exists():
-            files = [p for p in art_dir.rglob("*") if p.is_file() and p.name != "metadata.json"]
-            if not files:
-                continue
-            source = files[0]
-        dest = out / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, dest)
+    try:
+        for name, art_dir in latest.items():
+            source = art_dir / name
+            if not source.exists():
+                files = [p for p in art_dir.rglob("*") if p.is_file() and p.name != "metadata.json"]
+                if not files:
+                    continue
+                source = files[0]
+            dest = out / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, dest)
+    except BaseException:
+        remove_app_at_the_end(out)  # part of an app is nothing to boot or to keep
+        raise
     return len(latest)
 
 
@@ -572,7 +591,11 @@ def main() -> int:
     p.add_argument("--api-port", type=int, default=8099)
     p.add_argument("--width", type=int, default=1180)
     p.add_argument("--wait", type=int, default=180)
-    p.add_argument("--keep-up", action="store_true", help="leave the container running afterwards")
+    p.add_argument(
+        "--keep-up",
+        action="store_true",
+        help="leave the container running afterwards, and the rebuilt app that it serves",
+    )
     add_browser_argument(p)
     args = p.parse_args()
 
@@ -607,9 +630,9 @@ def main() -> int:
     count = reconstruct(args.project, args.cycle, args.run, app, built_on)
     print(f"reconstructed {count} files of {args.cycle}/{args.run} into {app}")
 
-    boot(app, args.ui_port, args.api_port, args.wait)
-    print(f"app up — ui :{args.ui_port}, api :{args.api_port}")
     try:
+        boot(app, args.ui_port, args.api_port, args.wait)
+        print(f"app up — ui :{args.ui_port}, api :{args.api_port}")
         # Straight to the backend, at its own paths (#2234). The UI port reached it only where the
         # declared path began with the dev proxy's /api: an interface with no base path declares
         # /runs, which the UI port answers from the client router, so the 2.2.1 cut's seed was a
@@ -630,6 +653,7 @@ def main() -> int:
     finally:
         if not args.keep_up:
             sh("docker", "rm", "-f", CONTAINER, check=False)
+            remove_app_at_the_end(app)
 
     print(f"\n{len(written)} screenshot(s) in {assets.relative_to(REPO)}")
     print("Now run build_release_package.py WITHOUT --write, read the verdict, run counts and")

@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **`squadops doctor` says what finished work left on the machine** (#3881; `--check leftovers`). It warns about old
+  worktrees, large temporary folders, unnamed Docker volumes and helper processes without a parent. It removes nothing, and
+  never fails the doctor.
+- **One script plants faults, to show that a test catches a bug** (#3881). `scripts/dev/plant_faults.py` reuses a few copies of
+  the checkout, removes them when it ends, and removes what a killed run left once nothing uses it.
 - **A release is prepared without a shell on the deploy's box** (#3547, SIP-0119 §6.5; `docs/ops/ENGINEERING_RUNBOOK.md` §8.1).
   - The deploy service scans a release's records file for the deploy's secrets, answers by file, line and kind, and keeps a
     clean one under its sha256: `squadops release-files submit`, `show` and `fetch`. The realm has one role more,
@@ -426,6 +431,17 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The process that parses JavaScript and TypeScript ends with the one that started it** (#3881). It waited on a pipe that it
+  held open itself, so it ran on for good when an agent, the runtime or a test run was killed outright.
+- **The release capture removes the app that it rebuilt** (#3881), a failed capture's too, with its container. Each one had
+  stayed under `~/.cache/squadops-capture`. `--keep-up` keeps both.
+- **The boot audit removes the app that it rebuilt** (#3881), a failed audit's too. Each one had stayed under
+  `/tmp/squadops-sandbox-audit`, its dependencies included. `--keep` keeps it. The download caches beside it stay.
+- **A test run keeps the files of its failed tests alone** (#3881), and the integration tests write their temporary files to a
+  folder of their own run, as the unit tests do.
+- **The integration tests leave no image and no volume behind** (#3881). The tests of the agent image's build left two images,
+  and each run of the deploy service's tests left eight more that had lost their names. Its small deploys now each end with
+  a check that no volume of their own containers is there.
 - **A play's screenshots are taken again on Roblox Studio 0.751** (#3859, SIP-0117 R5.67). Studio's update made its
   screenshot tool require the view by name, and refused every capture without it. The worker asks for the player's view
   now. The checks of a play were never affected, and the worker needs no new qualification.
