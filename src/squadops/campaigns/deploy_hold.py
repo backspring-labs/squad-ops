@@ -212,8 +212,9 @@ class DeployHoldResult:
 
 
 class DeployHoldRefused(Exception):
-    """The change was refused. ``entry`` is its row, recorded first, except for a key that was
-    used for another change, which has no row of its own (``seq`` 0)."""
+    """The change was refused. ``entry`` is its row, recorded first. A key has one row, so two
+    refusals of a key that was used before have none of their own (``seq`` 0): it was used for
+    another change, or its confirm is of a hold that has ended since."""
 
     def __init__(self, entry: DeployHoldEntry) -> None:
         super().__init__(f"{entry.operation} refused: {entry.refusal}")
@@ -270,10 +271,12 @@ def replayed(
     now: datetime,
 ) -> DeployHoldResult | None:
     """What a key that was used before answers, or ``None`` for one that wasn't: its own row again
-    when the change is the same, a refused one included.
+    when the change is the same, a refused one included. A confirm's success says that the deploy has
+    the box, so it is answered again only for as long as the hold it confirmed is the box's (#3848).
 
     Raises:
-        DeployHoldRefused: the row was a refusal, or the key was used for another change.
+        DeployHoldRefused: the row was a refusal, the key was used for another change, or the hold it
+            confirmed has ended.
     """
     if prior is not None and _asked(prior) != _asked(change):
         raise DeployHoldRefused(
@@ -283,4 +286,10 @@ def replayed(
         return None
     if prior.refusal is not None:
         raise DeployHoldRefused(prior)
+    if change.operation is DeployHoldOperation.CONFIRM:
+        ended, reasons = deploy_hold_refusal(
+            change, current, now, runs_in_flight=(), live_campaigns=()
+        )
+        if ended is not None:
+            raise DeployHoldRefused(deploy_hold_entry(change, 0, now, ended, reasons))
     return DeployHoldResult(prior, True, current)

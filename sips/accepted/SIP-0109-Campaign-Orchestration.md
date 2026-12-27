@@ -9466,6 +9466,9 @@ operator's: that one ends by itself within the hour, and a deploy that failed wo
    - Two requests for one deploy at the same moment: whichever settles the acquisition first settles it for both. A hold
      that one of them gave back is refused to the other.
    - A hold that ended before anybody confirmed it is refused to a request that comes back for it (`not_hold_holder`).
+     So is one that was confirmed and has ended since (2026-12-26, #3848, from the outside review's second reading of
+     #3840): the request sent again was answered from the log as holding a box that somebody else had by then. That
+     refusal has no row, since its key has one already. It is an event of the security audit.
 
    The outside review of #3840 (2026-12-26) found the first design wrong here. It remembered nothing of the second
    reading, so a request that was sent again was answered with success although that reading had never been made.
