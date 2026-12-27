@@ -50,7 +50,7 @@ The Mac's session read and wrote this part. 443 GB are free.
 |---|---|---|
 | Three worktrees: `squad-ops-3466`, `squad-ops-3475` and one for a game Project | 1.6 GB | Clean and merged; no ignored files but caches; no process or container in them |
 | 20 local branches | small | None has a commit that its merged pull request lacks |
-| 94 old test images, most of them 10 to 14 months old | 7 GB | No container uses them |
+| 94 old test images under 97 tags, most of them 10 to 14 months old | 7 GB | No container uses them, stopped ones included, and none shares an id with an image that stays. Pages under `docs/retro/` cite three of them, and only tell what happened then |
 | Five evaluator tags (`-2`, `-5` to `-8`) and the sandbox tag `fastapi-react-1.4-dev` | under 4.4 GB | Neither the deployed commit nor the one before names them |
 | Eight volumes of agent memory and three unnamed ones | 1 MB | #2735 took the eight out of compose. They are archived first |
 | Helper processes of three deleted worktrees, and one old `tail` | none | Their folders are gone |
@@ -66,8 +66,10 @@ with the Mac's deployment of that day.
 folder; the database dumps, session records and the worker's settings.
 
 **Shared by every project on the Mac, and in this plan only:** Docker's build cache (32 GB), package caches (about
-12 GB), Docker Desktop installers that were never applied (13 GB) and Ollama's models (44 GB). The installers can go. The
-rest stays unless the owner says otherwise.
+12 GB), Docker Desktop installers that were never applied (13 GB) and Ollama's models (44 GB). The installers can go: six
+downloads, all newer than the installed version, that Docker Desktop made for its own updates. Unless the owner updates it
+first, it downloads the newest again, and an update restarts every container on the Mac. The rest stays unless the owner
+says otherwise.
 
 ## 4. GitHub: 22 branches go
 
@@ -83,6 +85,10 @@ Each goes only if its tip is still the commit read on 2026-12-27.
 
 **Stays:** `experiment/1966-risk-first`, because `docs/plans/verification-sets/2-4-0-risk-first-qa-ab-preregistration.md`
 cites its commit, and the draft #2848. Draft releases, Actions caches and expired artifacts are already clean.
+
+**What is gone for good after the 2.11.0 cut,** when the backup is deleted: `feat/vllm-arm` and
+`fix/1087-root-tables-react-store`, which never had a pull request, and the old local drafts and abandoned worktrees of
+section 2. GitHub keeps the commits of a pull request, closed ones included, so the others stay readable there.
 
 **The owner's decision:** archive the private copy of a product whose last Cycle ran on 2026-11-10. No session uses it.
 It is never deleted, since release packages cite it.
@@ -101,8 +107,9 @@ It is never deleted, since release packages cite it.
 5. **The temporary folder** after its worktrees, at low disk priority. Root owns some of its files; a throwaway container
    that sees only that folder removes them.
 6. **Docker by name,** with the forms that refuse: no `--force`, no `prune`.
-7. **Never during a Campaign,** and the operator is told before it starts. After each group: every container healthy, the
-   API answering, `squadops doctor`.
+7. **Never during a Campaign,** and the operator is told before it starts. On the Mac, the other projects' sessions are told
+   before images, volumes or test folders go, since their containers share Docker and the temporary area. After each
+   group: every container healthy, the API answering, `squadops doctor`.
 
 ## 6. What made the leftovers, and what changes
 
@@ -112,7 +119,7 @@ It is never deleted, since release packages cite it.
 | **A merge leaves the worktree.** `gh pr merge --delete-branch` can't delete a branch that a worktree holds. That is 94 worktrees | `safe_merge.sh` removes the merged branch's worktree itself, with the hygiene tool's code: only if it's clean, has no ignored files beyond caches, isn't locked and isn't the folder it runs from. Otherwise it prints the command |
 | **A pull request closed as replaced leaves its branch.** GitHub deletes a branch only when its own pull request merges | `gh pr close <n> --delete-branch`, once its replacement has merged. A line in `CLAUDE.md` |
 | **The audit and screenshot tools keep every app they rebuild** | Each removes its app at the end, unless asked to keep it |
-| **Tests leave files and volumes.** #3756 fixed the unit tests on 2026-12-23 | The same fixture for `tests/integration`; pytest keeps the files of failed tests only; the deploy tests fail if they end with more volumes than they started with |
+| **Tests leave files and volumes.** #3756 fixed the unit tests on 2026-12-23 | The same fixture for `tests/integration`; pytest keeps the files of failed tests only; the deploy tests fail if they end with more volumes than they started with; `test_docker_build.py` removes the two images it builds |
 | **The JSX parse helper outlives a killed parent.** Both machines have three pairs, the oldest 40 days old | The helper ends when its parent does |
 | **The hygiene tool misses cases** | It fetches the pull request's head before it judges, knows branches fetched by number, lists ignored files, and names worktrees that a container or a process uses. Release step 8 already runs it |
 | **Nobody sees it grow** | `squadops doctor` reports old worktrees, large temporary folders, unnamed volumes and helpers without a parent. It only reports |
