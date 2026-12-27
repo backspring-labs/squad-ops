@@ -30,8 +30,12 @@ Each step is made once. Steps 2, 5 and 6 change the box or the deploy, so each i
 5. **The unit:** `scripts/dev/ops/install_host_unit.sh squadops-deployer`, from the clone. It needs `sudo`.
 6. **Its role in the database** is made at its first use: `squadops_recovery`, a superuser with no
    password, which the network refuses and only the database container's own socket lets in.
-7. **What is in service is verified.** Ask for any deploy. It is refused (`in_service_unverified`), and the
-   refusal names the record of what was found. A verifier has it read. When it matches, the route begins.
+7. **What is in service is verified.** Ask for a deploy of a revision that the owner has authorized. It is refused
+   (`in_service_unverified`), and the refusal names the record of what was found. A verifier has it read. When it
+   matches, the route begins. Without an authorization the refusal is `not_authorized`, and nothing is found.
+
+**The demonstration that accepts the route** (SIP-0119 §4) is made one act at a time with
+`scripts/dev/deploy_route_demonstration.py`. It starts with `status --folder <a new folder>`, which names the next act.
 
 **It listens on this box only,** at port 8010. From another machine, use an SSH tunnel:
 `ssh -L 8010:127.0.0.1:8010 <the box>`.
@@ -105,6 +109,8 @@ Everything is in the state directory, which only the service's account may enter
 | The realm's public keys, for a start while the realm is down | `realm-keys.json` |
 | The last 20 release files that held no secret | `release-files/` |
 
-The images of the two verified revisions are kept under the tags `squadops-kept/<service>:known-good-<revision>`.
+The images of the two verified revisions are kept under the tags
+`squadops-kept/<compose project>/<service>:known-good-<revision>`. The service removes only tags of that form, for its
+own project.
 A database that a restore replaced is kept as `squadops_before_restore_<time>`. Nothing removes one by
 itself: it is dropped by the owner's word, once nothing in it is wanted.

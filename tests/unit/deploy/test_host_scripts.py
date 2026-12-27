@@ -9,9 +9,10 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from adapters.deploy.compose_host import rows_printed
+from adapters.deploy.compose_host import ComposeHost, rows_printed
 from adapters.deploy.factory import own_directory
 from adapters.deploy.runtime import RuntimeClient
+from adapters.deploy.shell import Shell
 from squadops.deploy.models import Caller
 from squadops.deploy.readings import CheckRow
 from squadops.ports.deploy import DeployHostError, RuntimeUnreachable
@@ -45,6 +46,34 @@ def test_a_directory_somebody_else_may_enter_isnt_taken(tmp_path):
     made.chmod(0o750)
     with pytest.raises(PermissionError, match="isn't this account's alone"):
         own_directory(made)
+
+
+def test_a_script_is_given_each_word_whole_and_no_shell_reads_it(tmp_path):
+    """The service lets nothing like this through. Bug caught: a script's words put together into one
+    command, which a shell takes apart again."""
+    script = tmp_path / "scripts/dev/ops/record_deploy.sh"
+    script.parent.mkdir(parents=True)
+    script.write_text('#!/bin/sh\nprintf "<%s>\\n" "$#" "$1" "$SOURCE_HASH" > said.txt\n')
+    script.chmod(0o755)
+    host = ComposeHost(
+        shell=Shell(lambda: ()),
+        deploy=tmp_path,
+        clone=tmp_path,
+        logs=tmp_path / "logs",
+        bootstrap_profile="none",
+        **dict.fromkeys(
+            ("revisions", "containers", "database", "runtime", "environment", "rehearsal")
+        ),
+    )
+
+    host.write_runtime_record("dpl-1; touch planted", "`touch a`")
+
+    assert (tmp_path / "said.txt").read_text().splitlines() == [
+        "<1>",
+        "<rolled back to `touch a` (dpl-1; touch planted)>",
+        "<`touch a`>",
+    ]
+    assert {p.name for p in tmp_path.iterdir()} == {"scripts", "logs", "said.txt"}
 
 
 class Answers:

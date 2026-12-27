@@ -3,6 +3,9 @@
 A Compose project under a name of its own, with nothing published on the host: a Postgres, and a
 "runtime" that reads its password from the secret file, applies its migrations and holds a session,
 as the real one does. Its "Prefect" takes the password from its environment, as that one does.
+
+Both run on the Postgres image, which declares a volume, and no image of the real deploy that a rollback
+removes does. So each has memory mounted there, or every container made here would leave a volume.
 """
 
 from __future__ import annotations
@@ -35,10 +38,12 @@ services:
     build: {{context: ., args: {{SOURCE_HASH: "${{SOURCE_HASH:-unknown}}"}}}}
     secrets: [db_password]
     healthcheck: {{test: ["CMD", "test", "-e", "/tmp/connected"], interval: 1s, retries: 30}}
+    tmpfs: ["/var/lib/postgresql/data"]
   prefect-server:
     image: {image}
     environment: {{PGPASSWORD: "${{POSTGRES_PASSWORD:?}}"}}
     entrypoint: ["bash", "-c", "psql -qX -h postgres -U squadops -d squadops -c 'select 1' && exec sleep infinity"]
+    tmpfs: ["/var/lib/postgresql/data"]
 volumes: {{pgdata: {{}}}}
 secrets: {{db_password: {{file: ./secrets/db_password.txt}}}}
 """
@@ -199,7 +204,8 @@ def small_deploy(tmp_path: Path):
         deploy.compose("--profile", "*", "down", "--volumes", "--remove-orphans", "--timeout", "2")
         kept = subprocess.check_output(
             ["docker", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}"]
-            + ["--filter", f"reference={project}-*"],
+            + ["--filter", f"reference={project}-*"]
+            + ["--filter", f"reference=squadops-kept/{project}/*"],
             text=True,
         ).split()
         subprocess.run(["docker", "image", "rm", *kept], capture_output=True, check=False)

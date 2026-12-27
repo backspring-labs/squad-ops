@@ -35,6 +35,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   - Every step is in a journal before it starts. How to recover: `docs/ops/deploy_recovery.md`, which the service serves too.
   - `squadops box deploy-hold release` is the owner's own way to give the box back, after a recovery by hand.
   - `withhold_stored_plays.py --listed` empties the plays that a restore of an older backup brings back.
+  - `scripts/dev/deploy_route_demonstration.py` makes the route's demonstration (SIP-0119 §4) one act at a time, and keeps
+    its record. It prints what the owner or a person on the host does, and does none of that itself.
 - **A counted Campaign can have the inference engine to itself** (#3541, SIP-0109 §24fv). A Campaign's policy may say
   `engine_reserved: true`. While it is live, TensorFold answers the squad and the Campaign's supervisor and refuses every
   other client with `401`, no other cycle is launched beside it, and its record carries the engine's own counts of whom it
@@ -432,6 +434,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   release's records and the Campaign log archive now, by line: write it as `# label: key`, or take it out.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
+- **Stopping the deploy service in the middle of a deploy leaves its record `interrupted`, as the design says** (#3863).
+  Its unit signalled the step's script and the service at once, so the service recorded the dead script as a failed
+  deploy. The service isn't installed anywhere yet.
+- **The deploy service removes only the kept images that are its own** (#3867). Docker's names are the whole box's, and a
+  verification removed every image under `squadops-kept/` that its journal didn't name: another deploy's, or one that a
+  person had kept. The name now carries the deploy's Compose project. The service isn't installed anywhere yet.
+- **A deploy's record names what its failed or interrupted step found** (#3870): the writer that isn't on the list, the
+  session that is open, the services as they were when the deploy service came back. Its route serves it as `found`, and
+  `squadops deploys show` prints it. It was in the service's journal alone, which takes a shell on the box to read.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
   of a pause was answered 200 and held nothing, so the supervisor's resume set the Campaign running again. Any pause the
   owner makes now holds until the owner's own resume, and a pause that lands while a resume is being judged isn't

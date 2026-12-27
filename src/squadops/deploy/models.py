@@ -262,6 +262,8 @@ class DeployRecord:
     last_at: datetime | None = None
     refusal: Refusal | None = None
     said: str = ""
+    #: What ``said`` is about, by name: the writer that isn't listed, the services still running.
+    found: Mapping[str, Any] = field(default_factory=dict)
     authorization_id: str | None = None
     steps: tuple[StepRun, ...] = ()
     #: Whether a step that changes what is in service has begun.
