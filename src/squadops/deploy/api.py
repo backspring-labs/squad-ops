@@ -138,6 +138,7 @@ class RecordOut(BaseModel):
     state: RecordState
     refusal: Refusal | None
     said: str
+    found: dict[str, Any]
     requested_by: Person
     requested_at: datetime
     authorization_id: str | None
@@ -159,6 +160,7 @@ class RecordOut(BaseModel):
             state=r.state,
             refusal=r.refusal,
             said=r.said,
+            found=dict(r.found),
             requested_by=Person.of(r.requested_by),
             requested_at=r.requested_at,
             authorization_id=r.authorization_id,

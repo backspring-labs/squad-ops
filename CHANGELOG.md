@@ -421,6 +421,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A deploy's record names what its failed or interrupted step found** (#3870): the writer that isn't on the list, the
+  session that is open, the services as they were when the deploy service came back. Its route serves it as `found`, and
+  `squadops deploys show` prints it. It was in the service's journal alone, which takes a shell on the box to read.
 - **A blank reason on the operator's lease of the box is refused as an unreadable request** (#3532). It answered with a
   server error.
 - **The owner's pause holds a Campaign that the supervisor had already paused** (#3811, SIP-0109 §24fo). A pause on top
