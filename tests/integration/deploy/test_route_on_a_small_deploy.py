@@ -499,6 +499,7 @@ def test_a_job_inside_the_server_refuses_the_restore(small_deploy, tmp_path):
     record = route.roll_back_with_a_restore()
 
     assert (record.state, record.refusal) == (RecordState.FAILED, "writer_unlisted")
+    assert record.found == {"writers": ["server library pg_prewarm"]}
     assert d.sql("select count(*) from _schema_migrations") == "2", "the backup was restored"
     assert d.database.fence_is_up() and route.service.current()["recovery_needed"]
 
