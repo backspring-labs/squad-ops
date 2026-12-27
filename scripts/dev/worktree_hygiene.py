@@ -16,8 +16,9 @@ Previews by default. ``--apply``, for each worktree whose work is merged:
 
 Then it deletes the merged branches no worktree holds and prunes worktree entries whose
 directory is gone. Nothing is touched if it has uncommitted work, an open PR, a PR closed
-unmerged, commits its merged PR did not carry, a real ``data/``, or a lock. Each of those is
-named with its reason.
+unmerged, commits its merged PR did not carry, a real ``data/``, a lock, an ignored file that
+isn't a cache (``git worktree remove`` deletes those without a word), a process or container that
+uses it, or a branch on which nothing has begun. Each of those is named with its reason. What can't be read counts as in use.
 
 "Merged" is read from the branch's PR, because a squash merge leaves the branch off main's
 history. A branch with no PR, or a detached worktree, is merged only if its head is on the
@@ -26,6 +27,13 @@ base (``origin/main``, else ``main``).
     python scripts/dev/worktree_hygiene.py
     python scripts/dev/worktree_hygiene.py --apply \\
         --archive-root ~/squadops-deploy-logs/worktree-var-archive
+
+``--retire BRANCH`` is for the moment after a merge, and ``safe_merge.sh`` calls it: the same
+judgement for one branch and its worktree (#3881). It archives nothing, so it also keeps a
+worktree with records under ``var/`` that the main checkout lacks. It exits 0 either way: the
+merge is done, and what stays is named.
+
+    python scripts/dev/worktree_hygiene.py --retire fix/1234-a-name
 """
 
 from __future__ import annotations
@@ -33,6 +41,7 @@ from __future__ import annotations
 import argparse
 import filecmp
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -51,6 +60,21 @@ RECORDS_DIR = "var"
 DATA_DIR = "data"
 BASE_BRANCH = "main"
 
+#: What Python's tools write into a checkout and write again. A file in one of these folders that
+#: the tool doesn't write (a settings file, a note) isn't a cache, so each name is matched whole.
+_CACHE_FILE = re.compile(
+    r"""(?:^|/)(?:
+        __pycache__/[^/]+\.pyc(?:\.\d+)?
+      | \.pytest_cache/(?:CACHEDIR\.TAG|README\.md|\.gitignore|v/cache/[a-z]+)
+      | \.ruff_cache/(?:CACHEDIR\.TAG|\.gitignore|[\d.]+/\d+)
+      | \.mypy_cache/(?:CACHEDIR\.TAG|\.gitignore|missing_stubs|[\d.]+/.+\.(?:json|ff|db(?:-\w+)?))
+      | [^/]+\.egg-info/(?:PKG-INFO|[A-Za-z_-]+\.txt)
+    )$""",
+    re.VERBOSE,
+)
+#: A branch made by fetching a pull request by its number, which no pull request is headed by.
+_BY_NUMBER = re.compile(r"(?:pr|review)[-/](\d+)")
+
 
 @dataclass(frozen=True)
 class PullRequest:
@@ -60,6 +84,14 @@ class PullRequest:
 
 
 PrLookup = Callable[[str], "PullRequest | None"]
+
+
+@dataclass(frozen=True)
+class Use:
+    """A path that something running, or a container, holds."""
+
+    path: str
+    by: str
 
 
 @dataclass(frozen=True)
@@ -128,7 +160,18 @@ def gh_pr_lookup(main: Path) -> PrLookup:
                 f"gh pr list --head {branch} failed: {proc.stderr.strip()} — a squash merge is "
                 "recognised only by its PR, so nothing is judged without it"
             )
-        return pick_pr(json.loads(proc.stdout or "[]"))
+        found = pick_pr(json.loads(proc.stdout or "[]"))
+        by_number = _BY_NUMBER.fullmatch(branch)
+        if found is None and by_number:
+            shown = subprocess.run(
+                ["gh", "pr", "view", by_number[1], "--json", "number,state,headRefOid"],
+                cwd=main,
+                capture_output=True,
+                text=True,
+            )
+            # A number that no pull request has is only a name: the branch is judged as any other.
+            found = pick_pr([json.loads(shown.stdout)]) if shown.returncode == 0 else None
+        return found
 
     return lookup
 
@@ -173,6 +216,17 @@ def is_ancestor(main: Path, commit: str, of: str) -> bool:
     return git("merge-base", "--is-ancestor", commit, of, cwd=main, check=False).returncode == 0
 
 
+def carried(main: Path, head: str, pr: PullRequest) -> bool:
+    """Whether the pull request's own head holds ``head``. The clone lacks that commit when
+    somebody pushed to the pull request from elsewhere, and git then answers as if it were not an
+    ancestor: a branch that lacks nothing read as one with commits of its own (#3881)."""
+    if head == pr.head_oid:
+        return True
+    if git("cat-file", "-e", f"{pr.head_oid}^{{commit}}", cwd=main, check=False).returncode != 0:
+        git("fetch", "-q", "origin", f"pull/{pr.number}/head", cwd=main, check=False)
+    return is_ancestor(main, head, pr.head_oid)
+
+
 def merged(
     main: Path, base: str, branch: str | None, head: str, pr_lookup: PrLookup
 ) -> tuple[bool, str]:
@@ -182,11 +236,7 @@ def merged(
         if pr.state == "OPEN":
             return False, f"{tag} is open"
         if pr.state == "MERGED":
-            if (
-                head == pr.head_oid
-                or is_ancestor(main, head, pr.head_oid)
-                or is_ancestor(main, head, base)
-            ):
+            if carried(main, head, pr) or is_ancestor(main, head, base):
                 return True, f"{tag} merged"
             return False, f"{tag} merged, but the branch has commits it did not carry"
         if is_ancestor(main, head, base):
@@ -227,49 +277,131 @@ def within_roots(main: Path, path: Path) -> bool:
     return resolved.parent == root.parent or (root / ".claude" / "worktrees") in resolved.parents
 
 
+def strays(worktree: Path) -> list[str]:
+    """The ignored files that ``git worktree remove`` would delete and nothing makes again.
+    ``var/`` and ``data/`` have rules of their own."""
+    listed = git(
+        "ls-files", "-z", "--others", "--ignored", "--exclude-standard", cwd=worktree
+    ).stdout.split("\0")
+    own_rule = (RECORDS_DIR, DATA_DIR)
+    return [
+        f for f in listed if f and f.split("/")[0] not in own_rule and not _CACHE_FILE.search(f)
+    ]
+
+
+def read_uses() -> list[Use] | None:
+    """What this account's processes have open or work in, and what each container, stopped ones
+    too, mounts or was started from. ``None`` when either can't be read, which is not "nothing".
+
+    A working directory alone isn't enough: a process elsewhere can hold a file in the worktree
+    open (the outside review of 2026-12-27). Another account's processes aren't seen here."""
+    if shutil.which("lsof") is None:
+        return None
+    # lsof exits 1 when it couldn't read some file, with every line that it could read.
+    opened = subprocess.run(["lsof", "-nPw", "-Fpcn"], capture_output=True, text=True)
+    if not opened.stdout:
+        return None
+    uses: list[Use] = []
+    pid = command = ""
+    for line in opened.stdout.splitlines():
+        kind, value = line[:1], line[1:]
+        if kind == "p":
+            pid = value
+        elif kind == "c":
+            command = value
+        elif kind == "n" and value.startswith("/"):
+            uses.append(Use(value, f"process {pid} ({command})"))
+    if shutil.which("docker") is None:
+        return uses
+    listed = subprocess.run(["docker", "ps", "-aq"], capture_output=True, text=True)
+    if listed.returncode != 0:
+        return None
+    if not listed.stdout.split():
+        return uses
+    shown = subprocess.run(
+        ["docker", "inspect", *listed.stdout.split()], capture_output=True, text=True
+    )
+    if shown.returncode != 0:
+        return None
+    for container in json.loads(shown.stdout):
+        by = f"container {container['Name'].lstrip('/')}"
+        labels = container["Config"].get("Labels") or {}
+        started_from = labels.get("com.docker.compose.project.working_dir")
+        mounted = [mount.get("Source") for mount in container.get("Mounts") or []]
+        uses += [Use(str(Path(path).resolve()), by) for path in (started_from, *mounted) if path]
+    return uses
+
+
+def used_by(worktree: Path, uses: Sequence[Use] | None) -> str | None:
+    if uses is None:
+        return "whether something uses it couldn't be read (lsof, docker)"
+    root = worktree.resolve()
+    inside = sorted({u.by for u in uses if Path(u.path).is_relative_to(root)})
+    if not inside:
+        return None
+    more = f" and {len(inside) - 3} more" if len(inside) > 3 else ""
+    return f"in use by {', '.join(inside[:3])}{more}"
+
+
+def why_kept(worktree: Path, uses: Sequence[Use] | None) -> str | None:
+    """Why a worktree whose work is merged stays all the same, or ``None``."""
+    left = strays(worktree)
+    if left:
+        more = ", …" if len(left) > 3 else ""
+        return f"{len(left)} ignored files that aren't caches: {', '.join(left[:3])}{more}"
+    return used_by(worktree, uses)
+
+
+def judge(
+    main: Path, base: str, wt: Worktree, pr_lookup: PrLookup, uses: Sequence[Use] | None
+) -> WorktreeFinding:
+    if not within_roots(main, wt.path):
+        return WorktreeFinding(
+            wt,
+            False,
+            "outside this checkout's worktree roots (beside it, or .claude/worktrees/): "
+            "another tool's, or remove it by hand",
+        )
+    if wt.prunable:
+        return WorktreeFinding(wt, True, "its directory is gone (prune)")
+    if wt.locked:
+        return WorktreeFinding(wt, False, "locked")
+    if wt.branch and is_ancestor(main, wt.head, base) and pr_lookup(wt.branch) is None:
+        # A squash merge always leaves a PR, so this isn't merged work: it's a worktree somebody has
+        # just made, and removing it would take the folder from under them.
+        return WorktreeFinding(
+            wt, False, "a branch with no PR and no commit of its own: work that hasn't begun"
+        )
+    dirty = git("status", "--porcelain", cwd=wt.path).stdout.splitlines()
+    if dirty:
+        return WorktreeFinding(wt, False, f"uncommitted work in {len(dirty)} paths")
+    data_files = _real_dir_with_files(wt.path / DATA_DIR)
+    if data_files:
+        return WorktreeFinding(
+            wt, False, f"a real {DATA_DIR}/ with {data_files} files; move it by hand"
+        )
+    ok, reason = merged(main, base, wt.branch, wt.head, pr_lookup)
+    kept = why_kept(wt.path, uses) if ok else None
+    if kept:
+        ok, reason = False, f"{reason}, but {kept}"
+    records = wt.path / RECORDS_DIR
+    found = (
+        record_files(records, main / RECORDS_DIR)
+        if records.is_dir() and not records.is_symlink()
+        else []
+    )
+    return WorktreeFinding(wt, ok, reason, found)
+
+
 def survey(main: Path, pr_lookup: PrLookup) -> tuple[list[WorktreeFinding], list[BranchFinding]]:
     base = base_ref(main)
+    uses = read_uses()
     trees: list[WorktreeFinding] = []
     held = {git("branch", "--show-current", cwd=main).stdout.strip()}
     for wt in list_worktrees(main):
         if wt.branch:
             held.add(wt.branch)
-        if not within_roots(main, wt.path):
-            trees.append(
-                WorktreeFinding(
-                    wt,
-                    False,
-                    "outside this checkout's worktree roots (beside it, or .claude/worktrees/): "
-                    "another tool's, or remove it by hand",
-                )
-            )
-            continue
-        if wt.prunable:
-            trees.append(WorktreeFinding(wt, True, "its directory is gone (prune)"))
-            continue
-        if wt.locked:
-            trees.append(WorktreeFinding(wt, False, "locked"))
-            continue
-        dirty = git("status", "--porcelain", cwd=wt.path).stdout.splitlines()
-        if dirty:
-            trees.append(WorktreeFinding(wt, False, f"uncommitted work in {len(dirty)} paths"))
-            continue
-        data_files = _real_dir_with_files(wt.path / DATA_DIR)
-        if data_files:
-            trees.append(
-                WorktreeFinding(
-                    wt, False, f"a real {DATA_DIR}/ with {data_files} files; move it by hand"
-                )
-            )
-            continue
-        ok, reason = merged(main, base, wt.branch, wt.head, pr_lookup)
-        records = wt.path / RECORDS_DIR
-        found = (
-            record_files(records, main / RECORDS_DIR)
-            if records.is_dir() and not records.is_symlink()
-            else []
-        )
-        trees.append(WorktreeFinding(wt, ok, reason, found))
+        trees.append(judge(main, base, wt, pr_lookup, uses))
 
     branches: list[BranchFinding] = []
     refs = git(
@@ -330,6 +462,57 @@ def check_archive_root(archive_root: Path, main: Path, trees: Sequence[WorktreeF
             )
 
 
+def remove(main: Path, wt: Worktree) -> str | None:
+    """Remove one worktree and its branch, or say why not. What it holds and what uses it is read
+    again here: the survey is of a moment ago, and a sweep of a hundred takes minutes."""
+    kept = why_kept(wt.path, read_uses())
+    if kept:
+        return kept
+    removed = git("worktree", "remove", str(wt.path), cwd=main, check=False)
+    if removed.returncode != 0:
+        return removed.stderr.strip()
+    if wt.branch:
+        git("branch", "-D", wt.branch, cwd=main)
+    return None
+
+
+def retire(main: Path, branch: str, pr_lookup: PrLookup) -> str:
+    """What became of a branch that has just merged, and of the worktree that holds it."""
+    base = base_ref(main)
+    if branch == BASE_BRANCH:
+        return f"{branch} is the base branch: nothing to remove"
+    held = [wt for wt in list_worktrees(main) if wt.branch == branch]
+    if not held:
+        head = git(
+            "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}", cwd=main, check=False
+        )
+        if head.returncode != 0:
+            return f"no worktree or local branch here holds {branch}"
+        if git("branch", "--show-current", cwd=main).stdout.strip() == branch:
+            return f"kept the branch {branch}: the main checkout is on it"
+        ok, reason = merged(main, base, branch, head.stdout.strip(), pr_lookup)
+        if not ok:
+            return f"kept the branch {branch}: {reason}"
+        git("branch", "-D", branch, cwd=main)
+        return f"removed the branch {branch}"
+    found = judge(main, base, held[0], pr_lookup, read_uses())
+    path, reason = found.worktree.path, None if found.remove else found.reason
+    only_here = [r.rel for r in found.records if r.state != "same"]
+    if reason is None and only_here:
+        reason = f"{len(only_here)} records under {RECORDS_DIR}/ that the main checkout lacks"
+    if reason is None and found.worktree.prunable:
+        git("worktree", "prune", cwd=main)
+        git("branch", "-D", branch, cwd=main)
+        return f"removed the branch {branch}; its worktree {path} was gone already"
+    reason = reason or remove(main, found.worktree)
+    if reason:
+        return (
+            f"kept the worktree {path}: {reason}. Once that is settled: "
+            f"git -C {main} worktree remove {path} && git -C {main} branch -D {branch}"
+        )
+    return f"removed the worktree {path} and its branch {branch}"
+
+
 def apply(
     main: Path,
     trees: Sequence[WorktreeFinding],
@@ -349,12 +532,9 @@ def apply(
         if kept:
             problems += [f"{f.worktree.path} kept: {p}" for p in kept]
             continue
-        removed = git("worktree", "remove", str(f.worktree.path), cwd=main, check=False)
-        if removed.returncode != 0:
-            problems.append(f"{f.worktree.path} kept: {removed.stderr.strip()}")
-            continue
-        if f.worktree.branch:
-            git("branch", "-D", f.worktree.branch, cwd=main)
+        problem = remove(main, f.worktree)
+        if problem:
+            problems.append(f"{f.worktree.path} kept: {problem}")
     for b in branches:
         if b.delete:
             git("branch", "-D", b.branch, cwd=main)
@@ -394,6 +574,11 @@ def main(
         help="required with --apply: where each worktree's var/ is archived, outside any checkout",
     )
     ap.add_argument(
+        "--retire",
+        metavar="BRANCH",
+        help="after its merge: remove this branch and its worktree if nothing is lost, or say why not",
+    )
+    ap.add_argument(
         "--record-release",
         metavar="TAG",
         help="with --apply, at a release cut (step 8): write the verdict to "
@@ -407,6 +592,8 @@ def main(
         "`squadops scenarios purge-evidence` purged at this cut (SIP-0113 §10p ruling 8)",
     )
     args = ap.parse_args(argv)
+    if args.retire and (args.apply or args.archive_root or args.record_release):
+        ap.error("--retire judges one branch by itself: it takes no other option")
     if args.apply and args.archive_root is None:
         ap.error("--apply requires --archive-root")
     if args.record_release and not args.apply:
@@ -414,6 +601,9 @@ def main(
     if args.evidence_purged is not None and (not args.record_release or args.evidence_purged < 0):
         ap.error("--evidence-purged is a count of zero or more, recorded with --record-release")
     main_path = main_checkout(cwd or Path.cwd())
+    if args.retire:
+        print(retire(main_path, args.retire, pr_lookup or gh_pr_lookup(main_path)))
+        return 0
     trees, branches = survey(main_path, pr_lookup or gh_pr_lookup(main_path))
     print(render(trees, branches))
     if not args.apply:
