@@ -85,6 +85,9 @@ print(json.dumps(answers))
 #: The rows that count what an import loads, which a shared interpreter has already loaded.
 FRESH = {r["id"] for r in ROWS if "sys.modules" in r["code"]}
 
+#: The rows whose source proof runs Luau through the pinned Lune executable.
+NEEDS_LUNE = {"3339-luau-compile-check-dev", "3339-luau-compile-check-qa"}
+
 
 @pytest.fixture(scope="module")
 def answers(tmp_path_factory) -> dict[str, list]:
@@ -117,9 +120,11 @@ def answers(tmp_path_factory) -> dict[str, list]:
 @pytest.mark.parametrize(
     "row", [r for r in ROWS if r["id"] not in CONTAINER_ONLY], ids=lambda r: r["id"]
 )
-def test_each_loaded_check_answers_its_expect_on_the_source(answers, row):
+def test_each_loaded_check_answers_its_expect_on_the_source(answers, row, request):
     """Bug caught: a change that moves what a loaded check prints, found only by the next
     rebuild's ``verify_loaded.py`` (#2689's package version, read stale by #2418's row)."""
+    if row["id"] in NEEDS_LUNE:
+        request.getfixturevalue("lune")
     code, last = answers[row["id"]]
 
     assert code == 0, f"{row['id']} raised: {last}"
