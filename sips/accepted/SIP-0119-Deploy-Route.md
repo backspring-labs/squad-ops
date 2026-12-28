@@ -90,7 +90,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
 | The scan of a release's records file (§6.5) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
 | A stored document whose shape changes says how it rolls back (§6.6) | **shipped** | 2.11: #3846 |
-| A revision on `next` is accepted beside one on main (§6.7) | **shipped** | 2.11: #PRNUM |
+| A revision on `next` is accepted beside one on main (§6.7) | **shipped** | 2.11: #3894 |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
