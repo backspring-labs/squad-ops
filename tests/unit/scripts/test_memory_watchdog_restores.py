@@ -86,25 +86,61 @@ GIB = 2**30
         ([(10 * GIB, 0), (10 * GIB, 0)], True, ["memory floor"]),
         ([(10 * GIB, 0), (30 * GIB, 0)], True, []),  # one low reading is a dip, not a floor
         ([(10 * GIB, 0), (10 * GIB, 0)], False, []),  # Ollama serving: nothing of ours to stop
-        ([(50 * GIB, 3 * GIB)], True, ["swap climb"]),
+        ([(20 * GIB, 3 * GIB)], True, ["swap climb"]),
+        # #3900: another service at a limit of its own filled swap, and the host had 77 GiB free.
+        ([(77.1 * GIB, 2.51 * GIB), (69 * GIB, 4.42 * GIB), (72 * GIB, 4.42 * GIB)], True, []),
+        # #1177: memory gone, swap filling. The climb is seen before the floor's second reading.
+        ([(30 * GIB, 0), (7.8 * GIB, 8 * GIB)], True, ["swap climb"]),
+        # A climb with memory free doesn't hide the next one, when memory is low.
+        ([(77 * GIB, 3 * GIB), (20 * GIB, 6 * GIB)], True, ["swap climb"]),
+        # Swap that stays in use is no climb when memory falls later.
+        ([(77 * GIB, 3 * GIB), (20 * GIB, 3 * GIB)], True, []),
     ],
-    ids=["two low readings", "one low reading", "on ollama", "swap climb"],
+    ids=[
+        "two low readings",
+        "one low reading",
+        "on ollama",
+        "swap climb while low",
+        "swap climb with memory free",
+        "memory gone and swap filling",
+        "a second climb, while low",
+        "old swap, memory low later",
+    ],
 )
-def test_the_watch_acts_only_on_a_held_floor_or_a_climb_while_tensorfold_runs(
-    monkeypatch, readings, tensorfold, acted
+def test_the_watch_acts_only_on_a_held_floor_or_a_climb_while_low_and_tensorfold_runs(
+    monkeypatch, tmp_path, readings, tensorfold, acted
 ):
     """Entered at ``watch_once``, the step the service's loop runs. Bug caught: the loop killing
-    TensorFold without restoring (it calls ``act``, which restores), acting on Ollama, or on a
-    single dip under the floor."""
-    feed = iter([*readings, (50 * GIB, 0)])
-    monkeypatch.setattr(watchdog, "meminfo", lambda: next(feed))
+    TensorFold without restoring (it calls ``act``, which restores), acting on Ollama, on a
+    single dip under the floor, or on swap that another service filled."""
+    now = []
+    monkeypatch.setattr(watchdog, "meminfo", lambda: now[0])
+    monkeypatch.setattr(watchdog, "LOG", tmp_path / "watchdog.jsonl")
     monkeypatch.setattr(watchdog, "tensorfold_running", lambda: tensorfold)
     monkeypatch.setattr(watchdog.time, "sleep", lambda s: None)
     seen = []
     monkeypatch.setattr(watchdog, "act", seen.append)
 
     low, base = 0, 0
-    for _ in readings:
-        low, base = watchdog.watch_once(low, base, 12 * GIB, 2 * GIB)
+    for reading in readings:
+        now[:] = [reading]
+        low, base = watchdog.watch_once(low, base, 12 * GIB, 2 * GIB, 24 * GIB)
 
     assert seen == acted
+
+
+def test_a_climb_with_memory_free_is_written_down_once(monkeypatch, tmp_path):
+    """Bug caught: a climb that nobody can read about afterwards, or a line every two seconds for as
+    long as the swap stays in use."""
+    monkeypatch.setattr(watchdog, "LOG", tmp_path / "watchdog.jsonl")
+    monkeypatch.setattr(watchdog, "meminfo", lambda: (int(77.1 * GIB), int(2.51 * GIB)))
+    monkeypatch.setattr(watchdog, "tensorfold_running", lambda: True)
+
+    low, base = 0, int(0.19 * GIB)
+    for _ in range(3):
+        low, base = watchdog.watch_once(low, base, 12 * GIB, 2 * GIB, 24 * GIB)
+
+    lines = [json.loads(x) for x in (tmp_path / "watchdog.jsonl").read_text().splitlines()]
+    assert [
+        (x["event"], x["mem_available_gib"], x["swap_used_gib"], x["swap_base_gib"]) for x in lines
+    ] == [("swap_climb_not_acted_on", 77.1, 2.51, 0.19)]

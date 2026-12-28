@@ -439,6 +439,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The memory watchdog no longer stops TensorFold on a host with memory to spare** (#3900, SIP-0111 §9zc). A climb in swap counts
+  only while less than 24 GiB is available. On 2026-12-27 another service's swap set it off with 77 GiB free, and the deploy was
+  moved to Ollama. The host service takes the change at its next restart.
 - **A rollback by the deploy service puts back a service that a Compose profile turns on** (#3892), such as the GPU's
   exporter. It stopped there before, with the runtime and the agents already down.
 - **The process that parses JavaScript and TypeScript ends with the one that started it** (#3881). It waited on a pipe that it
