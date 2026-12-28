@@ -15,6 +15,9 @@ from squadops.deploy.rules import MigrationKind, declared_kind
 from squadops.ports.deploy import DeployHostError
 
 _MAIN = "refs/remotes/origin/main"
+#: The branch a batch of changes is run on before the owner takes it into main (SIP-0119 §6.7).
+#: It may be absent between two batches.
+_NEXT = "refs/remotes/origin/next"
 _MIGRATIONS = "infra/migrations"
 _CHECKS = "scripts/dev/loaded_checks.yaml"
 _CHECKS_DIRECTORY = "scripts/dev/loaded_checks.d"
@@ -48,28 +51,41 @@ class Revisions:
         return self._git(self._clone, *args).stdout.decode(errors="replace")
 
     def _fetch(self, where: Path) -> None:
-        self._git(where, "fetch", "--quiet", "origin", f"+refs/heads/main:{_MAIN}")
+        # The pattern makes `next` one that may be absent, and `--prune` drops it when it has gone.
+        self._git(
+            where,
+            *("fetch", "--quiet", "--prune", "origin"),
+            *(f"+refs/heads/main:{_MAIN}", f"+refs/heads/next*:{_NEXT}*"),
+        )
+
+    def _branches(self) -> list[str]:
+        # git takes a name for whatever is under it too: `next/idea` isn't next.
+        listed = self._read("for-each-ref", "--format=%(refname)", _MAIN, _NEXT)
+        return [name for name in listed.splitlines() if name in (_MAIN, _NEXT)]
 
     # The clone.
 
-    def on_main(self, revision: str) -> bool:
+    def on_main_or_next(self, revision: str) -> bool:
         self._fetch(self._clone)
-        done = self._git(
-            self._clone, "merge-base", "--is-ancestor", revision, _MAIN, ok=(0, 1, 128)
+        return any(
+            self._git(
+                self._clone, "merge-base", "--is-ancestor", revision, branch, ok=(0, 1, 128)
+            ).returncode
+            == 0
+            for branch in self._branches()
         )
-        return done.returncode == 0
 
     def published_in(self, value: str) -> str | None:
-        """A file of main that holds this text, or ``None``. It goes in on git's input: any account
-        on the box can read an argument."""
+        """A file of main, or of next, that holds this text, or ``None``. It goes in on git's input:
+        any account on the box can read an argument."""
         done = self._git(
             self._clone,
-            *("grep", "-F", "-l", "-z", "-f", "-", _MAIN, "--"),
+            *("grep", "-F", "-l", "-z", "-f", "-", *self._branches(), "--"),
             ok=(0, 1),
             stdin=f"{value}\n",
         )
         first = done.stdout.decode(errors="replace").split("\0")[0]
-        return first.removeprefix(f"{_MAIN}:") or None
+        return first.partition(":")[2] or None
 
     def full_commit(self, label: str) -> str | None:
         done = self._git(
