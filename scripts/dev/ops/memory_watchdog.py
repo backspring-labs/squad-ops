@@ -3,14 +3,17 @@
 
 Exhausting the Spark's unified memory can freeze the host, and a frozen host stops everything until someone
 reboots it. This runs apart from the switch and the harness, so it acts when they cannot: when MemAvailable
-stays under the floor, or swap climbs, it kills TensorFold's container, then runs the restoration
+stays under the floor, or swap climbs while memory is low, it kills TensorFold's container, then runs the restoration
 (``engine_switch.py restore``), so Ollama serves and the clients move back rather than point at nothing.
 It never starts TensorFold, and it does not touch Ollama while TensorFold is resident.
 
 It runs always, as the host service ``squadops-memory-watchdog`` (``infra/systemd/``, installed once per
 machine with ``scripts/dev/ops/install_host_unit.sh``), and acts only while TensorFold runs.
 
-    memory_watchdog.py [--floor-gib 12] [--swap-climb-gib 2] [--interval 2]
+    memory_watchdog.py [--floor-gib 12] [--swap-climb-gib 2] [--swap-low-gib 24] [--interval 2]
+
+A climb alone isn't the host running out (#3900). A service held to a memory limit of its own fills swap on a
+host with plenty free. So a climb counts only under ``--swap-low-gib``; above it, it is written down.
 """
 
 from __future__ import annotations
@@ -92,30 +95,41 @@ def main() -> None:
     )
     parser.add_argument("--floor-gib", type=float, default=12.0)
     parser.add_argument("--swap-climb-gib", type=float, default=2.0)
+    parser.add_argument("--swap-low-gib", type=float, default=24.0)
     parser.add_argument("--interval", type=float, default=2.0)
     args = parser.parse_args()
     floor = args.floor_gib * GIB
     _, swap_base = meminfo()
     low = 0
-    log("watching", floor_gib=args.floor_gib, swap_base_gib=round(swap_base / GIB, 2))
+    log(
+        "watching",
+        floor_gib=args.floor_gib,
+        swap_low_gib=args.swap_low_gib,
+        swap_base_gib=round(swap_base / GIB, 2),
+    )
+    climb, swap_low = args.swap_climb_gib * GIB, args.swap_low_gib * GIB
     while True:
-        low, swap_base = watch_once(low, swap_base, floor, args.swap_climb_gib * GIB)
+        low, swap_base = watch_once(low, swap_base, floor, climb, swap_low)
         time.sleep(args.interval)
 
 
-def watch_once(low: int, swap_base: int, floor: float, climb: float) -> tuple[int, int]:
+def watch_once(
+    low: int, swap_base: int, floor: float, climb: float, swap_low: float
+) -> tuple[int, int]:
     """One reading: TensorFold killed and Ollama restored when MemAvailable has stayed under the
-    floor for two readings, or swap has climbed, while TensorFold runs. Returns the next readings'
-    count of low ones and swap baseline."""
+    floor for two readings, or swap has climbed with MemAvailable under ``swap_low``, while
+    TensorFold runs. Returns the next readings' count of low ones and swap baseline."""
     available, swap = meminfo()
     low = low + 1 if available < floor else 0
     climbed = swap - swap_base > climb
-    if (low >= 2 or climbed) and tensorfold_running():
+    if (low >= 2 or (climbed and available < swap_low)) and tensorfold_running():
         act("memory floor" if low >= 2 else "swap climb")
         time.sleep(10)
         return 0, meminfo()[1]
     if climbed:
-        return low, swap  # a climb with nothing of ours to stop: re-baseline, keep watching
+        # Memory is free, or nothing of ours is running: written down, and watched from here on.
+        log("swap_climb_not_acted_on", swap_base_gib=round(swap_base / GIB, 2))
+        return low, swap
     return low, swap_base
 
 

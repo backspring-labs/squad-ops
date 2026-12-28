@@ -119,7 +119,8 @@ on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a s
 ## When something is wrong
 
 - **The memory watchdog** (`scripts/dev/ops/memory_watchdog.py`) kills TensorFold's container when
-  `MemAvailable` stays under its floor or swap climbs. It then runs `engine_switch.py restore`, so
+  `MemAvailable` stays under its floor (12 GiB), or swap climbs by 2 GiB while less than 24 GiB is available. A climb with
+  more available is only written to its record (#3900). It then runs `engine_switch.py restore`, so
   Ollama serves and the clients move back. Cycles running at the kill fail, because their engine is
   gone. Its record is `var/engine_switch/<utc>-watchdog.jsonl`, and the restoration's is
   `<utc>-restore.jsonl`.

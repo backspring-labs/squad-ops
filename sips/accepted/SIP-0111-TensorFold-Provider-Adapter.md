@@ -1691,3 +1691,24 @@ answered 19 s after its container started.
 **Who ruled.** The Spark lane, as a fix inside §5.2's intent, that a deploy's fault is never blamed on the work product.
 The MacBook lane read it before its merge, and found the replay, the overwritten wait and the calibration exception. It is
 recorded here for the owner, as §9p was.
+
+### 9zc. A swap climb stops TensorFold only when memory is low (2026-12-27, §5.6, §9l; #3900; the Spark lane's fix, found when it stopped a healthy engine)
+
+**What changed.** §5.6 and §9l have the memory watchdog act when `MemAvailable` stays under its floor or swap climbs. A climb now
+counts only while less than 24 GiB is available. Above that it is written to the watchdog's record as `swap_climb_not_acted_on`,
+and the watch goes on from the new reading. The floor (12 GiB, for two readings) is as it was.
+
+**Evidence.** On 2026-12-27 at 23:04:57 ET the watchdog stopped TensorFold with 77.1 GiB available, because swap had gone from
+0.19 to 2.51 GiB. Another service on the host is held to 4 GiB of memory, with no limit on its swap. One of its commands reached
+that, and the kernel moved 4.24 GiB of that service to swap. Swap went on climbing after TensorFold was gone. The deploy was moved
+to Ollama, and an operator's roles that use TensorFold's address had no model for 23 minutes.
+
+**Why 24 GiB.** The climb is the watchdog's earlier sign, for a load that outruns the floor's two readings (#1177: 7.8 GiB free, and
+swap filling). It has to count before the floor does, so its bound is twice the floor's. The production recipe serves with 80 GiB
+or more available.
+
+**What it doesn't cover:** a climb with much memory available that is a real one. The floor's own reading, every two seconds, is
+what catches it then.
+
+**Who ruled.** The Spark lane, inside §5.6's intent, that the watchdog acts when the host's memory runs out. The owner, told of the
+switch, said they don't like it, and had TensorFold put back. It is recorded here for the owner.
