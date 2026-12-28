@@ -6,6 +6,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The deploy service also takes a revision on the branch `next`** (SIP-0119 §6.7), where a batch of changes runs before the owner
+  takes it into main. The owner still authorizes each revision, and a commit on any other branch is refused.
 - **A crash of the Docker daemon leaves the deploy running, once live-restore is on** (#3887, `docs/ops/host_reboot.md` §6a). On
   2026-12-27 one stopped everything, and nothing started again by itself.
   - The Spark's bootstrap turns on Docker's live-restore, with no container stopped. On a box already set up, run

@@ -73,7 +73,7 @@ squadops deploys verify <record>                               # by another clie
 squadops deploys request rollback <revision>                   # the revision `current` names, and no other
 ```
 
-- **The revision is the full commit,** and main must hold it.
+- **The revision is the full commit,** and main or `next` must hold it (SIP-0119 §6.7).
 - **A request answers as it begins.** `show` says how it goes on.
 - **A request sent again with its key gives the same record.** The CLI prints the key that it made.
 - **The box stays the deploy's until a verification reads `matched`.** No cycle starts before that.

@@ -80,8 +80,8 @@ class ComposeHost(DeployHostPort):
 
     # Revisions.
 
-    def on_main(self, revision: str) -> bool:
-        return self._revisions.on_main(revision)
+    def on_main_or_next(self, revision: str) -> bool:
+        return self._revisions.on_main_or_next(revision)
 
     def full_commit(self, label: str) -> str | None:
         return self._revisions.full_commit(label)

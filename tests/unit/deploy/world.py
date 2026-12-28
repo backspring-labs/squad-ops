@@ -99,8 +99,8 @@ class World(DeployHostPort):
 
     # Revisions.
 
-    def on_main(self, revision: str) -> bool:
-        self._do("on_main")
+    def on_main_or_next(self, revision: str) -> bool:
+        self._do("on_main_or_next")
         return revision in self.main
 
     def full_commit(self, label: str) -> str | None:

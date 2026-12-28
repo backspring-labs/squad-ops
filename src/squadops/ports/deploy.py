@@ -41,8 +41,8 @@ class DeployHostPort(ABC):
     # Revisions, read from the service's own clone and the remote.
 
     @abstractmethod
-    def on_main(self, revision: str) -> bool:
-        """Whether main, read fresh from the remote, holds this commit."""
+    def on_main_or_next(self, revision: str) -> bool:
+        """Whether main or next, read fresh from the remote, holds this commit (§6.7)."""
 
     @abstractmethod
     def full_commit(self, label: str) -> str | None:
