@@ -17,6 +17,7 @@ Bug classes guarded:
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -33,6 +34,7 @@ from squadops.cycles.models import (
     CycleNotFoundError,
     GateDecision,
     Run,
+    RunHalt,
     RunNotFoundError,
     RunStatus,
 )
@@ -357,7 +359,10 @@ class TestDetectStrandedCycles:
 
         rejected = (
             GateDecision(
-                gate_name="plan-review", decision="rejected", decided_by="system", decided_at=NOW
+                gate_name="plan-review",
+                decision="rejected",
+                decided_by="system:plan_validation",
+                decided_at=NOW,
             ),
         )
         cycle_registry, project_registry = _stranded_fixture(rejected)
@@ -404,3 +409,103 @@ class TestDetectStrandedCycles:
 
         assert count == 0
         assert not caplog.records
+
+
+def _returned(by: str = "op") -> tuple:
+    return (
+        GateDecision(
+            gate_name="plan-review",
+            decision="returned_for_revision",
+            decided_by=by,
+            decided_at=NOW,
+        ),
+    )
+
+
+def _cancelled(run_number: int, reason=None, decisions: tuple = (), halt=None) -> Run:
+    return dataclasses.replace(
+        _seq_run(run_number, "cancelled", decisions), failure_reason=reason, halt=halt
+    )
+
+
+async def _sweep_with_successor(successor: Run, caplog, *, cycle_cancelled: bool = False):
+    cycle_registry, project_registry = _stranded_fixture(_APPROVAL)
+    (cycle,) = cycle_registry.list_cycles.return_value
+    cycle.cancelled = cycle_cancelled
+    cycle_registry.list_runs.return_value = [_seq_run(1, "completed", _APPROVAL), successor]
+    with caplog.at_level("INFO"):
+        count = await detect_stranded_cycles(cycle_registry, project_registry)
+    return count, "\n".join(r.getMessage() for r in caplog.records)
+
+
+class TestACancelledSuccessor:
+    """#3875: the sweep told an operator to retry a run they had just cancelled, and said the
+    successor was never created."""
+
+    @pytest.mark.parametrize(
+        "reason", ["cancelled_without_successor", "escalation_expired", "binding_hold_expired"]
+    )
+    async def test_a_recorded_terminal_detail_owes_no_replacement(self, caplog, reason):
+        count, told = await _sweep_with_successor(_cancelled(2, reason), caplog)
+
+        assert count == 0
+        assert f"run_002, was cancelled ({reason})" in told
+        assert "runs retry" not in told and "STRANDED" not in told
+
+    @pytest.mark.parametrize("reason", [None, "cancelled_without_successor", "escalation_expired"])
+    @pytest.mark.parametrize("decided", ["returned", "machine_rejected"])
+    async def test_a_superseding_decision_outranks_the_detail(self, caplog, reason, decided):
+        """A re-roll that died before its replacement still owes one."""
+        rejected = GateDecision(
+            gate_name="plan-review",
+            decision="rejected",
+            decided_by="system:plan_validation",
+            decided_at=NOW,
+        )
+        decisions = _returned() if decided == "returned" else (rejected,)
+
+        count, told = await _sweep_with_successor(_cancelled(2, reason, decisions), caplog)
+
+        assert count == 1
+        assert "squadops runs retry proj cyc_stranded" in told
+
+    async def test_an_instruction_halt_keeps_its_recovery(self, caplog):
+        halt = RunHalt(
+            record_id="rec_1",
+            requested_by="ada",
+            why="wrong target",
+            requested_at=NOW,
+            restart_from_task_id="task_1",
+        )
+
+        count, told = await _sweep_with_successor(_cancelled(2, halt=halt), caplog)
+
+        assert count == 1
+        assert "squadops runs retry proj cyc_stranded" in told
+
+    async def test_a_cancelled_cycle_is_silent(self, caplog):
+        count, told = await _sweep_with_successor(_cancelled(2), caplog, cycle_cancelled=True)
+
+        assert count == 0
+        assert "run_002" not in told and "runs retry" not in told
+
+    async def test_a_run_cancelled_before_reasons_were_kept_is_told_as_unknown(self, caplog):
+        count, told = await _sweep_with_successor(_cancelled(2), caplog)
+
+        assert count == 0
+        assert "run_002, was cancelled with unknown cause" in told
+        assert "creating the successor" not in told and "runs retry" not in told
+
+    async def test_the_latest_cancelled_successor_decides(self, caplog):
+        """A re-rolled run whose replacement a person then cancelled owes nothing more."""
+        cycle_registry, project_registry = _stranded_fixture(_APPROVAL)
+        cycle_registry.list_runs.return_value = [
+            _seq_run(1, "completed", _APPROVAL),
+            _cancelled(3, "cancelled_without_successor"),
+            _cancelled(2, decisions=_returned()),
+        ]
+
+        with caplog.at_level("INFO"):
+            count = await detect_stranded_cycles(cycle_registry, project_registry)
+
+        assert count == 0

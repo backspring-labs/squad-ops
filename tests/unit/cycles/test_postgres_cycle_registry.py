@@ -1204,6 +1204,18 @@ class TestGateWaiverSQL:
         assert args[7] == ["tests_pass"]  # a list — the pool's codec encodes it (#577)
         assert args[8] == "node absent"
 
+    async def test_a_cancels_reason_is_written_by_the_statement_that_cancels(self, registry, conn):
+        """#3875. Bug caught: the reason accepted by ``cancel_run`` and never sent to the database,
+        or written apart from the status, so a crash between leaves a cancel nobody explains."""
+        conn.fetchrow = AsyncMock(return_value={"status": "running"})
+
+        await registry.cancel_run("run_1", failure_reason="cancelled_without_successor")
+
+        (update,) = conn.execute.call_args_list
+        sql, status, run_id, reason = update.args
+        assert "failure_reason = COALESCE($3, failure_reason)" in sql
+        assert (status, run_id, reason) == ("cancelled", "run_1", "cancelled_without_successor")
+
     async def test_no_waiver_persists_null_not_empty_list(self, registry, conn):
         from datetime import UTC, datetime
 

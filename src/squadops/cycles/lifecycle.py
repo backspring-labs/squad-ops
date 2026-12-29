@@ -291,6 +291,18 @@ def ending_owed_at_cancel(
     )
 
 
+#: The ``failure_reason`` of a run a direct run-cancel stopped (#3875): no run takes its place.
+CANCELLED_WITHOUT_SUCCESSOR = "cancelled_without_successor"
+
+
+def cancelled_successor(runs: Sequence[Run]) -> Run | None:
+    """The latest cancelled run made after every run still standing, or ``None`` (#3875): what
+    occupies the next workload position when a successor was created and then cancelled."""
+    standing = max((r.run_number for r in runs if r.status != RunStatus.CANCELLED.value), default=0)
+    later = [r for r in runs if r.status == RunStatus.CANCELLED.value and r.run_number > standing]
+    return max(later, key=lambda r: r.run_number, default=None)
+
+
 def superseding_decision(run: Run) -> GateDecision | None:
     """The gate decision whose revision superseded ``run`` (SIP-0109 §24fs): it was returned for
     revision, or the framework refused its plan. ``None`` for a run cancelled any other way: a

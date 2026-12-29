@@ -47,10 +47,10 @@ async def test_an_emergency_halts_the_run_that_received_it_and_its_restart_gets_
     halted_when_cancelled = []
     cancel = world.cycles.cancel_run
 
-    async def cancel_run(run_id):
+    async def cancel_run(run_id, **kwargs):
         # The cycle restarts what it reads halted when it sees the cancel: the halt comes first.
         halted_when_cancelled.append((await world.cycles.get_run(run_id)).halt is not None)
-        await cancel(run_id)
+        await cancel(run_id, **kwargs)
 
     world.cycles.cancel_run = cancel_run
 
@@ -66,6 +66,7 @@ async def test_an_emergency_halts_the_run_that_received_it_and_its_restart_gets_
         "cancelled", record_id, "ada", WHY,
     )  # fmt: skip
     assert run.halt.restart_from_task_id == exposure.task_id and halted_when_cancelled == [True]
+    assert run.failure_reason is None  # #3875: a halt's restart is owed; a direct cancel's is not
     original = await world.records.get(record_id)
     correction = await world.records.get(body["replacement_record_id"])
     assert original.status == RecordStatus.WITHDRAWN

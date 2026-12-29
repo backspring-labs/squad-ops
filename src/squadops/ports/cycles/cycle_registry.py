@@ -161,8 +161,11 @@ class CycleRegistryPort(ABC):
         """
 
     @abstractmethod
-    async def cancel_run(self, run_id: str) -> None:
+    async def cancel_run(self, run_id: str, *, failure_reason: str | None = None) -> None:
         """Cancel a run.
+
+        ``failure_reason`` says why, where the caller knows (#3875), and commits with the status,
+        as :meth:`update_run_status`'s does.
 
         Raises:
             RunNotFoundError: If the run_id is not found.

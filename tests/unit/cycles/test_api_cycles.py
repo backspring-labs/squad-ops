@@ -659,7 +659,9 @@ class TestCancelCycle:
         assert resp.status_code == 200
         # Only the non-terminal run is transitioned — cancelling a finished run
         # would rewrite what happened (the #522 edge is for the orchestrator).
-        mock_cycle_registry.cancel_run.assert_awaited_once_with("run_001")
+        mock_cycle_registry.cancel_run.assert_awaited_once_with(
+            "run_001"
+        )  # no direct-cancel reason
 
     def test_a_run_that_completes_while_its_cycle_is_cancelled_stays_completed(self, client):
         """#3767, over a registry that holds the rule: the run completes after the route listed

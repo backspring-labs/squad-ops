@@ -38,11 +38,16 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from squadops.campaigns.binding_hold import HOLD_EXPIRED_REASON
+from squadops.campaigns.escalation import PARK_REASON
 from squadops.cycles.lifecycle import (
+    CANCELLED_WITHOUT_SUCCESSOR,
     TERMINAL_STATES,
     WorkloadStranding,
+    cancelled_successor,
     classify_workload_stranding,
     derive_cycle_status,
+    superseding_decision,
 )
 from squadops.cycles.models import CycleNotFoundError, CycleStatus, RunNotFoundError, RunStatus
 from squadops.runtime import reasons
@@ -216,6 +221,39 @@ async def _ended_through_the_boundary(
     return end is not None and bool(live) and end.last_run_id == live[-1].run_id
 
 
+#: The terminal details after which no run takes a cancelled one's place (#3875).
+_ENDED_WITHOUT_SUCCESSOR = (CANCELLED_WITHOUT_SUCCESSOR, PARK_REASON, HOLD_EXPIRED_REASON)
+
+
+def _replacement_owed(successor) -> bool:
+    """Whether a cancelled successor still owes the cycle a run (#3875). The halt record and the
+    superseding decision are read before the terminal detail: they outrank it."""
+
+    return successor.halt is not None or superseding_decision(successor) is not None
+
+
+def _report_cancelled_successor(project_id: str, cycle_id: str, successor) -> None:
+    """Say a successor was cancelled and is owed no recovery command: by its kept reason, or,
+    for a run cancelled before one was kept, that the reason is unknown (#3875)."""
+
+    if successor.failure_reason in _ENDED_WITHOUT_SUCCESSOR:
+        logger.info(
+            "Cycle %s (project %s): the next run, %s, was cancelled (%s); no replacement is owed",
+            cycle_id,
+            project_id,
+            successor.run_id,
+            successor.failure_reason,
+        )
+        return
+    logger.warning(
+        "Cycle %s (project %s): the next run, %s, was cancelled with unknown cause, so whether "
+        "a replacement is owed cannot be told from its record",
+        cycle_id,
+        project_id,
+        successor.run_id,
+    )
+
+
 async def _sweep_cycle(cycle_registry: CycleRegistryPort, project_id: str, cycle) -> bool:
     """One cycle of the stranded-cycle sweep: logs what it finds, and returns whether the cycle
     is STRANDED (the count the sweep reports)."""
@@ -235,6 +273,10 @@ async def _sweep_cycle(cycle_registry: CycleRegistryPort, project_id: str, cycle
         return False
     position = len([r for r in runs if r.status != RunStatus.CANCELLED.value]) - 1
     if verdict is WorkloadStranding.STRANDED:
+        successor = cancelled_successor(runs)
+        if successor is not None and not _replacement_owed(successor):
+            _report_cancelled_successor(project_id, cycle.cycle_id, successor)
+            return False
         stranded = True
         logger.warning(
             "Cycle %s (project %s) is STRANDED between workloads: position "
