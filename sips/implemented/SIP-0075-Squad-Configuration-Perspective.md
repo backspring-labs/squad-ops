@@ -572,11 +572,14 @@ agent outside that set.
 - **The check covers the members a request writes.** An update that submits `agents` is checked in full, members that
   were already stored included. An update that submits no `agents`, such as a new name, isn't checked and doesn't read
   the roster. A clone is checked, because it writes its source's members into a new profile.
-- **An entry that doesn't say whether it is enabled counts as enabled,** as it does everywhere else in a profile.
+- **A profile's entry that doesn't say whether it is enabled counts as enabled,** as it does everywhere else in a
+  profile. The roster gets no such default.
 - **A disabled entry may name an agent that isn't in the roster.** A profile may keep a retired member beside the agent
   that replaced it, so AC-10 covers enabled entries only.
-- **A roster that is missing, unreadable or malformed is a configuration failure of the service,** answered differently
-  from an invalid profile. It is never read as an empty roster, and never passes the check.
+- **A roster that is missing, unreadable or malformed is a configuration failure of the service,** answered with a 500
+  (`DEPLOYED_ROSTER_UNREADABLE`), not a 422. It is never read as an empty roster, and never passes the check. Malformed
+  includes an entry with no `id`, an entry that doesn't say `enabled: true` or `false`, and an `id` declared twice.
+- **An empty `instances` list is well-formed.** It declares no agent, so every enabled entry is refused with the 422.
 
 **What the check doesn't say.** The roster is what a deploy declares, not what is running: a listed agent may be silent.
 The check doesn't compare an entry's role with the roster's. It doesn't cover the seed and refresh at a start (§5.2,
