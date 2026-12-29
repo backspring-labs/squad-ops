@@ -8,8 +8,8 @@ down what it saw. It asks no question, and it never touches a machine that alrea
   sign-in works.
 - **Level 2, it works:** one ``group_run`` cycle, answered from a recorded script, goes from its
   start to an accepted end across the queue, the agents and the database, and the framework
-  smoke's invariants hold. It says nothing about a model or a prompt, and nothing of the sandbox,
-  which only a Campaign's increment uses: that service is built, and healthy, and no more.
+  smoke's invariants hold. It says nothing about a model or a prompt. The sandbox service is built
+  and healthy, and no more: it runs a product's own commands and the scenarios, and this has neither.
 
 The machine is thrown away afterwards: a hosted runner, or a virtual machine of its own. The real
 deploy has ``scripts/dev/ops/rebuild_and_deploy.sh``, which this doesn't replace and doesn't call.
