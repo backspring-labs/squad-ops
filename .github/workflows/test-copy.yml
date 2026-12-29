@@ -1,0 +1,74 @@
+name: Test copy
+
+# SIP-0120 phase 1 (#3912): a complete SquadOps, built from this commit on a throwaway machine, and one
+# scripted cycle on it (scripts/dev/test_copy.py says what that shows, and what it can't).
+#
+# It isn't a required check: it reports, and a red one is read before merging. It runs the code
+# under test, so only a branch of this repository starts it on a pull request, never a fork's. It has no
+# secret and a read-only token, which isn't kept in the checkout.
+#
+# On a pull request GitHub checks out the branch merged with its base, so the evidence names both the
+# branch's commit and the one that was built.
+
+on:
+  pull_request:
+    branches: [next]
+  push:
+    branches: [next]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-copy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-copy:
+    name: a clean SquadOps runs a scripted cycle
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: filter
+        name: Did anything outside docs change?
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"   # a push to next, or a run by hand
+            exit 0
+          fi
+          git diff --name-only "$BASE"...HEAD | bash scripts/dev/classify_ci_diff.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Set up Python
+        if: steps.filter.outputs.code == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: From the commit to one scripted cycle
+        if: steps.filter.outputs.code == 'true'
+        env:
+          BRANCH_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/dev/test_copy.py --out var/test_copy/evidence ${BRANCH_COMMIT:+--branch-commit "$BRANCH_COMMIT"}
+
+      - name: The summary on the run's page
+        if: always() && steps.filter.outputs.code == 'true'
+        run: cat var/test_copy/evidence/summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the evidence
+        if: always() && steps.filter.outputs.code == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-copy-evidence
+          path: var/test_copy/evidence
+          include-hidden-files: false
+          retention-days: 30
