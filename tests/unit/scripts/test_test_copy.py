@@ -1,0 +1,191 @@
+"""The test copy's decisions (``scripts/dev/test_copy.py``, SIP-0120, #3912).
+
+What it runs is proven on a clean machine, by its own workflow. What is held here is what it decides
+from what it sees: that it never starts on a machine that holds a SquadOps, and that a try passes only
+on what its level asks.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+pytestmark = [pytest.mark.domain_orchestration]
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+@pytest.fixture(scope="module")
+def copy():
+    spec = importlib.util.spec_from_file_location("test_copy", REPO / "scripts/dev/test_copy.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+# -- it never starts beside a SquadOps ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("files", "containers", "why"),
+    [
+        ([".env"], [], ".env"),
+        (["secrets/db_password.txt"], [], "secrets/db_password.txt"),
+        ([], ["somebody-elses", "squadops-postgres"], "squadops-postgres"),
+    ],
+)
+def test_a_machine_that_holds_a_squadops_is_refused_before_anything_runs(
+    copy, tmp_path, monkeypatch, capsys, files, containers, why
+):
+    """Bug caught: the script run on the deploy's host, where it would write a new .env over the
+    deploy's and recreate its containers. A stopped deploy counts: its files are still there."""
+    for name in files:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text("kept")
+    monkeypatch.setattr(copy, "REPO", tmp_path)
+    monkeypatch.setattr(copy.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(copy, "container_names", lambda: containers)
+
+    def nothing(*args, **kwargs):
+        raise AssertionError(f"it ran {args}")
+
+    monkeypatch.setattr(copy.subprocess, "run", nothing)
+
+    assert copy.main([]) == 2
+    assert why in capsys.readouterr().err
+    assert all((tmp_path / name).read_text() == "kept" for name in files)
+
+
+def test_a_clean_machine_holds_no_squadops(copy, tmp_path):
+    assert copy.present_squadops(tmp_path, ["buildx_buildkit_default", "my-squadops-notes"]) == []
+
+
+# -- its settings ----------------------------------------------------------------------------------
+
+
+def test_the_examples_settings_are_replaced_where_they_stand(copy):
+    """Bug caught: a second line for one name. Compose reads the last and another reader the first,
+    so the realm a service is given and the one the CLI signs in to come apart."""
+    text = "A=1\n# SQUADOPS_REALM=x\nSQUADOPS_REALM=old  # why\nSQUADOPS_REALM=again\nB=2\n"
+    made = copy.with_settings(text, {"SQUADOPS_REALM": "squadops-dev", "NEW": "n"})
+    assert made == "A=1\n# SQUADOPS_REALM=x\nSQUADOPS_REALM=squadops-dev\nB=2\nNEW=n\n"
+
+
+# -- level 1 ---------------------------------------------------------------------------------------
+
+
+def _service(**changes):
+    return {"status": "running", "health": "healthy", "restarts": 0, "revision": "abc", **changes}
+
+
+@pytest.mark.parametrize(
+    ("state", "problem"),
+    [
+        (_service(), None),
+        (_service(health=""), None),  # a service that declares no health check
+        (None, "neo: no container"),
+        (_service(status="exited"), "neo: exited"),
+        (_service(health="unhealthy"), "neo: unhealthy"),
+        (_service(health="starting"), "neo: starting"),
+        (_service(restarts=3), "neo: restarted 3 times"),
+        (_service(revision="old"), "neo: built from old, not abc"),
+        (_service(revision=""), "neo: built from no commit, not abc"),
+    ],
+)
+def test_a_service_stands_only_healthy_and_from_this_commit(copy, state, problem):
+    """Bug caught: a crash loop that is up at the moment it is read, or an image left from another
+    commit, passing as the change under test."""
+    seen = {} if state is None else {"neo": state}
+    assert copy.service_problems(["neo"], seen, ["neo"], "abc") == ([problem] if problem else [])
+
+
+def test_a_pulled_service_isnt_asked_for_the_commit(copy):
+    seen = {"redis": _service(revision="")}
+    assert copy.service_problems(["redis"], seen, ["neo"], "abc") == []
+
+
+# -- level 2 ---------------------------------------------------------------------------------------
+
+
+def _cycle(**changes):
+    return {
+        "status": "completed",
+        "framework_git_sha": "abc",
+        "applied_defaults": {"build_tasks": True},
+        "execution_overrides": {"llm_script": "s@1"},
+        "cycle_outcome": {"verdict": "accepted", "failed": [], "unverified": [], "waived": []},
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({}, None),
+        ({"status": "failed"}, "the cycle is failed, not completed"),
+        ({"cycle_outcome": None}, "its verdict is None, not accepted"),
+        (
+            {"cycle_outcome": {"verdict": "accepted", "unverified": ["frontend_build"]}},
+            "its outcome has unverified: ['frontend_build']",
+        ),
+        ({"framework_git_sha": "old"}, "it ran on old, not abc"),
+        ({"execution_overrides": {}}, "it was answered from None, not s@1"),
+    ],
+)
+def test_a_cycle_passes_only_accepted_on_this_commit_from_this_script(copy, changes, problem):
+    """Bug caught: a cycle that ended, read as one that was accepted, or a pass that belongs to
+    another commit or to a model's answers."""
+    assert copy.cycle_problems(_cycle(**changes), "abc", "s@1") == ([problem] if problem else [])
+
+
+def test_only_a_gate_the_run_has_reached_is_answered(copy):
+    """Bug caught: the plan's gate answered while its framing still runs, before there is a plan."""
+
+    def run(run_id, status, state):
+        gate = {"gate_name": "progress_plan_review", "state": state}
+        return {"run_id": run_id, "status": status, "gates": [gate]}
+
+    runs = [run("r1", "running", "pending"), run("r2", "completed", "pending")]
+    runs += [run("r3", "completed", "decided"), run("r4", "failed", "pending")]
+    runs += [{"run_id": "r5", "status": "completed", "gates": []}]
+    assert copy.pending_gates(runs) == [("r2", "progress_plan_review")]
+
+
+# -- the record ------------------------------------------------------------------------------------
+
+
+def test_a_failed_try_is_recorded_with_its_reason_and_no_password(copy, tmp_path, monkeypatch):
+    """Bug caught: a failure that leaves no evidence, or a container's log carrying a credential into
+    an artifact that anyone signed in to GitHub can download."""
+    (tmp_path / ".env").write_text("REDIS_PASSWORD=long-enough-to-matter\nSQUADOPS_PROFILE=dev\n")
+    monkeypatch.setattr(copy, "container_names", lambda: ["squadops-redis", "unrelated"])
+    monkeypatch.setattr(
+        copy.subprocess,
+        "run",
+        lambda command, **_: subprocess.CompletedProcess(
+            command, 0, stdout="dev: redis://:long-enough-to-matter@redis\n", stderr=""
+        ),
+    )
+    (tmp_path / "out/logs").mkdir(parents=True)
+    made = copy.Try(tmp_path, tmp_path / "out", 2, "f" * 40, commit="abc")
+
+    def exited():
+        raise copy.TryFailed("neo: exited")
+
+    with pytest.raises(copy.TryFailed):
+        made.step("start the services", exited)
+    made.record("start the services: neo: exited")
+
+    evidence = json.loads((tmp_path / "out/evidence.json").read_text())
+    assert (evidence["passed"], evidence["why"]) == (False, "start the services: neo: exited")
+    assert [(s["step"], s["passed"]) for s in evidence["steps"]] == [("start the services", False)]
+    assert "FAILED" in (tmp_path / "out/summary.md").read_text()
+    log = (tmp_path / "out/logs/squadops-redis.log").read_text()
+    assert log == "dev: redis://:<taken out>@redis\n"
+    assert not (tmp_path / "out/logs/unrelated.log").exists()

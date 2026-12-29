@@ -238,6 +238,7 @@ class Try:
             row["passed"] = True
         except TryFailed as e:
             row["why"] = str(e)
+            print(f"FAILED: {without_secrets(row['why'], self.secrets())}", flush=True)
             raise
         finally:
             row["seconds"] = round(time.monotonic() - started)
@@ -376,14 +377,17 @@ class Try:
 
     # The record.
 
-    def record(self, why: str | None) -> None:
-        self.out.mkdir(parents=True, exist_ok=True)
+    def secrets(self) -> list[str]:
+        """Every credential value the copy has made for itself so far."""
         env = self.repo / ".env"
-        secrets = [
+        return [
             value
             for name, value in (env_values(env.read_text()) if env.exists() else {}).items()
             if re.search(r"PASSWORD|SECRET|TOKEN|KEY|SALT", name)
         ]
+
+    def record(self, why: str | None) -> None:
+        secrets = self.secrets()
         write = lambda name, text: (self.out / name).write_text(without_secrets(text, secrets))  # noqa: E731
         evidence = {
             "schema": "squadops.test-copy/v1",
@@ -412,8 +416,6 @@ class Try:
         if "cycle" in self.seen:
             write("cycle.json", json.dumps(self.seen["cycle"], indent=2) + "\n")
             write("runs.json", json.dumps(self.seen["runs"], indent=2) + "\n")
-        logs = self.out / "logs"
-        logs.mkdir(exist_ok=True)
         for name in container_names():
             if name.startswith(CONTAINER_PREFIX):
                 log = subprocess.run(
@@ -477,6 +479,8 @@ def main(argv: list[str] | None = None) -> int:
         cwd=REPO, capture_output=True, text=True, check=True,
     ).stdout.strip()  # fmt: skip
     out = (args.out or REPO / "var" / "test_copy" / commit).resolve()
+    # Before Docker runs: it makes the folders the compose file mounts, var/ among them, as root.
+    (out / "logs").mkdir(parents=True, exist_ok=True)
     copy = Try(REPO, out, args.level, args.branch_commit, commit=commit)
     steps: list[tuple[str, Callable[[], None]]] = [
         ("settings and passwords", copy.settings),
