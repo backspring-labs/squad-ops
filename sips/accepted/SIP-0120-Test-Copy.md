@@ -1,21 +1,22 @@
 ---
 sip_uid: '17985724121368100'
-sip_number: null
+sip_number: 120
 title: Test Copy
-status: proposed
+status: accepted
 author: jladd
 approver: null
 created_at: '2026-12-29T00:00:00Z'
-updated_at: '2026-12-29T00:00:00Z'
+updated_at: '2026-12-29T21:50:40.378786Z'
 original_filename: SIP-Test-Copy.md
 ---
+# SIP-0120: Test Copy — a running SquadOps that a builder may break
 
-# SIP: Test Copy — a running SquadOps that a builder may break
+**Status:** Accepted (revision 3, 2026-12-29), by the owner: "yes, I approve all three", to the design as part of 2.11, to building
+phase 1, and to §7's third decision. Two outside reviews the same day, of revisions 1 and 2, each said "accept with changes". The
+second had no objection to the architecture. §9 says what became of each point. **Setting up anything on a host stays a separate
+decision of the owner's (§7).**
 
-**Status:** Proposed (revision 3, 2026-12-29). Two outside reviews the same day, of revisions 1 and 2, each said "accept with
-changes". The second has no objection to the architecture and none to starting phase 1. §9 says what became of each point.
-**Nothing in it is built or installed.** Accepting it would commit to the design. Setting up anything on a host stays a
-separate decision of the owner's (§7).
+**Targets:** 2.11, as operational and verification hardening under the exception for D7.
 
 **Authors:** jladd, drafted in a Claude Code session on the deploy's host.
 
@@ -45,16 +46,17 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
   | **Verification Yield** (#1965) | What each unit test is worth, and the corpus of faults | Phase 1's planted faults are offered to that corpus. No second corpus |
   | **Test Bay** (cluster 6, its deprecation ruled) | A squad that improves itself | Nothing of it. A copy is a tool, and it decides nothing |
 
-- **Conflicts:** none between documents. **One ruling needs the owner's word (§7):** the integration suite's result is read
-  from this repository's CI, and an operator builds no test runner of its own (2026-12-25; #3601, and the operator's own record).
+- **Conflicts:** none between documents. **One ruling was amended (§7):** the integration suite's result is read from this
+  repository's CI, and an operator builds no test runner of its own (2026-12-25; #3601, and the operator's own record). Since
+  2026-12-29 a builder may also run the suite inside a test copy. CI's result stays the one that counts.
 
 ## Delivery ledger (current as of 2026-12-29)
 
 | part | status | where |
 |---|---|---|
-| Phase 1: a complete copy on GitHub's runners (§6) | **unplaced**: the design waits for the owner's decision | none |
-| Phase 2: engineering sessions on the deploy's host (§6) | **unplaced**: it also needs the owner's word on the setup | none |
-| Phase 3: the real engine (§6) | **unplaced**: it also needs the owner's word on the engine | none |
+| Phase 1: a complete copy on GitHub's runners (§6) | **unplaced** in this ledger until its issue carries this SIP's label. The owner accepted it for 2.11 on 2026-12-29 | none yet: #3912 |
+| Phase 2: engineering sessions on the deploy's host (§6) | **unplaced** in this ledger until its issue carries this SIP's label. The owner accepted it for 2.11 on 2026-12-29, and installing it waits for their own yes (§7) | none yet: #3913 |
+| Phase 3: the real engine (§6) | **unplaced**, deliberately: it waits for phase 2, for #3541's live try, and for the owner's word | none |
 
 **What closes this SIP:** every row shipped, or dropped by a numbered amendment.
 
@@ -370,16 +372,16 @@ shows it, recorded answers are enough, and showing it on the real deploy would m
 the fault and try the correction.** Its issue places the correction with 3.0's work on squad profiles, and shipping it earlier
 is a placement of its own.
 
-## 7. What the owner decides
+## 7. What the owner decided, and still decides
 
-| | the decision | the second review recommends |
+| | the decision | where it stands |
 |---|---|---|
-| 1 | **This design,** with a throwaway virtual machine | Accept |
-| 2 | **Whether it belongs in 2.11,** as operational and verification hardening under the exception for D7, or waits | Accept, in 2.11 |
-| 3 | **The ruling of 2026-12-25 on the integration suite.** Proposed: CI's result stays the one that counts, and a builder may also run the suite inside a test copy. No operator builds a test runner of its own | Accept |
-| 4 | **At phase 2: the setup on the host,** and with it the standing leave to use sessions inside §3.5's limits. One account, QEMU, the network rules, one service with its limits, a disk image, and a key for each builder. Removing those things undoes it | Then, against what was built and shown |
-| 5 | **At phase 3: whether a copy may use the engine,** when the real deploy doesn't | Accept in principle, switched on after #3541's live try |
-| 6 | **After two batches: what becomes required.** The count decides: faults found before and after a deployment, deployments saved, how long a round takes, what it cost the host, how often somebody had to step in, and how many changes a builder finished alone. Until then a copy is a condition for nothing | Then |
+| 1 | **This design,** with a throwaway virtual machine | **Accepted, 2026-12-29** |
+| 2 | **Whether it belongs in 2.11,** as operational and verification hardening under the exception for D7 | **Yes, 2026-12-29.** It is no condition for the cut |
+| 3 | **The ruling of 2026-12-25 on the integration suite.** CI's result stays the one that counts, and a builder may also run the suite inside a test copy. No operator builds a test runner of its own | **Amended so, 2026-12-29** |
+| 4 | **At phase 2: the setup on the host,** and with it the standing leave to use sessions inside §3.5's limits. One account, QEMU, the network rules, one service with its limits, a disk image, and a key for each builder. Removing those things undoes it | Open: against what was built and shown |
+| 5 | **At phase 3: whether a copy may use the engine,** when the real deploy doesn't | Open. The second review recommends it in principle, switched on after #3541's live try |
+| 6 | **After two batches: what becomes required.** The count decides: faults found before and after a deployment, deployments saved, how long a round takes, what it cost the host, how often somebody had to step in, and how many changes a builder finished alone. Until then a copy is a condition for nothing | Open |
 
 ## 8. Not verified yet
 
