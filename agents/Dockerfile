@@ -72,8 +72,8 @@ COPY agents/instances/ ./agents/instances/
 
 # Install per-role extras (e.g., pytest for QA agent)
 RUN --mount=type=cache,target=/root/.cache/pip \
-    if [ -f "agents/instances/${AGENT_ROLE}/requirements.txt" ]; then \
-      pip install -r "agents/instances/${AGENT_ROLE}/requirements.txt"; \
+    if [ -f "agents/instances/${AGENT_ID}/requirements.txt" ]; then \
+      pip install -r "agents/instances/${AGENT_ID}/requirements.txt"; \
     fi
 
 # Install per-role system (apt) extras — the system-level analog of the pip
