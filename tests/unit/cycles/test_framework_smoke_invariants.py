@@ -60,6 +60,53 @@ def corpus():
     return json.loads(_CORPUS.read_text())
 
 
+@pytest.fixture(scope="module")
+def two_run_corpus():
+    """The accepted two-run cycle the smoke called broken (#3914)."""
+    return json.loads(
+        (_CORPUS.parent.parent / "cyc_31657c8fbfa3" / "artifact_refs.json").read_text()
+    )
+
+
+class TestATwoRunCycle:
+    """#3914: the invariants on the sequence today's profiles dispatch."""
+
+    def test_every_invariant_holds_on_an_accepted_cycle(self, smoke, two_run_corpus):
+        """Bug caught: the smoke naming a sequence the framework no longer dispatches, or not knowing
+        a file the runner stores, so that a healthy cycle reads as a broken framework."""
+        assert len(two_run_corpus) == 62
+        assert [str(r) for r in smoke.check_all(two_run_corpus) if not r.held] == []
+
+    @pytest.mark.parametrize(
+        "step",
+        ["strategy.frame_objective", "development.design_plan", "governance.review_plan"],
+    )
+    def test_a_framing_run_that_lost_a_step_is_named(self, smoke, two_run_corpus, step):
+        """Bug caught: a lost step excused because a shorter sequence never had it."""
+        without = [r for r in two_run_corpus if r["metadata"].get("producing_task_type") != step]
+        result = smoke.multi_role_framing(without)
+        assert not result.held
+        assert result.detail == f"6 of 7; missing {step}"
+
+    def test_a_task_that_lost_its_id_is_still_caught_among_the_runners_files(
+        self, smoke, two_run_corpus
+    ):
+        """Bug caught: the runner's exemption widened until a task's own file passes unattributed."""
+        orphaned = [
+            {**r, "metadata": {"producing_task_type": "builder.assemble"}}
+            if r["metadata"].get("producing_task_type") == "builder.assemble"
+            else r
+            for r in two_run_corpus
+        ]
+        result = smoke.artifacts_persisted(orphaned)
+        assert not result.held
+        assert result.detail == "62 artifact(s); 1 name no producing task"
+
+    def test_a_cycle_that_authored_nothing_is_no_sequence(self, smoke):
+        """The edge: no refs at all. Bug caught: the best match of nothing reading as complete."""
+        assert not smoke.multi_role_framing([]).held
+
+
 class TestTheRealCycleTheIssueDocuments:
     def test_the_corpus_is_the_cycle_176_describes(self, corpus):
         """Bug caught: the corpus is replaced by something that proves less.

@@ -38,16 +38,33 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-#: The roles a framing sequence must each leave an artifact for. Read off what the task
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+sys.path.insert(0, str(REPO_ROOT))
+
+from squadops.campaigns.gate import INCREMENT_SEED_PRODUCER  # noqa: E402
+from squadops.campaigns.increment_tree import (  # noqa: E402
+    ACCEPTED_TREE_ARTIFACT_TYPE,
+    VERIFIER_BUNDLE_ARTIFACT_TYPE,
+)
+from squadops.cycles.contract_derivation import CONTRACT_ARTIFACT_TYPE  # noqa: E402
+from squadops.cycles.task_plan import CYCLE_TASK_STEPS, build_planning_steps  # noqa: E402
+from squadops.projects.checkout import SOURCE_CHECKOUT  # noqa: E402
+
+#: The framing sequences a cycle can be dispatched with, each step of which must leave an artifact:
+#: the one-run cycle's, a framing run's, and an increment's framing. Read off what the task
 #: types produced rather than off a role list, because "five roles ran" and "five roles
 #: each authored their artifact" are different claims and only the second is the
 #: invariant — a role that dispatched and emitted nothing is the failure this catches.
-FRAMING_TASK_TYPES: tuple[str, ...] = (
-    "strategy.analyze_prd",
-    "data.report",
-    "development.design",
-    "qa.validate",
-    "governance.review",
+#: The framework's own lists (#3914: a copy of one here outlived the sequence it named). The steps
+#: a cycle adds by its settings, a manifest's author and the plan's proposers, are not required.
+FRAMING_SEQUENCES: tuple[tuple[str, ...], ...] = tuple(
+    tuple(str(task_type) for task_type, _role in steps)
+    for steps in (
+        CYCLE_TASK_STEPS,
+        build_planning_steps(None),
+        build_planning_steps(None, increment=True),
+    )
 )
 
 #: The correction protocol's own three steps, in order. All three, because the loop is
@@ -95,11 +112,15 @@ def multi_role_framing(refs: Sequence[Mapping[str, Any]]) -> Invariant:
     the run continues and the next stage frames against a gap it cannot see.
     """
     produced = set(_producing_task_types(refs))
-    missing = [t for t in FRAMING_TASK_TYPES if t not in produced]
+    # The sequence this cycle ran is the one it has the most steps of, and the shorter of two it has
+    # equally many of. An increment's is a framing run's without the first two steps, so a framing
+    # run that lost exactly those two reads as an increment's: the one loss this can't see.
+    sequence = max(FRAMING_SEQUENCES, key=lambda s: (len(produced.intersection(s)), -len(s)))
+    missing = [t for t in sequence if t not in produced]
     return Invariant(
         "multi-role framing: every stage authored its artifact",
         not missing,
-        f"{len(FRAMING_TASK_TYPES) - len(missing)} of {len(FRAMING_TASK_TYPES)}"
+        f"{len(sequence) - len(missing)} of {len(sequence)}"
         + (f"; missing {', '.join(missing)}" if missing else ""),
     )
 
@@ -154,12 +175,25 @@ def correction_loop_fired(refs: Sequence[Mapping[str, Any]]) -> Invariant:
     )
 
 
-#: Artifacts the RUNNER stores rather than a task: the correction protocol's plan delta
-#: and the end-of-run report. They carry no ``task_id`` because no task produced them, and
+#: Artifacts the RUNNER stores rather than a task: the correction protocol's plan delta, the
+#: end-of-run report, a run's verification contract, an increment's frozen checks, the accepted
+#: tree, and the files the
+#: framework writes under a producer's name that is no task's. They carry no ``task_id`` because no task produced them, and
 #: a provenance rule that demanded one would fail a perfectly healthy cycle — which the
 #: reference corpus proved on this function's first run, before it was narrowed.
-RUNNER_OWNED_TYPES: tuple[str, ...] = (PLAN_DELTA_TYPE,)
+RUNNER_OWNED_TYPES: tuple[str, ...] = (
+    PLAN_DELTA_TYPE,
+    CONTRACT_ARTIFACT_TYPE,
+    ACCEPTED_TREE_ARTIFACT_TYPE,
+    VERIFIER_BUNDLE_ARTIFACT_TYPE,
+)
 RUNNER_OWNED_REPORTS: tuple[str, ...] = ("run_report",)
+FRAMEWORK_PRODUCERS: tuple[str, ...] = (
+    "scaffold.expand",
+    SOURCE_CHECKOUT,
+    INCREMENT_SEED_PRODUCER,
+    "gate.refinement_notes",
+)
 
 
 def _is_runner_owned(ref: Mapping[str, Any]) -> bool:
@@ -167,6 +201,7 @@ def _is_runner_owned(ref: Mapping[str, Any]) -> bool:
     return (
         ref.get("artifact_type") in RUNNER_OWNED_TYPES
         or metadata.get("report_type") in RUNNER_OWNED_REPORTS
+        or metadata.get("producing_task_type") in FRAMEWORK_PRODUCERS
     )
 
 
@@ -177,8 +212,8 @@ def artifacts_persisted(refs: Sequence[Mapping[str, Any]], *, minimum: int = 1) 
     producer is unknown cannot be attributed, superseded per ``(check_id, subject)``, or
     used to tell a repair's files from the failed attempt's — the #1264 class.
 
-    Runner-owned artifacts are exempt by identity, not by silence: the plan delta and the
-    run report are stored by the runner and by construction have no producing task. That
+    Runner-owned artifacts are exempt by identity, not by silence: the runner stores them, and
+    by construction they have no producing task. That
     carve-out was not designed, it was **found** — the first run of this function against
     the reference corpus failed a cycle whose every invariant held, which is precisely the
     false negative #176 exists to avoid, one level down.
