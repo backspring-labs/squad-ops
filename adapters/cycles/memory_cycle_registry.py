@@ -202,12 +202,14 @@ class MemoryCycleRegistry(CycleRegistryPort):
             data["failure_reason"] = failure_reason
         return self._to_run(data)
 
-    async def cancel_run(self, run_id: str) -> None:
+    async def cancel_run(self, run_id: str, *, failure_reason: str | None = None) -> None:
         if run_id not in self._runs:
             raise RunNotFoundError(f"Run not found: {run_id}")
         data = self._runs[run_id]
         validate_run_cancel(RunStatus(data["status"]))
         data["status"] = RunStatus.CANCELLED.value
+        if failure_reason is not None:
+            data["failure_reason"] = failure_reason
 
     async def supersede_run(self, run_id: str) -> None:
         await self.update_run_status(run_id, RunStatus.CANCELLED)

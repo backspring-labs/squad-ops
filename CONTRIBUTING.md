@@ -2,145 +2,22 @@
 
 ## Local Development Setup
 
-### Python Version Requirements
-
-SquadOps requires **Python 3.12** (`requires-python = ">=3.12"` in `pyproject.toml`). The containers, CI and local development all run 3.12, and the pinned test constraints (`ci-constraints.txt`) require it, so use 3.12 locally to reproduce the CI gate.
-
-### Setting Up Python with pyenv (Recommended)
-
-We use [pyenv](https://github.com/pyenv/pyenv) for Python version management to ensure consistency between local development and production.
-
-#### 1. Install pyenv
+SquadOps requires Git 2.40 or later and Python 3.12 with its `venv` module. From a fresh clone:
 
 ```bash
-# macOS (using Homebrew)
-brew install pyenv
-
-# Configure your shell (add to ~/.zshrc or ~/.bashrc)
-export PYENV_ROOT="$HOME/.pyenv"
-[[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"
-eval "$(pyenv init -)"
+git clone https://github.com/backspring-labs/squad-ops.git && cd squad-ops
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -e .
+pip install -r tests/requirements.txt -c ci-constraints.txt
+python scripts/dev/install_lune.py       # into ~/.local/bin
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Then restart your terminal or run:
-```bash
-source ~/.zshrc  # or source ~/.bashrc
-```
+The editable install makes `squadops` importable from the checkout. The constraints file pins the test tools to the
+versions used by CI.
 
-#### 2. Install Python 3.12
-
-```bash
-pyenv install 3.12
-```
-
-#### 3. Set Local Python Version
-
-The project includes a `.python-version` file that pyenv will automatically detect:
-
-```bash
-cd squad-ops
-pyenv local 3.12  # This creates/updates .python-version
-```
-
-#### 4. Create Virtual Environment
-
-```bash
-# Create virtual environment using pyenv Python
-python -m venv .venv
-
-# Activate virtual environment
-source .venv/bin/activate
-
-# Verify Python version
-python --version  # Should show Python 3.12.x
-```
-
-#### 5. Install Dependencies
-
-```bash
-# Install test dependencies (includes agent runtime deps for unit tests)
-pip install -r tests/requirements.txt
-```
-
-**Note**: `tests/requirements.txt` includes agent runtime dependencies because unit tests import and test agent code. You don't need to install `agents/requirements.txt` separately for testing.
-
-### Verifying Your Setup
-
-Run the test script to verify everything is configured correctly:
-
-```bash
-./tests/run_tests.sh smoke
-```
-
-**Note**: The test script automatically activates the virtual environment if it exists, so you don't need to activate it manually.
-
-This will check:
-- ✅ Python version (must be >= 3.12 for local dev/CI)
-- ✅ Required dependencies (pytest, pytest-asyncio, agent runtime deps)
-
-**Dependency Structure**: 
-- `tests/requirements.txt` includes both test framework dependencies AND agent runtime dependencies
-- This is necessary because unit tests import agent code (e.g., `from agents.base_agent import BaseAgent`)
-- Agent dependencies are required for tests to import and test agent modules
-
-### Automatic Virtual Environment Activation (Optional)
-
-#### Option 1: Use direnv (Recommended for Development)
-
-[direnv](https://direnv.net/) automatically activates the virtual environment when you `cd` into the project:
-
-```bash
-# Install direnv
-brew install direnv
-
-# Configure your shell (add to ~/.zshrc)
-eval "$(direnv hook zsh)"
-
-# Create .envrc file in project root
-echo 'source .venv/bin/activate' > .envrc
-direnv allow
-```
-
-Now the virtual environment activates automatically when you enter the project directory!
-
-#### Option 2: Manual Activation (Current)
-
-For interactive terminal use, activate manually:
-```bash
-source .venv/bin/activate
-```
-
-#### Option 3: Scripts Auto-Activate
-
-All project scripts (like `./tests/run_tests.sh`) automatically activate the virtual environment, so you can run them without manual activation.
-
-### Troubleshooting
-
-**Problem**: `python --version` shows Python 3.9.x or older
-- **Solution**: Make sure pyenv is configured in your shell and `.python-version` file exists in the project root
-
-**Problem**: `pyenv: command not found`
-- **Solution**: Restart your terminal or run `source ~/.zshrc` (or `source ~/.bashrc`)
-
-**Problem**: Tests fail with `TypeError: unsupported operand type(s) for |`
-- **Solution**: You're using Python < 3.10. Upgrade to Python 3.12 using pyenv
-
-### Alternative: Using Homebrew Python Directly
-
-If you prefer not to use pyenv, you can use Homebrew Python directly:
-
-```bash
-# Install Python 3.12
-brew install python@3.12
-
-# Create virtual environment with explicit path
-/opt/homebrew/bin/python3.12 -m venv .venv
-
-# Activate
-source .venv/bin/activate
-```
-
-**Note**: pyenv is recommended for better project isolation and automatic version switching.
+Use [the engineering runbook](docs/ops/ENGINEERING_RUNBOOK.md#5-verification-before-a-pull-request-is-opened) for the
+required verification commands, integration-service setup, and the current exceptions for optional system tools.
 
 ---
 
@@ -290,4 +167,3 @@ If you're unsure about a SIP's status or lifecycle state, it should be placed in
 
 - See `sips/registry.yaml` for all numbered SIPs
 - Review existing SIPs in `sips/` for examples
-

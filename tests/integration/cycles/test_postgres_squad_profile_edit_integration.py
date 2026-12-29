@@ -98,6 +98,11 @@ async def deploy():
     app.include_router(profile_routes.router)
     register_domain_error_handlers(app)
     app.state.squad_profile = registry
+    app.state.config = SimpleNamespace(
+        agent=SimpleNamespace(
+            instances_file=Path(__file__).parents[3] / "agents" / "instances" / "instances.yaml"
+        )
+    )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://runtime") as client:
         yield SimpleNamespace(client=client, registry=registry, pool=pool)

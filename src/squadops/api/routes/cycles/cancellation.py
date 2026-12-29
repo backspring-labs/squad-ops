@@ -272,14 +272,16 @@ async def cancel_owned_remote_operations(
 
 
 async def cancel_run_by_the_existing_path(
-    request, project_id: str, cycle_id: str, run_id: str
+    request, project_id: str, cycle_id: str, run_id: str, *, failure_reason: str | None = None
 ) -> RunCancelResponse:
     """Cancel one run everywhere it lives: its status, its Prefect flow run, its focus leases and
     its cycle's open activities, telling its agents first. The run route calls it for an
     operator's cancel, and a task instruction's emergency withdrawal for its halt (SIP-0110
-    §A.3.8, T13), so a halt stops a run exactly as a cancel does."""
+    §A.3.8, T13), so a halt stops a run exactly as a cancel does.
 
-    await get_cycle_registry(request).cancel_run(run_id)
+    ``failure_reason`` is the caller's to give (#3875): the two differ in what they owe."""
+
+    await get_cycle_registry(request).cancel_run(run_id, failure_reason=failure_reason)
     # #3236: by the cycle, as the activities are owned (a cycle runs one workload at a time).
     # Not final: the cycle may go on to another run, and a play for that one is run.
     operations_cancelled = await cancel_owned_remote_operations(

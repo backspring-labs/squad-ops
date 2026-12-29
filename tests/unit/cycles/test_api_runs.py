@@ -275,6 +275,25 @@ class TestCancelRun:
         assert asyncio.run(registry.get_run("run_001")).status == RunStatus.COMPLETED
         assert tracker.mock_calls == []
 
+    def test_a_persons_cancel_says_that_no_successor_is_owed(self, client):
+        """#3875, entered at the run's cancel route. Bug caught: the route cancels without saying
+        why, so the startup sweep reads a person's cancel as a re-roll that died and prints the
+        command that starts the run again."""
+        registry = client.app.state.cycle_registry = MemoryCycleRegistry()
+
+        async def running():
+            await registry.create_cycle(_CYCLE)
+            await registry.create_run(_RUN)
+            await registry.update_run_status("run_001", RunStatus.RUNNING)
+
+        asyncio.run(running())
+
+        resp = client.post("/api/v1/projects/hello_squad/cycles/cyc_001/runs/run_001/cancel")
+
+        assert resp.status_code == 200
+        run = asyncio.run(registry.get_run("run_001"))
+        assert (run.status, run.failure_reason) == ("cancelled", "cancelled_without_successor")
+
     def test_cancel_propagates_to_prefect(self, client, monkeypatch):
         """#77: cancelling a single run transitions its still-running Prefect
         flow run to CANCELLED."""

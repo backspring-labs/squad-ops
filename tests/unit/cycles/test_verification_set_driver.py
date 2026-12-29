@@ -5696,6 +5696,7 @@ class TestASetThatNamesTheSoloServiceIsReadAndRequiredUp:
         )
         monkeypatch.setattr(driver, "arm_substrate_problems", lambda a, b: [])
         monkeypatch.setattr(driver, "psql", lambda *a, **k: "0")
+        monkeypatch.setattr(driver, "runtime_api_started_at", lambda: None)
         monkeypatch.setattr(driver, "image_id", lambda service: "" if service == "han" else "up")
         problems = driver.comparison_problems(solo)
         assert any("runtime topology" in p and "han" in p for p in problems)
