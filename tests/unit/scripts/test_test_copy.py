@@ -11,9 +11,15 @@ import importlib.util
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
+import httpx
 import pytest
+
+from adapters.llm.ollama import OllamaAdapter
+from squadops.campaigns.box import box_quietness
+from squadops.campaigns.box_reading import read_engines
 
 pytestmark = [pytest.mark.domain_orchestration]
 
@@ -155,6 +161,44 @@ def test_only_a_gate_the_run_has_reached_is_answered(copy):
     runs += [run("r3", "completed", "decided"), run("r4", "failed", "pending")]
     runs += [{"run_id": "r5", "status": "completed", "gates": []}]
     assert copy.pending_gates(runs) == [("r2", "progress_plan_review")]
+
+
+# -- the engine with no models ---------------------------------------------------------------------
+
+
+@pytest.fixture
+def empty_engine(copy, capsys):
+    """The stand-in, answering on a port of its own."""
+    engine = sys.modules["empty_engine"]
+    server = engine.ThreadingHTTPServer(("127.0.0.1", 0), engine.EmptyEngine)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+async def test_squadops_reads_the_empty_engine_as_a_quiet_box(empty_engine):
+    """Through the runtime's own adapter and rule. Bug caught: an answer in another form, or one
+    route missing, so that the box refuses every launch and no copy runs a cycle."""
+    port = OllamaAdapter(base_url=empty_engine, default_model="scripted")
+    try:
+        readings = await read_engines({"ollama": port})
+        assert await port.list_available_models() == []
+    finally:
+        await port.close()
+    assert [(r.loaded, r.error) for r in readings] == [((), "")]
+    assert box_quietness((), readings).quiet
+
+
+async def test_a_request_for_a_model_is_refused_and_named(copy, empty_engine, capsys):
+    """Bug caught: a step that goes round the script to a real model, unseen, because the stand-in
+    answered it or said nothing of it."""
+    async with httpx.AsyncClient(base_url=empty_engine) as client:
+        assert (await client.get("/api/ps")).json() == {"models": []}
+        refused = await client.post("/api/chat", json={"model": "m", "messages": []})
+        assert (await client.get("/api/version")).status_code == 404
+    assert refused.status_code == 404
+    assert copy.models_asked(capsys.readouterr().out) == ["ASKED FOR A MODEL: /api/chat"]
 
 
 # -- the record ------------------------------------------------------------------------------------

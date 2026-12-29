@@ -40,6 +40,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from empty_engine import ASKED  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 
 #: What every container of a SquadOps is called (the compose file fixes the names).
@@ -60,13 +63,18 @@ AGENTS = {
     "data": "data",
 }
 
-#: The settings a copy differs in from ``.env.example``. The inference address keeps the example's:
-#: nothing answers there, and the scripted squad never asks.
+#: The copy's engine, which holds no model (``empty_engine.py``): SquadOps launches nothing on a box
+#: whose engine it can't read, and the scripted squad never asks it for an answer.
+ENGINE = "squadops-empty-engine"
+ENGINE_PORT = 11434
+
+#: The settings a copy differs in from ``.env.example``.
 SETTINGS = {
     "SQUADOPS_PROFILE": "dev",
     "SQUADOPS_REALM": "squadops-dev",
     "SQUADOPS_HOST": "localhost",
     "SQUADOPS__SANDBOX__PROVIDER": "docker",
+    "SQUADOPS__LLM__URL": f"http://{ENGINE}:{ENGINE_PORT}",
 }
 
 PROJECT = "group_run"
@@ -162,6 +170,11 @@ def pending_gates(runs: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
         for gate in run.get("gates") or ()
         if gate["state"] == "pending"
     ]
+
+
+def models_asked(engine_log: str) -> list[str]:
+    """What the scripted cycle asked the empty engine for. It should have asked nothing."""
+    return [line for line in engine_log.splitlines() if ASKED in line]
 
 
 def without_secrets(text: str, secrets: Iterable[str]) -> str:
@@ -287,8 +300,21 @@ class Try:
             "infra/auth/squadops-realm.json",
             seconds=300,
         )
+        self.engine()
         self.compose("up", "-d", "--wait", "--no-build", RUNTIME, SANDBOX, seconds=600)
         self.compose("up", "-d", "--wait", "--no-build", *AGENTS, seconds=600)
+
+    def engine(self) -> None:
+        """The empty engine, on the copy's own network, in the runtime's image."""
+        project = json.loads(self.compose("config", "--format", "json", quiet=True))
+        network = project["networks"]["squadnet"]["name"]
+        image = f"{project['name']}-{RUNTIME}"
+        script = self.repo / "scripts" / "dev" / "empty_engine.py"
+        self.run(
+            "docker", "run", "-d", "--name", ENGINE, "--network", network,
+            "-v", f"{script}:/empty_engine.py:ro", "--entrypoint", "python",
+            image, "/empty_engine.py", str(ENGINE_PORT), quiet=True,
+        )  # fmt: skip
 
     def services(self) -> dict[str, dict[str, Any]]:
         """Every container of the copy, by service, as Docker describes it."""
@@ -374,6 +400,8 @@ class Try:
             "--project", PROJECT, "--cycle", self.seen["cycle_id"],
         )  # fmt: skip
         self.stands()  # and nothing restarted meanwhile
+        if asked := models_asked(self.run("docker", "logs", ENGINE, quiet=True)):
+            raise TryFailed(f"the scripted cycle asked for a model {len(asked)} times: {asked[0]}")
 
     # The record.
 
