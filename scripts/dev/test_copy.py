@@ -7,8 +7,9 @@ down what it saw. It asks no question, and it never touches a machine that alrea
 - **Level 1, it stands:** the images build, every service is healthy and names the commit, and
   sign-in works.
 - **Level 2, it works:** one ``group_run`` cycle, answered from a recorded script, goes from its
-  start to an accepted end across the queue, the agents, the sandbox and the database, and the
-  framework smoke's invariants hold. It says nothing about a model or a prompt.
+  start to an accepted end across the queue, the agents and the database, and the framework
+  smoke's invariants hold. It says nothing about a model or a prompt, and nothing of the sandbox,
+  which only a Campaign's increment uses: that service is built, and healthy, and no more.
 
 The machine is thrown away afterwards: a hosted runner, or a virtual machine of its own. The real
 deploy has ``scripts/dev/ops/rebuild_and_deploy.sh``, which this doesn't replace and doesn't call.
@@ -73,7 +74,6 @@ SETTINGS = {
     "SQUADOPS_PROFILE": "dev",
     "SQUADOPS_REALM": "squadops-dev",
     "SQUADOPS_HOST": "localhost",
-    "SQUADOPS__SANDBOX__PROVIDER": "docker",
     "SQUADOPS__LLM__URL": f"http://{ENGINE}:{ENGINE_PORT}",
 }
 
@@ -172,6 +172,12 @@ def pending_gates(runs: Iterable[Mapping[str, Any]]) -> list[tuple[str, str]]:
     ]
 
 
+def memory_used_gb(meminfo: str) -> float:
+    """What the whole machine uses now: its memory, less what a new program could still have."""
+    kb = {k: int(v.split()[0]) for k, v in (li.split(":", 1) for li in meminfo.splitlines())}
+    return round((kb["MemTotal"] - kb["MemAvailable"]) * 1024 / 1e9, 1)
+
+
 def models_asked(engine_log: str) -> list[str]:
     """What the scripted cycle asked the empty engine for. It should have asked nothing."""
     return [line for line in engine_log.splitlines() if ASKED in line]
@@ -256,6 +262,7 @@ class Try:
         finally:
             row["seconds"] = round(time.monotonic() - started)
             row["disk_free_gb"] = round(shutil.disk_usage(self.repo).free / 1e9, 1)
+            row["memory_used_gb"] = memory_used_gb(Path("/proc/meminfo").read_text())
             print(f"== {name}: {row['seconds']} s, {row['disk_free_gb']} GB free", flush=True)
 
     # Level 1.
@@ -335,6 +342,10 @@ class Try:
 
     def stands(self) -> None:
         self.seen["services"] = self.services()
+        used = self.run(
+            "docker", "stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}}", quiet=True
+        )
+        self.seen["memory"] = dict(line.split(" ", 1) for line in used.splitlines())
         problems = service_problems(
             (*INFRASTRUCTURE, RUNTIME, SANDBOX, *AGENTS),
             self.seen["services"],
@@ -436,6 +447,7 @@ class Try:
             },
             "steps": self.steps,
             "services": self.seen.get("services"),
+            "memory": self.seen.get("memory"),
             "cycle_id": self.seen.get("cycle_id"),
             "outcome": (self.seen.get("cycle") or {}).get("cycle_outcome"),
         }
@@ -468,9 +480,11 @@ def summary(evidence: Mapping[str, Any]) -> str:
     ]
     if evidence["why"]:
         lines += [f"**Why:** {evidence['why']}", ""]
-    lines += ["| step | passed | seconds | GB free after it |", "|---|---|---|---|"]
+    lines += ["| step | passed | seconds | GB of disk free | GB of memory used |"]
+    lines += ["|---|---|---|---|---|"]
     lines += [
-        f"| {s['step']} | {'yes' if s['passed'] else 'NO'} | {s['seconds']} | {s['disk_free_gb']} |"
+        f"| {s['step']} | {'yes' if s['passed'] else 'NO'} | {s['seconds']} | {s['disk_free_gb']} "
+        f"| {s['memory_used_gb']} |"
         for s in evidence["steps"]
     ]
     return "\n".join(lines) + "\n"

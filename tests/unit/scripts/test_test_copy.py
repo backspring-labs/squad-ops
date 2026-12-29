@@ -111,6 +111,12 @@ def test_a_service_stands_only_healthy_and_from_this_commit(copy, state, problem
     assert copy.service_problems(["neo"], seen, ["neo"], "abc") == ([problem] if problem else [])
 
 
+def test_memory_used_counts_what_the_system_could_give_back_as_free(copy):
+    """Bug caught: the disk cache counted as used, so that a copy looks as large as its machine."""
+    meminfo = "MemTotal:  16000000 kB\nMemFree: 1000000 kB\nMemAvailable: 10000000 kB\nHugePages_Total: 0\n"
+    assert copy.memory_used_gb(meminfo) == 6.1
+
+
 def test_a_pulled_service_isnt_asked_for_the_commit(copy):
     seen = {"redis": _service(revision="")}
     assert copy.service_problems(["redis"], seen, ["neo"], "abc") == []
