@@ -29,6 +29,7 @@ Set up a fresh clone once, as [CONTRIBUTING.md](CONTRIBUTING.md) says. Then:
 | The whole regression, once at the end | `./scripts/dev/run_regression_tests.sh` |
 | In place of all these, when only `docs/`, `sips/` or a root `.md` changed | `./scripts/dev/run_prose_lane.sh` |
 
+- **Where memory is limited,** add `-n 3` to each test script: without it, one test process starts for every processor core.
 - **If the whole regression can't run where you are,** say so in the pull request. GitHub runs it on every pull request
   that changes code, in about 25 minutes.
 - **The body has three parts:** What, Closes and Evidence (`.github/PULL_REQUEST_TEMPLATE.md`). Closes needs `Closes #N`,

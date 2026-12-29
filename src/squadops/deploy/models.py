@@ -55,6 +55,7 @@ class Refusal(StrEnum):
     CONFLICTING_KEY = "conflicting_idempotency_key"
     DEPLOY_IN_PROGRESS = "deploy_in_progress"
     HOST_UNREADABLE = "host_unreadable"
+    #: On neither main nor next (§6.7). The word is older than next, and is stored in the journal.
     NOT_ON_MAIN = "not_on_main"
     NOT_AUTHORIZED = "not_authorized"
     IN_SERVICE_UNVERIFIED = "in_service_unverified"

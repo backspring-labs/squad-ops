@@ -6,6 +6,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **The deploy service also takes a revision on the branch `next`** (SIP-0119 §6.7), where a batch of changes runs before the owner
+  takes it into main. The owner still authorizes each revision, and a commit on any other branch is refused.
 - **A crash of the Docker daemon leaves the deploy running, once live-restore is on** (#3887, `docs/ops/host_reboot.md` §6a). On
   2026-12-27 one stopped everything, and nothing started again by itself.
   - The Spark's bootstrap turns on Docker's live-restore, with no container stopped. On a box already set up, run
@@ -437,6 +439,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **A squad profile that enables an agent the deploy doesn't have is refused** (#3693, SIP-0075 §11c). Creating, editing or
+  cloning one answers 422 and names the agents. Before, it was accepted, and its cycles waited for an agent that never came.
+- **The startup sweep no longer calls a cycle stranded because a person cancelled its next run** (#3875). A direct cancel now
+  records its reason with the run's status. A run cancelled before this change is reported as cancelled with unknown cause.
+- **The memory watchdog no longer stops TensorFold on a host with memory to spare** (#3900, SIP-0111 §9zc). A climb in swap counts
+  only while less than 24 GiB is available. On 2026-12-27 another service's swap set it off with 77 GiB free, and the deploy was
+  moved to Ollama. The host service takes the change at its next restart.
 - **A rollback by the deploy service puts back a service that a Compose profile turns on** (#3892), such as the GPU's
   exporter. It stopped there before, with the runtime and the agents already down.
 - **The process that parses JavaScript and TypeScript ends with the one that started it** (#3881). It waited on a pipe that it
