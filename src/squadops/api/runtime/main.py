@@ -1130,11 +1130,11 @@ async def _start_subsystems(app: FastAPI) -> None:
     state, config = app.state, app.state.config
     state.pool = await create_pool(config.database().url, min_size=1, max_size=10)  # #577
     await _init_auth_subsystem(state, config)
-    await _init_migrations(config, state.pool)
     # SIP-0110 (D13): the memory store, before the cycle subsystem whose executor recalls from it.
     _init_memory(state, config, state.pool)
     await _init_log_forwarding(state, config)
     await _init_cycle_subsystem(state, config, state.pool)
+    await _init_migrations(config, state.pool)
     await _init_monitoring(state, config, state.pool)
     await _init_duty_scheduler(state, config, state.pool)
     # SIP-0109 §12a/§12b: what a crash left undone is done now. Every subsystem is up, and the
