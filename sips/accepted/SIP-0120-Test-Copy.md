@@ -55,7 +55,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | part | status | where |
 |---|---|---|
 | Phase 1: a complete copy on GitHub's runners (§6) | **shipped**, as amended by §10a | 2.11 (PR #3915, #3912) |
-| Phase 2: engineering sessions on the deploy's host (§6) | **unplaced** in this ledger until its issue carries this SIP's label. The owner accepted it for 2.11 on 2026-12-29, and installing it waits for their own yes (§7) | none yet: #3913 |
+| Phase 2: engineering sessions on the deploy's host (§6) | **placed**: accepted for 2.11 by the owner on 2026-12-29. Installing it waits for their own yes (§7) | 2.11, #3913 |
 | Phase 3: the real engine (§6) | **unplaced**, deliberately: it waits for phase 2, for #3541's live try, and for the owner's word | none |
 
 **What closes this SIP:** every row shipped, or dropped by a numbered amendment.
