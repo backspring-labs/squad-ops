@@ -61,17 +61,43 @@ def test_main_is_read_fresh_and_a_branch_isnt_on_it(repos):
     second = _commit(remote, {"x": "2"})
     _git(remote, "checkout", "--quiet", "-b", "side")
     side = _commit(remote, {"x": "3"})
-    assert revisions.on_main(first)
-    assert revisions.on_main(second), "a commit merged after the clone was made"
-    assert not revisions.on_main(side)
-    assert not revisions.on_main("f" * 40)
+    assert revisions.on_main_or_next(first)
+    assert revisions.on_main_or_next(second), "a commit merged after the clone was made"
+    assert not revisions.on_main_or_next(side)
+    assert not revisions.on_main_or_next("f" * 40)
+
+
+def test_a_commit_of_next_is_found_until_next_moves_away_from_it_or_goes(repos, tmp_path):
+    """What the owner runs before main takes it (§6.7). A branch whose name only begins the same
+    isn't it, and a commit that next has left behind is on neither."""
+    remote, _, revisions = repos
+    _git(remote, "checkout", "--quiet", "-b", "next-idea")
+    idea = _commit(remote, {"idea": "1"})
+    assert not revisions.on_main_or_next(idea)
+    _git(remote, "checkout", "--quiet", "-b", "next", "main")
+    batch = _commit(remote, {"batch": "a value nobody else has"})
+    assert revisions.on_main_or_next(batch)
+    assert revisions.published_in("a value nobody else has") == "batch"
+    revisions.move_tree(batch)
+    assert (tmp_path / "deploy" / "batch").exists()
+
+    _git(remote, "reset", "--quiet", "--hard", "main")
+    assert not revisions.on_main_or_next(batch), "next was moved back"
+    _git(remote, "reset", "--quiet", "--hard", batch)
+    assert revisions.on_main_or_next(batch)
+    _git(remote, "checkout", "--quiet", "main")
+    _git(remote, "branch", "--quiet", "-D", "next")
+    assert not revisions.on_main_or_next(batch), "next was deleted"
+    _git(remote, "branch", "--quiet", "next/idea", batch)
+    assert not revisions.on_main_or_next(batch), "a branch under the name isn't next"
+    assert revisions.on_main_or_next(_git(remote, "rev-parse", "main"))
 
 
 def test_a_remote_that_doesnt_answer_is_an_error_and_never_a_no(repos, tmp_path):
     remote, first, revisions = repos
     remote.rename(tmp_path / "gone")
     with pytest.raises(DeployHostError, match="git fetch"):
-        revisions.on_main(first)
+        revisions.on_main_or_next(first)
 
 
 def test_a_short_id_names_one_commit_and_nothing_else_does(repos):
@@ -127,7 +153,7 @@ def test_a_migration_declares_its_kind_in_its_first_lines_alone(repos):
             "infra/migrations/README.md": "-- rollback: compatible\n",
         },
     )
-    assert revisions.on_main(second)
+    assert revisions.on_main_or_next(second)
     assert revisions.migration_kinds(second) == {
         "0001_first.sql": MigrationKind.UNDECLARED,
         "0002_adds.sql": MigrationKind.COMPATIBLE,
@@ -146,7 +172,7 @@ def test_a_row_reads_as_changed_when_what_it_expects_did(repos):
             "scripts/dev/loaded_checks.d/7.yaml": ROW.format(id=7, expect="1"),
         },
     )
-    assert revisions.on_main(second)
+    assert revisions.on_main_or_next(second)
     before, after = revisions.check_rows(first), revisions.check_rows(second)
     assert (set(before), set(after)) == ({"1"}, {"1", "7"})
     assert before["1"] != after["1"]
@@ -156,6 +182,6 @@ def test_the_models_are_those_the_boxs_squad_runs_at_that_revision(repos):
     remote, first, revisions = repos
     assert revisions.squad_models(first, "box") == {"m1"}
     second = _commit(remote, {"config/profiles/bootstrap/box.yaml": "squad_profile: gone\n"})
-    assert revisions.on_main(second)
+    assert revisions.on_main_or_next(second)
     with pytest.raises(DeployHostError, match="'gone', which that revision doesn't have"):
         revisions.squad_models(second, "box")

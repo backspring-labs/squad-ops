@@ -206,8 +206,7 @@ class DeployService:
             self._well_formed(revision)
             now = self._clock()
             try:
-                if not self._host.on_main(revision):
-                    raise DeployRefused(Refusal.NOT_ON_MAIN, "main doesn't hold this commit")
+                self._on_main_or_next(revision)
                 if covers is Covers.RESTORE:
                     facts = self._what_a_restore_loses(revision, backup)
                 elif backup is not None:
@@ -379,9 +378,9 @@ class DeployService:
             )
         return found
 
-    def _on_main(self, revision: str) -> None:
-        if not self._host.on_main(revision):
-            raise DeployRefused(Refusal.NOT_ON_MAIN, "main doesn't hold this commit")
+    def _on_main_or_next(self, revision: str) -> None:
+        if not self._host.on_main_or_next(revision):
+            raise DeployRefused(Refusal.NOT_ON_MAIN, "neither main nor next holds this commit")
 
     def _clean_tree(self) -> None:
         changes = self._host.tree().changes
@@ -396,7 +395,7 @@ class DeployService:
 
     def _deploy(self, o: _Opening) -> str | None:
         self._nothing_in_progress()
-        self._on_main(o.revision)
+        self._on_main_or_next(o.revision)
         authorization = self._authorized(o.revision, {Covers.DEPLOY})
         history, services = self.history, self._host.services()
         good, unsettled = history.known_good, history.unsettled_record()
@@ -879,7 +878,7 @@ class DeployService:
 
     def _rehearse(self, o: _Opening) -> None:
         self._nothing_in_progress()
-        self._on_main(o.revision)
+        self._on_main_or_next(o.revision)
         authorization = self._authorized(o.revision, {Covers.REHEARSE, Covers.DEPLOY})
         history = self.history
         unsettled = history.unsettled_record()

@@ -90,6 +90,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | The rehearsal: a revision tried outside production (§3.8) | **shipped** | 2.11: #3841 |
 | The scan of a release's records file (§6.5) | **shipped** | 2.11: #3843. Its trial on a second machine is #3547's |
 | A stored document whose shape changes says how it rolls back (§6.6) | **shipped** | 2.11: #3846 |
+| A revision on `next` is accepted beside one on main (§6.7) | **shipped** | 2.11: #3894 |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
 | A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
@@ -230,7 +231,7 @@ Each step is written to the journal before it starts.
 | step | refuses or fails with |
 |---|---|
 | 1. The request is well formed, and no other is in progress. A rollback isn't refused by one that is past its bound or interrupted | `malformed`, `deploy_in_progress` |
-| 2. The revision is on main, read fresh from the remote | `not_on_main` |
+| 2. The revision is on main, or on `next` (§6.7), read fresh from the remote | `not_on_main` |
 | 3. A live authorization covers it | `not_authorized` |
 | 4. The revision is already in service and verified: answer with that record and stop | — |
 | 5. What is in service is the known-good revision, in every service (§3.7) | `in_service_unverified` |
@@ -532,7 +533,7 @@ and every host port, and the box has one engine. That is the unplaced row.
 - **A rehearsal takes the deploy's hold too,** because it builds on the box, and gives it back when it ends, whatever
   it found. Nothing in service changed. A service that stopped in the middle of one gives it back at its next
   start.
-- **It takes a revision on main only.** A change is tried after it merges and before it is in service; CI tries it
+- **It takes a revision on main, or on `next` (§6.7), only.** A change is tried after it merges and before it is in service; CI tries it
   before it merges.
 
 ### 3.9 The signed decision a worker follows
@@ -875,3 +876,33 @@ reader refuses, and its migration 2307 said `compatible`. The guard stopped on i
 - **The words of TEXT columns,** which are the schema's to declare.
 
 **Who ruled.** The owner's independent outside review asked for it. The implementer chose how, for the review.
+
+### 6.7 The service also takes a revision on `next` (2026-12-27)
+
+**What changed.** §3.5's second step and §3.8 asked for a revision on main. They take one on main or on the branch `next`. A
+commit on any other branch is refused as before, and so is one that `next` no longer holds.
+
+**Why.** The owner chose to have changes built in batches. A batch is merged into `next`, runs on the deploy, and builds a
+real application there. Main takes it after the owner has confirmed that run. So what runs has to be deployable before it is
+on main.
+
+**What stays the same:**
+- The owner authorizes each revision, on either branch (§3.4). `next` gives nobody a standing authorization.
+- The box is held until another identity's verification reads `matched`, and a rollback goes to the last revision verified.
+- The refusal is still `not_on_main`. The journal stores that word, and its message names both branches.
+
+**What it asks of the branch:**
+- **`next` is protected as main is,** with a pull request and the same required checks. This service reads which commits the
+  branch holds, and can't tell how they got there.
+- **It is never rewritten,** and main takes a batch by a merge commit. The commit that ran is then an ancestor of main. After a
+  squash it is on neither branch once `next` moves on: it couldn't be deployed again, and git may drop it from the service's
+  clone.
+
+**Also changed:** the scan of a release's records file asks whether a live credential is published (§6.5). It reads main and
+`next`, since both are public.
+
+**Evidence.** `test_host_revisions.py` runs git itself: a commit of `next` is found, and one that `next` was moved back from, or
+that was on a deleted `next`, isn't. Neither is one on `next-idea` or `next/idea`. The second failed at first: git lists what
+lies under a name along with the name.
+
+**Who ruled.** The owner chose the batches, and asked for this change, on 2026-12-27. The implementer chose how.
