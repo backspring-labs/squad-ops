@@ -318,6 +318,10 @@ class ProfileValidationError(CycleError):
     """Raised for squad profile validation failures (bad ID, unknown override keys)."""
 
 
+class DeployedRosterError(CycleError):
+    """The configured deployed-agent roster can't be read: the service's fault, not the request's."""
+
+
 class PreflightRejectedError(CycleError):
     """Raised when the create-time preflight blocks a cycle (SIP-0095).
 

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import Request
@@ -188,6 +189,11 @@ def get_deploy_registry(request: Request) -> DeployRegistryPort:
 def get_squad_profile_port(request: Request) -> SquadProfilePort:
     """Return the SquadProfilePort (T14: never None at call sites)."""
     return _required(request, "squad_profile", "SquadProfilePort")
+
+
+def get_agent_instances_file(request: Request) -> Path:
+    """The configured ``agent.instances_file``: the deployed-agent roster (SIP-0075 AC-10)."""
+    return _required(request, "config", "AppConfig").agent.instances_file
 
 
 def get_intervention_ledger(request: Request):
