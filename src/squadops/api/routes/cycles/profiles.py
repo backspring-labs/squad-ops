@@ -20,8 +20,13 @@ from squadops.api.cycle_schemas import (
 )
 from squadops.api.middleware.auth import require_scopes
 from squadops.api.routes.cycles.mapping import profile_to_response
-from squadops.api.runtime.deps import get_llm_port, get_squad_profile_port
+from squadops.api.runtime.deps import (
+    get_agent_instances_file,
+    get_llm_port,
+    get_squad_profile_port,
+)
 from squadops.auth.models import Scope
+from squadops.cycles.deployed_roster import read_enabled_agent_ids
 from squadops.cycles.models import (
     AgentProfileEntry,
     ProfileValidationError,
@@ -71,6 +76,19 @@ def _validate_agent_request(agents_data: list) -> tuple[AgentProfileEntry, ...]:
         )
         for a in agents_data
     )
+
+
+def _require_deployed(request: Request, agents: tuple[AgentProfileEntry, ...]) -> None:
+    """Refuse enabled members outside the deployed-agent roster (SIP-0075 AC-10).
+
+    A disabled member is kept as retired history. Create, update and clone all call this.
+    """
+    deployed = read_enabled_agent_ids(get_agent_instances_file(request))
+    unknown = [a.agent_id for a in agents if a.enabled and a.agent_id not in deployed]
+    if unknown:
+        raise ProfileValidationError(
+            f"not in the deployed-agent roster: {', '.join(repr(i) for i in unknown)}"
+        )
 
 
 async def _check_model_availability(
@@ -131,6 +149,7 @@ async def set_active_profile(
 async def create_profile(request: Request, body: ProfileCreateRequest) -> SquadProfileResponse:
 
     agents = _validate_agent_request(body.agents)
+    _require_deployed(request, agents)
     profile_id = slugify_profile_name(body.name)
 
     profile = SquadProfile(
@@ -156,6 +175,7 @@ async def update_profile(
     agents = None
     if body.agents is not None:
         agents = _validate_agent_request(body.agents)
+        _require_deployed(request, agents)
 
     port = get_squad_profile_port(request)
     updated = await port.update_profile(
@@ -184,6 +204,7 @@ async def clone_profile(
 
     port = get_squad_profile_port(request)
     source = await port.get_profile(profile_id)
+    _require_deployed(request, source.agents)
     new_id = slugify_profile_name(body.name)
 
     cloned = replace(
