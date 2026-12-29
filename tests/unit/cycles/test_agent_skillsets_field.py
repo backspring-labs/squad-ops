@@ -9,6 +9,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -177,7 +178,9 @@ def stored_profiles():
 
 
 @pytest.fixture
-def client(stored_profiles):
+def client(stored_profiles, tmp_path):
+    roster = tmp_path / "instances.yaml"
+    roster.write_text("instances: [{id: eve, enabled: true}, {id: neo, enabled: true}]")
     app = FastAPI()
     app.include_router(router)
     register_domain_error_handlers(app)
@@ -185,6 +188,7 @@ def client(stored_profiles):
     llm = AsyncMock()
     llm.refresh_models.return_value = ["m"]
     app.state.llm_port = llm
+    app.state.config = SimpleNamespace(agent=SimpleNamespace(instances_file=roster))
     return TestClient(app)
 
 
