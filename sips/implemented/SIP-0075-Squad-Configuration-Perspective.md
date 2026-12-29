@@ -589,4 +589,4 @@ The check doesn't compare an entry's role with the roster's. It doesn't cover th
 agents that no supported Compose topology can deploy: `creative-agent`, `finance-agent`, `curator-agent` and
 `audit-agent`. A profile that enables one of them still passes. #3897 closes that.
 
-**Who ruled.** Ripley, on #3693 (2026-12-28), after Dallas's independent challenge.
+**Who ruled.** The operator's lead, on #3693 (2026-12-28), after an independent challenge.
