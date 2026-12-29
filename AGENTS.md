@@ -32,6 +32,9 @@ Set up a fresh clone once, as [CONTRIBUTING.md](CONTRIBUTING.md) says. Then:
 - **Where memory is limited,** add `-n 3` to each test script: without it, one test process starts for every processor core.
 - **If the whole regression can't run where you are,** say so in the pull request. GitHub runs it on every pull request
   that changes code, in about 25 minutes.
+- **GitHub also starts a clean SquadOps from your change** and runs one scripted cycle on it, in about 7 minutes: the check
+  `a clean SquadOps runs a scripted cycle`. It isn't required, but a failure there is yours to read. The run's page says
+  which step failed, and `test-copy-evidence` holds every service's log.
 - **The body has three parts:** What, Closes and Evidence (`.github/PULL_REQUEST_TEMPLATE.md`). Closes needs `Closes #N`,
   or `Refs #N — remaining: …`, or `No issue: …`. The issue stays open until the change reaches `main`.
 - **Evidence is what you ran and what it answered.** Say what you didn't run.

@@ -14,3 +14,12 @@ Captured rather than read live because the vault is a live directory that gets p
 a test that silently skips when its corpus is absent is a test that has gone vacuous.
 Refs only — no artifact bodies; the invariants are about what was produced, by whom, not
 about content.
+
+## The second cycle
+
+`cyc_31657c8fbfa3/artifact_refs.json` — the 62 references of a two-run `group_run` cycle
+(`validated-fullstack`, 2026-12-29), copied from the vault with the fields that hold nothing left out.
+It ended **accepted**, after one correction, and the smoke called it broken (#3914): the first cycle is
+of the one-run sequence, so nothing here had a framing run's steps, the scaffold's files, the
+verification contract or the accepted tree. The scripted `group_run` build (`group-run-core`) was
+recorded from the same cycle.

@@ -54,7 +54,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 
 | part | status | where |
 |---|---|---|
-| Phase 1: a complete copy on GitHub's runners (§6) | **unplaced** in this ledger until its issue carries this SIP's label. The owner accepted it for 2.11 on 2026-12-29 | none yet: #3912 |
+| Phase 1: a complete copy on GitHub's runners (§6) | **shipped**, as amended by §10a | 2.11 (PR #3915, #3912) |
 | Phase 2: engineering sessions on the deploy's host (§6) | **unplaced** in this ledger until its issue carries this SIP's label. The owner accepted it for 2.11 on 2026-12-29, and installing it waits for their own yes (§7) | none yet: #3913 |
 | Phase 3: the real engine (§6) | **unplaced**, deliberately: it waits for phase 2, for #3541's live try, and for the owner's word | none |
 
@@ -290,7 +290,7 @@ free above a floor of 150 GB.
 | level | what is done | when |
 |---|---|---|
 | **1. It stands** | The images build, every service is healthy and names the commit, sign-in works | Always |
-| **2. It works** | One scripted cycle from its start to its end, across the queue, the agents, the sandbox and the database. `framework_smoke.py`'s checks hold | A change to code that runs |
+| **2. It works** | One scripted cycle from its start to its end, across the queue, the agents and the database (§10a: not the sandbox). `framework_smoke.py`'s checks hold | A change to code that runs |
 | **3. The change does what it says** | The fault is shown on the old commit and gone on the new one, or the feature's acceptance is met | A change of behaviour |
 | **4. It still builds an application** (from phase 3) | A `group_run` build with the real engine, and the application is tried | A batch, before it is proposed. A change to prompts or models |
 
@@ -385,7 +385,7 @@ is a placement of its own.
 
 ## 8. Not verified yet
 
-Each is answered by the phase named, before that phase can be done.
+Each is answered by the phase named, before that phase can be done. **Phase 1's three are answered in §10a.**
 
 - **Phase 1: whether a clean SquadOps runs the scripted squad with nothing prepared by hand,** and starts at all with no
   inference engine to ask.
@@ -432,3 +432,40 @@ Each is answered by the phase named, before that phase can be done.
 | 8: phase 2 asked for level 4, which needs phase 3. A pull request's run tests a merged commit | Taken: §3.9, §6 |
 | 9: #3686 without moving its placement | Taken: §6 |
 | 10: what to leave out | Taken: §4 |
+
+## 10. Post-acceptance amendments
+
+### 10a. What phase 1 answered, and where the design was wrong (2026-12-29, #3915)
+
+**§8's three questions for phase 1,** answered on GitHub's hosted runner (x86_64, 16 GB of memory), twice on clean machines:
+
+| the question | the answer |
+|---|---|
+| Does a clean SquadOps start with no engine, and run the scripted squad unprepared? | It starts. **It launches nothing:** a cycle was refused (`BOX_REFUSED`, `box_not_quiet`), because SIP-0109 §9.3 wants every engine read before a launch |
+| Does it fit the runner? | Yes. 92 GB of disk were free at the start and 76 GB at the end, where §8 expected 14 GB in all |
+| Does Keycloak take less memory there? | Yes: 1.4 GB, against 3.6 GB on the deploy's host. The whole machine used 4.2 GB while the cycle ran |
+
+From a commit to an accepted cycle took 6 to 7 minutes, 4 of them for the images.
+
+**1. A copy runs a stand-in for its engine.** `scripts/dev/empty_engine.py` answers which models are held and loaded with none, and refuses
+every request for an answer. The launch rule stays as it is: loosening it for a test would have weakened it for the deploy. A
+request to the stand-in fails the try, so a step that goes round the recorded script to a real model is seen.
+
+**2. Level 2 doesn't reach the sandbox** (§3.8 said it did). The sandbox service runs a product's own declared commands and the
+scenarios. The recorded build has neither, and the service's log stayed empty. The service is built and has to be healthy, and
+that is all this level says of it.
+
+**The planted faults** (§6). Each was a throwaway pull request, closed unmerged:
+
+| the fault | GitHub's unit and integration tests | the test copy |
+|---|---|---|
+| In the runtime's start: the database is prepared after the parts that read it (#3916) | pass | **fails** as the services start: `project_records is missing: migration 1800 has not applied`. A deploy whose database is already prepared wouldn't show it |
+| In an agent's task: the image looks for a role's own Python tools under a name that isn't set, so the QA agent has no `pytest` (#3920) | pass | **fails** in the scripted cycle: `tests_pass` |
+| The agents' image isn't stamped with its prompts' hashes (#3917) | catch it | passes: at run time an absent stamp reads as a source checkout. A badly chosen fault, kept here as one the copy doesn't see |
+
+Eight more faults, planted in the code by which an agent takes and answers a task, were each caught by the unit tests already. So the
+copy's own worth, so far, is in what they don't build: a clean database and the images. The second fault also showed a defect: a missing
+`pytest` is reported as a failed suite (#3921).
+
+**Who ruled it:** neither changes what the owner accepted, a complete copy that shows a scripted cycle. Both are recorded by the
+implementer from the runs above.

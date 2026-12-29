@@ -6,6 +6,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **A pull request into `next` starts a complete, clean SquadOps on GitHub and runs one cycle on it** (#3912, SIP-0120 phase 1).
+  Until now a change first ran in a real SquadOps when its whole batch was deployed.
+  - `scripts/dev/test_copy.py` goes from a commit to running services and one accepted `group_run` build, with nothing prepared
+    by hand, and keeps the evidence. It refuses a machine that already holds a SquadOps. The answers are recorded, so it says
+    nothing about a model or a prompt.
+  - The workflow `test-copy.yml` isn't a required check.
+  - **Fixed on the way:** `framework_smoke.py` failed a healthy cycle whose framing or stored files it didn't know (#3914).
 - **The deploy service also takes a revision on the branch `next`** (SIP-0119 §6.7), where a batch of changes runs before the owner
   takes it into main. The owner still authorizes each revision, and a commit on any other branch is refused.
 - **A crash of the Docker daemon leaves the deploy running, once live-restore is on** (#3887, `docs/ops/host_reboot.md` §6a). On
