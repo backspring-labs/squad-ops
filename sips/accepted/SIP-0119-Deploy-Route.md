@@ -492,7 +492,9 @@ is missing from each and removes nothing.
 ### 3.8 Trying a revision outside production
 
 **A second deploy can't stand beside the first on this box as the compose file is.** It fixes 27 container names
-and every host port, and the box has one engine. That is the unplaced row.
+and every host port, and the box has one engine. That is the unplaced row. **Since 2026-12-29 a proposal takes it up:**
+`sips/proposed/SIP-Test-Copy.md`, a throwaway SquadOps on which a builder tries a change before it merges. The boundary:
+this SIP keeps whatever touches the real deploy, the rehearsal on a copy of its data included.
 
 **What is built instead is a rehearsal,** the `rehearse` action:
 1. the revision's images are built under a compose project and tags of the rehearsal's own (`rehearsal-<revision>`),
