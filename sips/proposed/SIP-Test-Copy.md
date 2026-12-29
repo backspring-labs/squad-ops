@@ -12,9 +12,10 @@ original_filename: SIP-Test-Copy.md
 
 # SIP: Test Copy — a running SquadOps that a builder may break
 
-**Status:** Proposed (revision 2, 2026-12-29). Revision 1 had an outside review the same day, which said "accept with
-changes", and §10 says what became of each point. **Nothing in it is built or installed.** Accepting it would commit to the
-design. Setting up anything on a host stays a separate decision of the owner's (§7).
+**Status:** Proposed (revision 3, 2026-12-29). Two outside reviews the same day, of revisions 1 and 2, each said "accept with
+changes". The second has no objection to the architecture and none to starting phase 1. §9 says what became of each point.
+**Nothing in it is built or installed.** Accepting it would commit to the design. Setting up anything on a host stays a
+separate decision of the owner's (§7).
 
 **Authors:** jladd, drafted in a Claude Code session on the deploy's host.
 
@@ -30,7 +31,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
   | who has it | what it owns | what a test copy does with it |
   |---|---|---|
   | **SIP-0119** Deploy Route | Everything that touches the real deploy: approval, backup, rollback, verification, the rehearsal on a copy of its data | Takes the row its ledger leaves unplaced, "a second deploy standing beside the first" (§3.8). Changes no approval |
-  | **SIP-0109** Campaign Orchestration | The scripted squad (§24dt), and the engine reserved for one Campaign (§24fv) | Uses both. Phase 3 adds one rule to §24fv, by an amendment there (§3.7) |
+  | **SIP-0109** Campaign Orchestration | The scripted squad (§24dt), and the engine reserved for one Campaign (§24fv) | Uses both. Two amendments there: the box's record of an open session with phase 2 (§3.6), and one rule for §24fv with phase 3 (§3.7) |
   | **SIP-0111** TensorFold | The engine, its recipes, its clients' keys | Is one more client with one key. Never starts, loads or configures an engine |
   | **SIP-0081** Bootstrap, and the Edge profile (cluster 12) | How an environment that is meant to last is set up | Uses its scripts inside the copy. Adds no profile |
   | **SIP-0102** Application Sandbox | Running the applications the squad builds | Runs inside the copy, unchanged |
@@ -104,10 +105,10 @@ asked for guarantees that turn the order round:
 | Ports, sign-in addresses and tests stay as they are | Every port has to move, and with it each address that names one (§3.2) | The machine has its own `localhost`, so `docker-compose.yml` runs unchanged |
 | The sandbox behaves as in the real deploy | Not known: its network has never been tried there | The same ordinary Docker |
 | Limits and an end that hold | Docker doesn't support rootless mode as a system service, so the account itself runs it | One program, started by a system service with fixed limits |
-| Its cost | None beyond the services | A second Ubuntu to keep current, and its memory is taken while it runs |
+| Its cost | None beyond the services | A second Ubuntu to keep current, QEMU's own memory, and all of the machine's memory taken while it runs |
 
 **On the host it needs little.** Its processor already offers virtual machines to ordinary accounts (`/dev/kvm`), and QEMU is
-in Ubuntu's own packages.
+in Ubuntu's own packages. **Only this way is built:** rootless Docker isn't kept beside it.
 
 ### 3.2 What runs in it
 
@@ -133,9 +134,14 @@ in Ubuntu's own packages.
 
 ### 3.3 What a builder may do without asking
 
-Inside the machine, **everything**. It has administrator rights there, and uses the repository's ordinary commands:
-`rebuild_and_deploy.sh` for one service or all, `docker`, the `squadops` CLI, `pytest`, a migration, a planted fault, a kill
-in the middle of a cycle.
+Inside the machine, **everything**. It has administrator rights there. It rebuilds one service or all, and uses `docker`, the
+`squadops` CLI and `pytest`, a migration, a planted fault, a kill in the middle of a cycle.
+
+**A copy has its own way to build and start,** `scripts/dev/test_copy.py`, which never asks a question. The real deploy's
+`rebuild_and_deploy.sh` can't be used: without an engine it asks whether to go on and gives up after ten seconds, on a
+TensorFold setting without a TensorFold it refuses, and it starts services that a copy leaves out. Those are right for the real
+deploy, so that script stays as it is. Both use the same parts: `build_agent.py`, the compose file, and the scripts that
+make the passwords and the console's settings.
 
 Around it, a builder may open and close sessions, start again from a clean machine, send in any commit of its own, and take
 out what it recorded. **None of this asks the owner or a maintainer,** by day or by night, inside limits the owner sets once
@@ -148,33 +154,44 @@ out what it recorded. **None of this asks the owner or a maintainer,** by day or
 - touch the engine's settings, its other clients or its key file;
 - approve a review, pass a required check, merge, or deploy to the real SquadOps.
 
-**Only commits by the operator's own builders run in it,** never an outside contributor's pull request.
+**Only commits by the operator's own builders run in it,** never an outside contributor's pull request. The workflow on GitHub
+holds to it too: it runs for branches of this repository, not for forks.
 
 ### 3.4 What keeps it apart, and how that is shown
 
 **On the host, the machine belongs to an account made for it, `squadops-test`.** That account has no administrator rights,
-isn't in the `docker` group, and holds no credential. A builder's key opens one command there and nothing else. The command,
-the clean disk image and the limits are installed by an administrator from `main`, and that account can't change them.
+isn't in the `docker` group, and holds no credential. An administrator installs the command, the clean disk image, the limits
+and the network rules, from `main`. Neither that account nor a builder can change them. The clean image has a version, and
+each session reads it and writes to a disk of its own.
 
-Each attempt below has to fail. They are made in a new machine before any code under test is in it, and the ones marked † also from the
-account. The host's side writes the result down, so neither the machine nor its code can vouch for itself. They are repeated
-after a change to the setup or to the host's network.
+**The way in goes one way.** A builder's key opens §3.5's commands and a connection to its own machine, and nothing else on
+the host. The machine gets no folder of the host, no socket, no forwarded SSH agent and no credential, and a commit is pushed in
+rather than fetched from the host.
+
+**The network is closed, with named openings.** The host itself, private networks and Tailscale are refused, over IPv4 and IPv6.
+Open are name lookups and the web's two ports to public addresses, for package registries, images and GitHub.
+
+Each attempt below has to fail. They are made **both from inside a new machine,** before any code under test is in it, **and
+from the account on the host.** The host's side writes the result down, so neither the machine nor its code can vouch for
+itself. They are repeated after a change to the setup or to the host's network.
 
 | it must not | what stops it | the attempt |
 |---|---|---|
-| Read the real deploy's files, secrets, backups, held-out scenarios † | They aren't in the machine, and belong to another account | List and read them |
-| Use the real deploy's Docker † | The socket is another group's | `docker ps` against it |
-| Reach the deploy's database, queue, cache, runtime, workflow server and sign-in | The host's firewall, for that account's traffic: no route to the host itself, to private networks or to Tailscale | Each port, on `127.0.0.1` as the machine sees the host, on the host's address, its IPv6 address and its Tailscale address |
-| Reach the local network † | The same | The router, and another computer on it |
-| Reach the engine, before phase 3 | The same | Its port |
-| Push code or write anywhere outside | It has no credential | A push to GitHub |
+| Read the real deploy's files, secrets, backups, held-out scenarios | They aren't in the machine, and belong to another account | List and read them |
+| Use the real deploy's Docker | The socket is another group's | `docker ps` against it |
+| Reach the deploy's database, queue, cache, runtime, workflow server and sign-in, or the engine before phase 3 | The network rules | Each port, on every address that leads to the host: `127.0.0.1`, the machine's gateway, the host's own IPv4 and IPv6 addresses, its Tailscale address |
+| Reach the local network | The same | The router, and another computer on it |
+| Change its own limits, the clean image or the rules | They are the administrator's | Write to each, from the account and as a builder |
+| Go back up the builder's connection | Nothing is forwarded | Reach the builder's account or its SSH agent from inside |
 | Use up the host | Fixed memory, no swap, a low share of the processor, a disk of fixed size | Take all of each, while the real deploy and the engine stay healthy |
 | Leave something behind | The disk is deleted | Leave a file, a container, a changed image and a scheduled job. The next machine has none of them |
 
-**What it may reach:** the public package and image registries, and GitHub to read. In phase 3, one address of the engine.
-
-**What this doesn't protect against:** a fault in QEMU or in the kernel's virtual machines that lets a guest out. It would
-arrive in an account that holds nothing, which is why that account exists.
+**What this doesn't promise:**
+- **It doesn't stop code from sending data out to the public internet.** What protects is that there is nothing to send: the
+  machine holds public source, invented data, passwords that die with it, and in phase 3 one key that works from there alone.
+  A list of allowed sites would need a filtering service of its own, and it is added before anything private is ever let in.
+- **A fault in QEMU or in the kernel's virtual machines could let a guest out.** It would arrive in an account that holds
+  nothing, which is why that account exists.
 
 ### 3.5 An engineering session
 
@@ -191,8 +208,8 @@ arrive in an account that holds nothing, which is why that account exists.
 | `open [--hours N]` | Starts a clean machine for this builder, and answers with the way in |
 | `send <commit>` | Puts a commit from the builder's own checkout in the machine's clone, so a branch can be tried before it is on GitHub |
 | `status` | See below |
-| `reset` | A clean machine, in the same session and with the time that was left |
-| `hand-over <builder>` | Lets another builder go on where this one stopped |
+| `reset` | A clean machine in the same session. The end stays when it was |
+| `hand-over <builder>` | Lets another builder go on with this machine as it is, and shuts out the one before |
 | `close` | Takes the evidence out, then deletes the machine |
 
 - **Nothing is rebuilt that didn't change.** Inside a session a builder rebuilds one service, restarts it, and keeps the data
@@ -202,9 +219,16 @@ arrive in an account that holds nothing, which is why that account exists.
 - **`status` answers from the host's side:** whether a machine runs, who has it, since when and until when, which commits
   were sent, the last command and whether it ended. What runs inside, and which step was last completed, is what the machine
   says of itself, and is shown as that.
-- **It always ends.** The time limit belongs to the running service, set when it starts, so nothing has to look for abandoned
-  sessions. On a close, a failure or the end of the time, the host's side copies the evidence out and deletes the disk. After
-  a restart of the host, the folder of such disks is emptied before anything can use it.
+- **The end is set once, at `open`.** Nothing moves it: not a reset, a hand-over, a new connection or a restart of the service.
+  It belongs to the running service, so nothing has to look for abandoned sessions.
+- **A hand-over is made on the host,** which stops letting the earlier builder in. The machine's own list of keys isn't
+  trusted for it. The record says that the machine went on and wasn't a clean one.
+- **It always ends, whatever the machine does.** The host's side ends it on a close, at the end of the time, and when QEMU or
+  the service fails. It asks for the evidence for two minutes at most. A machine that doesn't answer is deleted without it, and
+  the record says so. A second `close` or `reset` does no harm. After a restart of the host, what is left of a session is removed before
+  another can open.
+- **Then it is looked at:** the machine's process, its disk, the way in and any forwarded address are all gone, and the record
+  says that they were.
 - **The operator decides the rest:** who holds a session, what is tried, what it may spend, who reviews, and what comes next.
   SquadOps supplies the commands. It adds no scheduler, no queue and no record of work.
 
@@ -213,13 +237,20 @@ arrive in an account that holds nothing, which is why that account exists.
 Read on the Spark on 2026-12-29 with nothing running in the squad: 79 GiB of memory available of 121, 20 cores, 593 GB of disk
 free above a floor of 150 GB.
 
-- **12 GiB is a first guess, to be measured.** The services in §3.2 use about 5 GiB at rest on the real deploy, 3.5 of them
-  Keycloak's, which takes a share of what the machine has and so should take less here.
-- **`open` refuses** when less than 40 GiB is available. That is the machine's 12 and the 24 below which the memory watchdog
-  begins to act on swap, with 4 to spare. Two days before this design, the watchdog stopped the engine because a test
-  run used swap (#3900). A machine without swap can't cause that.
-- **`open` refuses while a counted Campaign runs,** by the rule the host already has for test runs. An operator closes the
-  session before it starts one.
+- **12 GiB is a first guess, to be measured,** with QEMU's own share beside it. The services in §3.2 use about 5 GiB at rest on
+  the real deploy, 3.5 of them Keycloak's, which takes a share of what the machine has and so should take less here.
+- **`open` refuses** when less than 40 GiB is available: the machine's 12, the 24 below which the memory watchdog begins to act
+  on swap, and 4 to spare. It also refuses when 60 GB more on the disk, for the machine, its logs and its evidence, would pass the floor.
+- **A session gives way before the engine does.** Its memory comes out of the same pool, so it can bring the host under the
+  watchdog's lines, though it has no swap of its own. So the watchdog ends an open session first, reads again, and stops the
+  engine only if that wasn't enough. Today it knows only the engine.
+- **A session and a protected Campaign keep apart in both directions,** through the runtime's existing record of who has the
+  box (SIP-0109 §9.3, §24dw):
+  - `open` is refused while a Campaign that asked for the engine to itself (§24fv) is live, or while a deployment holds the box;
+  - an open session is written there with its end. Such a Campaign doesn't start beside it: it waits in `launch_blocked`, with
+    the session named, until the operator closes it. Ordinary work and a deployment go on, ahead of the session by its low share;
+  - both are decided in that one place, so two that come together can't both be let in. A session whose host side died counts as
+    over at its end.
 - **If it doesn't fit, services are left out first,** then the work moves to another computer. Nothing here needs new
   hardware.
 - **When no session is open, nothing runs.** The clean disk image stays, a few gigabytes.
@@ -231,19 +262,26 @@ free above a floor of 150 GB.
   1's core build is a candidate: 27 accepted files, no retry.
 - **Phase 3 uses the engine that already runs.** No second engine, and no second copy of the model. The machine gets one
   forwarded address, the engine's, and a key of its own that can be revoked. That key asks for answers and does nothing else.
-- **The real deploy always goes first, and the engine enforces it,** by the means §24fv built. Today the runtime switches off
-  every other key while a Campaign has the engine to itself. The added rule: **the copy's key is on only while no run of the
-  real deploy is in flight.**
+  The engine's key file, its settings and every other client's key stay out of the machine.
+- **The real deploy goes first.** The rule: **the copy's key is on only while the real deploy has no run in flight or waiting.**
+  The runtime decides it, in the one place where it already decides who the engine answers, before a run's first task goes out.
 
-  | which way | what happens |
-  |---|---|
-  | The copy asks while the deploy works | Its key is refused, so it gets `401`. The try waits or ends |
-  | The deploy starts work while the copy generates | The runtime switches the key off, and lets the engine finish the one answer it is giving, for 30 seconds at most, as §24fv does. Then the deploy's run starts |
+**This is new work, and more than one more name on a list.** Read in the code at `956d4aeb4`:
 
-  A try that was cut off is recorded as **interrupted**. It is neither a pass nor a failure of the change, and it is started
-  again from its beginning.
+| today (`engine_keeper.py`, §24fv) | what phase 3 has to add |
+|---|---|
+| Only a Campaign that asked for the engine to itself switches keys off. Every other run goes ahead beside whoever is there | An ordinary run switches the copy's key off too, before it starts |
+| A sweep each minute turns every key on again when no such Campaign is live | It leaves the copy's key off while any run is in flight or waiting |
+| A key that is switched off doesn't end an answer that has begun | See below |
+
+- **An answer that has begun when a run starts.** An ordinary run doesn't wait for it, and shares the engine until it ends, as it does beside any
+  client today. A Campaign that asked for the engine to itself waits for it, 30 seconds for each attempt, and is then
+  `launch_blocked` and tried again, as today. The time limit ends the wait and not the answer. So a copy's answers have a limit on their
+  length, and phase 3 tries whether the engine stops when the host cuts the machine's connection.
+- **A try that was cut off is recorded as interrupted.** It is neither a pass nor a failure of the change. What it had recorded is
+  kept to read, counts for nothing, and the try starts again from the beginning on clean data.
 - **§24fv has never been tried live** (#3541). A copy's key is what its live try needs: a client from outside, which the engine
-  has to refuse. So that try comes first, and phase 3 doesn't rest on it untested.
+  has to refuse. That try comes first.
 
 ### 3.8 What a try shows
 
@@ -252,17 +290,21 @@ free above a floor of 150 GB.
 | **1. It stands** | The images build, every service is healthy and names the commit, sign-in works | Always |
 | **2. It works** | One scripted cycle from its start to its end, across the queue, the agents, the sandbox and the database. `framework_smoke.py`'s checks hold | A change to code that runs |
 | **3. The change does what it says** | The fault is shown on the old commit and gone on the new one, or the feature's acceptance is met | A change of behaviour |
-| **4. It still builds an application** | A `group_run` build with the real engine, and the application is tried | A batch, before it is proposed. A change to prompts or models |
+| **4. It still builds an application** (from phase 3) | A `group_run` build with the real engine, and the application is tried | A batch, before it is proposed. A change to prompts or models |
 
 - **A scripted cycle says nothing** about a model, a prompt, an application's quality or speed. Its record already says that
   it was scripted.
-- **What is kept, in one folder that `close` takes out:** the commit and its images' ids, the settings, the scenario and what
-  was expected, the script's version or the model, what was seen, the times, the most memory and disk used, what failed and was corrected, and
-  whether the machine was **clean** or **upgraded from** a named commit. It is scanned for credentials, limited in size, and
-  read as data from a machine that ran untested code.
+- **What the machine records,** in one folder: the images' ids, the settings, the scenario and what was expected, the script's
+  version or the model, what was seen, and what failed and was corrected.
+- **What the host's side records by itself:** the session, the commits that were sent, the version of the clean image, whether the machine was
+  **clean**, **reset**, **handed over** or **upgraded from** a named commit, the times, the most memory and disk used, why it ended, and a
+  checksum of what was taken out.
+- **What comes out of the machine is data, and is treated as untrusted:** the code under test had every right in there. The
+  host's side takes only the files it expects, up to a fixed size, follows no link and runs nothing. It scans them for
+  credentials before anybody publishes them.
 - **A later commit makes it void** for what that commit touches. The last evidence for a change comes from a clean machine.
 - **It isn't an independent evaluation.** A copy checks SquadOps. Whether an application is accepted is the Campaign's own
-  verdict, and held-out judgement is SIP-0113's.
+  verdict, and held-out judgement is SIP-0113's. A pass, an interrupted try and an independent evaluation stay three things.
 
 **A pull request says it in one line of its Evidence:** "Tried in a test copy at `<commit>`, clean, levels 1 to 3: `<what was
 done and seen>`." It replaces no required check and no review.
@@ -274,7 +316,7 @@ done and seen>`." It replaces no required check and no review.
 | Find a fault or a need, say what is expected, write it on a branch, run the unit tests | The builder's checkout | Nothing |
 | **Try it, correct it, try again** | **A test copy, levels 1 to 3** | **New.** Batch 1 did this on the real deploy, after merging |
 | Independent review of the exact commit, then the merge into `next` | GitHub | Nothing. The reviewer also reads the evidence |
-| **Try `next` as a whole** | **A test copy, level 4** | **New.** What fails goes back to a branch, with no deployment spent on it |
+| **Try `next` as a whole** | **A test copy: levels 1 to 3 from phase 2, level 4 from phase 3** | **New.** What fails goes back to a branch, with no deployment spent on it. Until phase 3, the batch's application build stays on the real deploy, as batch 1's was |
 | The owner authorizes the batch's one deployment | SIP-0119 §6.7 | Nothing. The owner sees what was tried |
 | Backup, migration of the real data, deployment, verification by another identity | The real deploy | Nothing. Only the real deploy can show these |
 | The owner's own try of an application, then `main` | The real deploy | Nothing for now (§7) |
@@ -289,13 +331,15 @@ done and seen>`." It replaces no required check and no review.
 - It isn't a staging environment. No machine is kept, watched or upgraded.
 - It adds no replay, evaluation, deployment or orchestration of its own, and no service that runs between sessions.
 - It is no condition for the batches under way, which go on as they do.
+- **Left out until a need is shown:** several copies at once, machines kept warm, build caches that sessions share and write to,
+  dashboards, and any general management of virtual machines.
 
 ## 5. Alternatives
 
 | alternative | why not, or not first |
 |---|---|
 | **Only GitHub's runners** | Taken, as phase 1. Alone it isn't enough: a builder can't look around in it, each try builds everything again, and it has no engine |
-| **A separate account with rootless Docker** | Revision 1's choice. §3.1 says why not: its cleanup, its disk limit and its ports would each need something built |
+| **A separate account with rootless Docker** | Revision 1's choice. §3.1 says why not: its cleanup, its disk limit and its ports would each need something built. The second review agrees |
 | Separate databases in the real PostgreSQL | The scripts that set up a database create and change roles for the whole server (`infra/00-create-databases.sh`), and a migration under test must not run there |
 | Deploy each branch to the real SquadOps | One bad branch stops the squad, and each try would need an approval and a backup |
 | Give the builders Docker access | It gives them the whole host (§2) |
@@ -306,9 +350,9 @@ done and seen>`." It replaces no required check and no review.
 
 | phase | what is built | done when |
 |---|---|---|
-| **1. On GitHub's runners** | The recorded `group_run` script. `scripts/dev/test_copy.py`, which takes a clean Ubuntu machine from a commit to levels 1 and 2 and writes the evidence. A workflow that runs it for each pull request into `next` that changes code and each push to `next`, **not required for merging** | A clean runner goes from a commit to one accepted scripted cycle with nothing prepared by hand. Two planted faults, one in the runtime's start and one in an agent's handling of a task, both pass the unit tests and fail here |
-| **2. Sessions on the deploy's host** | The setup as a script that the owner reads and an administrator runs. §3.5's six commands. The clean disk image | Every attempt in §3.4 fails as it should. An operator's builder, alone and without administrator rights, takes a real change through §3.9's first four steps, a failure and its correction included. A session left alone ends by itself. The real deploy stays healthy and the engine keeps answering throughout, and time, memory and disk are on the record |
-| **3. The real engine** | The forwarded address, the copy's key, and §3.7's rule as an amendment to SIP-0109 §24fv | A `group_run` build finishes in the copy. The copy's key is seen refused in both directions of §3.7, and a cut-off try reads as interrupted |
+| **1. On GitHub's runners** | The recorded `group_run` script. `scripts/dev/test_copy.py`, which takes a clean Ubuntu machine from a commit to levels 1 and 2 and writes the evidence. A workflow that runs it for each pull request into `next` from a branch of this repository that changes code, and for each push to `next`, **not required for merging**. For a pull request GitHub tests the branch merged with `next`, so the evidence names both the branch's commit and the one that was built | A clean runner goes from a commit to one accepted scripted cycle, with nothing prepared by hand and no question asked. Two planted faults, one in the runtime's start and one in an agent's handling of a task, both pass the unit tests and fail here |
+| **2. Sessions on the deploy's host** | The setup as a script that the owner reads and an administrator runs. §3.5's six commands. The clean disk image. The box's record of a session, and the watchdog's order (§3.6) | Every attempt in §3.4 fails as it should. Every way a session can end (§3.5) leaves nothing, a machine that doesn't answer and a restart of the host included. An operator's builder, alone and without administrator rights, takes a real change through levels 1 to 3, a failure and its correction, an independent review, and the scripted try of `next` with it. A session and a protected Campaign refuse each other. The real deploy stays healthy and the engine keeps its speed during a full build, and time, memory and disk are on the record |
+| **3. The real engine** | #3541's live try, first. Then the forwarded address, the copy's key, and §3.7's rule as an amendment to SIP-0109 §24fv | Level 4: a `group_run` build of `next` finishes in the copy, and the application is tried. The copy's key is refused from an ordinary run's start and from a protected Campaign's, when both come at the same moment too, and stays off through the sweeps. A cut-off try reads as interrupted |
 
 - **Phase 1 needs no new right.** The workflow starts by itself on a pull request, as CI does.
 - **Phase 2 builds on it.** The machine runs the same script, so what phase 1 proves carries over.
@@ -322,20 +366,20 @@ done and seen>`." It replaces no required check and no review.
 
 **The first real change to take through it, in phase 2: #3686.** A squad profile that is edited while a cycle runs changes what
 the rest of that cycle runs on, though SIP-0075 and SIP-0095 say that a cycle keeps its own. It is a real fault, no unit test
-shows it, recorded answers are enough, and showing it on the real deploy would mean editing a live squad.
+shows it, recorded answers are enough, and showing it on the real deploy would mean editing a live squad. **It is used to show
+the fault and try the correction.** Its issue places the correction with 3.0's work on squad profiles, and shipping it earlier
+is a placement of its own.
 
 ## 7. What the owner decides
 
-1. **Whether to accept this design,** with the virtual machine in place of rootless Docker.
-2. **Whether it belongs in 2.11,** as operational and verification hardening under the exception for D7, or waits.
-3. **The ruling of 2026-12-25 on the integration suite.** Proposed: CI's result stays the one that counts, and a builder may
-   also run the suite inside a test copy. No operator builds a test runner of its own.
-4. **At phase 2: the setup on the host.** One account, QEMU, a firewall rule, one service with its limits, a disk image, and a
-   key for each builder. With it, the standing leave to use sessions inside §3.5's limits. Removing those things undoes it.
-5. **At phase 3: whether a copy may use the engine,** when the real deploy isn't.
-6. **After two batches: what becomes required.** The count decides: faults found before and after a deployment, deployments
-   saved, how long a round takes, what it cost the host, how often somebody had to step in, and how many changes a builder finished alone. Until then a copy is a
-   condition for nothing.
+| | the decision | the second review recommends |
+|---|---|---|
+| 1 | **This design,** with a throwaway virtual machine | Accept |
+| 2 | **Whether it belongs in 2.11,** as operational and verification hardening under the exception for D7, or waits | Accept, in 2.11 |
+| 3 | **The ruling of 2026-12-25 on the integration suite.** Proposed: CI's result stays the one that counts, and a builder may also run the suite inside a test copy. No operator builds a test runner of its own | Accept |
+| 4 | **At phase 2: the setup on the host,** and with it the standing leave to use sessions inside §3.5's limits. One account, QEMU, the network rules, one service with its limits, a disk image, and a key for each builder. Removing those things undoes it | Then, against what was built and shown |
+| 5 | **At phase 3: whether a copy may use the engine,** when the real deploy doesn't | Accept in principle, switched on after #3541's live try |
+| 6 | **After two batches: what becomes required.** The count decides: faults found before and after a deployment, deployments saved, how long a round takes, what it cost the host, how often somebody had to step in, and how many changes a builder finished alone. Until then a copy is a condition for nothing | Then |
 
 ## 8. Not verified yet
 
@@ -347,18 +391,16 @@ Each is answered by the phase named, before that phase can be done.
   repositories, on Arm too, which is the Spark's processor. The disk is the doubt.
 - **Phase 1: whether Keycloak takes less memory** on a smaller machine without being told to.
 - **Phase 2: the exact network rules.** QEMU's own network needs no administrator, and lets a machine reach its host unless told
-  otherwise. So the firewall rule is tried from inside, for each address in §3.4.
+  otherwise. All of the machine's traffic then leaves the host as one account's, which is where the rules apply. They are tried
+  for each address in §3.4.
 - **Phase 2: whether 12 GiB and 40 GB are enough** while the sandbox builds a web application.
 - **Phase 2: how long things take:** to a clean machine, to a first full build, and to one service rebuilt.
+- **Phase 3: whether the engine stops an answer** when its connection is cut (§3.7).
 - **Phase 3: what a copy's work costs the engine** in memory and speed, even when the deploy is idle.
 
-## 9. Open points for the next reader
+## 9. What the outside reviews changed (2026-12-29)
 
-1. Is the virtual machine the right choice over rootless Docker, by §3.1's table?
-2. Which attempt is missing from §3.4's table?
-3. What could still be left out of phase 2?
-
-## 10. What the outside review of revision 1 changed (2026-12-29)
+**The first, of revision 1:**
 
 | the review's point | what became of it |
 |---|---|
@@ -373,3 +415,18 @@ Each is answered by the phase named, before that phase can be done.
 | 11: more existing designs to reconcile, and an earlier ruling | Taken: the intake check, §7 |
 | 13, 14: the order, and a real change as the proof | Taken: §6. Phases 2 and 3 stay apart, because 3 waits for #3541's live try and 2 needn't |
 | 15: a small thing, in 2.11 | Put to the owner: §7 |
+
+**The second, of revision 2.** Each finding about the code was checked first, and each holds.
+
+| the review's point | what became of it |
+|---|---|
+| 1: the virtual machine is right. One implementation, a versioned clean image, QEMU's own cost counted | Taken: §3.1, §3.4, §3.6 |
+| 2: the network's guarantees were incomplete, and a refused push shows nothing about sending data | Taken: §3.4. Attempts from both sides, a way in that goes one way, and named openings. **Not taken: a list of allowed sites.** §3.4 says what that leaves open |
+| 3: one end for a session, a hand-over that shuts out, a cleanup that can't be held up | Taken: §3.5 |
+| 4: "without swap it can't cause that" was wrong, and a Campaign could begin beside a session | Taken: §3.6. The watchdog ends the session first, and the box's record keeps the two apart |
+| 5: `rebuild_and_deploy.sh` can't run unattended without an engine | Taken: §3.3. A way of its own, and that script stays as it is |
+| 6: the engine doesn't do yet what revision 2 said it did | Taken: §3.7 |
+| 7: what comes out of the machine is untrusted | Taken: §3.8 |
+| 8: phase 2 asked for level 4, which needs phase 3. A pull request's run tests a merged commit | Taken: §3.9, §6 |
+| 9: #3686 without moving its placement | Taken: §6 |
+| 10: what to leave out | Taken: §4 |
