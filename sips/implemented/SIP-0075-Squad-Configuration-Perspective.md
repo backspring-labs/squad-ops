@@ -559,3 +559,31 @@ that runs after each deploy names every profile whose agents aren't the file's
 
 **Who ruled.** #3504 gave two ways to close it and the 2.11 plan placed it with the Spark lane. PR #3593 took the second
 and recorded no amendment. This section is that record, written on 2026-12-22.
+
+### 11c. A profile's enabled agents are checked against the configured roster (2026-12-28, §5.3, AC-10; #3693)
+
+**What was missing.** §5.3 and AC-10 refuse a profile that names an agent not in `instances.yaml`. That was never built,
+and this SIP didn't say so. A profile could be saved with a mistyped id, and its cycle found out by waiting for a task
+that no agent would take (#3693).
+
+**The rule.** The roster is the set of enabled agents in the file that the runtime API is configured to read
+(`config.agent.instances_file`). Creating, updating or cloning a profile is refused with a 422 that names every enabled
+agent outside that set.
+- **The check covers the members a request writes.** An update that submits `agents` is checked in full, members that
+  were already stored included. An update that submits no `agents`, such as a new name, isn't checked and doesn't read
+  the roster. A clone is checked, because it writes its source's members into a new profile.
+- **An entry that doesn't say whether it is enabled counts as enabled,** as it does everywhere else in a profile.
+- **A disabled entry may name an agent that isn't in the roster.** A profile may keep a retired member beside the agent
+  that replaced it, so AC-10 covers enabled entries only.
+- **A roster that is missing, unreadable or malformed is a configuration failure of the service,** answered differently
+  from an invalid profile. It is never read as an empty roster, and never passes the check.
+
+**What the check doesn't say.** The roster is what a deploy declares, not what is running: a listed agent may be silent.
+The check doesn't compare an entry's role with the roster's. It doesn't cover the seed and refresh at a start (§5.2,
+§11b), and activating a stored profile doesn't check it again.
+
+**Known gap.** §5.3 says "deployed agents only", and that isn't fully true yet. The repository's roster enables four
+agents that no supported Compose topology can deploy: `creative-agent`, `finance-agent`, `curator-agent` and
+`audit-agent`. A profile that enables one of them still passes. #3897 closes that.
+
+**Who ruled.** Ripley, on #3693 (2026-12-28), after Dallas's independent challenge.
