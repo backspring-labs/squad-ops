@@ -54,6 +54,7 @@ from squadops.capabilities.context_assembly import authoring_seam_of
 from squadops.cycles.gate_attribution import compose_decided_by
 from squadops.cycles.gate_decisions import record_gate_decision, refuse_undecidable
 from squadops.cycles.lifecycle import (
+    CANCELLED_WITHOUT_SUCCESSOR,
     cancelled_cycle_refusal,
     compute_config_hash,
     resolve_cycle_status,
@@ -250,7 +251,9 @@ async def cancel_run(
     # deferred (cycle): api.routes.cycles.cancellation loads this module
     from squadops.api.routes.cycles.cancellation import cancel_run_by_the_existing_path
 
-    return await cancel_run_by_the_existing_path(request, project_id, cycle_id, run_id)
+    return await cancel_run_by_the_existing_path(
+        request, project_id, cycle_id, run_id, failure_reason=CANCELLED_WITHOUT_SUCCESSOR
+    )
 
 
 async def _gate_scopes(request: Request, gate_name: str) -> Identity | None:

@@ -586,8 +586,10 @@ class PostgresCycleRegistry(CycleRegistryPort):
 
         return await self._retry.transaction(self._pool, work, isolation="read_committed")
 
-    async def cancel_run(self, run_id: str) -> None:
-        await self._change_status(run_id, RunStatus.CANCELLED, validate_run_cancel)
+    async def cancel_run(self, run_id: str, *, failure_reason: str | None = None) -> None:
+        await self._change_status(
+            run_id, RunStatus.CANCELLED, validate_run_cancel, failure_reason=failure_reason
+        )
 
     async def supersede_run(self, run_id: str) -> None:
         await self.update_run_status(run_id, RunStatus.CANCELLED)

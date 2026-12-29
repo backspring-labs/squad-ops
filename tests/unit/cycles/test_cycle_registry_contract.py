@@ -556,3 +556,19 @@ async def test_completed_run_has_no_failure_reason(registry):
     await registry.update_run_status("run_001", RunStatus.RUNNING)
     updated = await registry.update_run_status("run_001", RunStatus.COMPLETED)
     assert updated.failure_reason is None
+
+
+@pytest.mark.parametrize("later", ["update_run_status", "supersede_run", "cancel_run"])
+async def test_a_direct_cancels_reason_is_kept_with_its_status(registry, later):
+    """#3875. Bugs caught: the reason dropped on the way to the run; or a later reason-less attempt
+    to end the run clearing it, after which the sweep cannot tell a person's cancel from a crash."""
+    await registry.create_cycle(_make_cycle())
+    await registry.create_run(_make_run())
+    await registry.cancel_run("run_001", failure_reason="cancelled_without_successor")
+
+    extra = [RunStatus.CANCELLED] if later == "update_run_status" else []
+    with pytest.raises(IllegalStateTransitionError):
+        await getattr(registry, later)("run_001", *extra)
+
+    run = await registry.get_run("run_001")
+    assert (run.status, run.failure_reason) == ("cancelled", "cancelled_without_successor")

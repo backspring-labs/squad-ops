@@ -1276,6 +1276,26 @@ class TestTwoCallersAtOnce:
         assert refused.current is first
         assert (await registry.get_run(run_id)).status == first
 
+    async def test_a_direct_cancels_reason_is_kept_with_its_status(self, registry):
+        """#3875. Bugs caught: the reason dropped from the statement that cancels the run; or a
+        later reason-less attempt to end the run clearing it."""
+        run_id = await self._run_in(registry, RunStatus.RUNNING)
+
+        await registry.cancel_run(run_id, failure_reason="cancelled_without_successor")
+        for later in (
+            registry.cancel_run(run_id),
+            registry.supersede_run(run_id),
+            registry.update_run_status(run_id, RunStatus.CANCELLED),
+        ):
+            with pytest.raises(IllegalStateTransitionError):
+                await later
+
+        run = await registry.get_run(run_id)
+        assert (run.status, run.failure_reason) == (
+            RunStatus.CANCELLED,
+            "cancelled_without_successor",
+        )
+
     async def test_artifacts_added_at_once_are_all_on_the_run(self, registry, migrated_pool):
         """Bug caught: the later list written over the earlier, so an artifact that was stored is
         on no run; or one that both add listed twice."""
