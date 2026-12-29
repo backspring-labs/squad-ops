@@ -18,6 +18,7 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -79,8 +80,10 @@ def _form(node: str, expression: str, given: object) -> object:
 
 
 @pytest.fixture
-def runtime():
+def runtime(tmp_path):
     """The profile routes over a port holding one profile, and everything it is asked to keep."""
+    roster = tmp_path / "instances.yaml"
+    roster.write_text("instances: [{id: neo, enabled: true}, {id: eve, enabled: true}]")
     kept = {A_GAME_SQUAD.profile_id: A_GAME_SQUAD}
 
     async def create(profile):
@@ -101,6 +104,7 @@ def runtime():
     app.include_router(router)
     register_domain_error_handlers(app)
     app.state.squad_profile = port
+    app.state.config = SimpleNamespace(agent=SimpleNamespace(instances_file=roster))
     return TestClient(app), kept
 
 
