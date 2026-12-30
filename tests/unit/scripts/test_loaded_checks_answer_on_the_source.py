@@ -137,3 +137,9 @@ def test_each_container_only_row_is_a_row():
     installs from the locks and a dev environment can lag them, so a row reading an installed
     version may answer in one and not the other."""
     assert sorted(set(CONTAINER_ONLY) - {r["id"] for r in ROWS}) == []
+
+
+def test_each_needs_lune_row_is_a_row():
+    """Bug caught: a row named in ``NEEDS_LUNE`` that no longer exists, so the list grows stale
+    and a renamed Luau row fails again on a box without Lune — what #3706 was about (#3903)."""
+    assert sorted(set(NEEDS_LUNE) - {r["id"] for r in ROWS}) == []

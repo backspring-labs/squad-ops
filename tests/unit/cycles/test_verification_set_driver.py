@@ -6190,6 +6190,19 @@ class TestTheChainRunsUnattended:
 
         assert driver.runtime_api_started_at() == expected
 
+    def test_the_runtime_api_start_is_none_where_docker_is_not_installed(self, driver, monkeypatch):
+        """#3903 (the #3898 review). Bug this catches: ``sh`` runs ``subprocess.run`` on the
+        words, so a box without ``docker`` on the path raised ``FileNotFoundError`` out of
+        the docstring's ``None when docker cannot say`` — the topology test's proof read it
+        as the launch's refusal."""
+
+        def sh_missing(cmd, check=True):
+            raise FileNotFoundError("docker")
+
+        monkeypatch.setattr(driver, "sh", sh_missing)
+
+        assert driver.runtime_api_started_at() is None
+
     def test_quiet_is_read_from_the_agents_queues_not_only_run_state(self, driver, monkeypatch):
         """Bug this catches: a box called quiet from run state and leases alone. A cancel
         closes the run and the activity rows while the agent keeps generating (#1648), and
