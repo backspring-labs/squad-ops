@@ -315,6 +315,17 @@ class MemoryNotReleased(SwitchFailed):
 
 
 @contextmanager
+def deadline_held():
+    """``deadline``'s alarm held back until the block ends, where it then fires: for a step whose
+    outcome has to be known before anything is cleaned up."""
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
+@contextmanager
 def deadline(seconds: float, what: str) -> Iterator[None]:
     """``SwitchFailed`` when the block runs past ``seconds``, whatever it is blocked in: each
     command and request has a timeout of its own, and theirs add up past a bound on the whole."""
@@ -531,7 +542,13 @@ def start_tensorfold(rec: Record, recipe: dict[str, Any], ready_timeout: float) 
     rec.write("tensorfold_network", network=network, alias=TF_ALIAS)
     cmd = serve_command(recipe, network)
     rec.write("tensorfold_starting", recipe=recipe["name"], command=cmd)
-    run(*cmd)
+    # Created, then started, never `docker run`: the daemon finishes a request its client has
+    # stopped waiting for, and a removal that ran before then finds nothing. So the deadline waits
+    # for the create's answer. After it the container exists by name, and the removal takes it
+    # whether or not the start got through.
+    with deadline_held():
+        run("docker", "create", *cmd[3:], timeout=180)
+    run("docker", "start", TF_CONTAINER)
     deadline = time.monotonic() + ready_timeout
     unauthorized = 0
     while time.monotonic() < deadline:

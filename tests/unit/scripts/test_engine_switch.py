@@ -689,7 +689,7 @@ _REMOVED = ["docker inspect", "docker logs", "docker rm"]
 _REAL_START = es.start_tensorfold
 
 
-@pytest.mark.parametrize("slow", ["gpu_compute_processes", "squad_network", "docker run"])
+@pytest.mark.parametrize("slow", ["gpu_compute_processes", "squad_network", "docker start"])
 def test_one_bound_covers_every_step_from_the_memory_wait_to_the_first_answer(
     monkeypatch, tmp_path, recorded, killed, slow
 ):
@@ -703,9 +703,9 @@ def test_one_bound_covers_every_step_from_the_memory_wait_to_the_first_answer(
     def hang(*a, **kw):
         es.time.sleep(5)
 
-    if slow == "docker run":
+    if slow == "docker start":
         monkeypatch.setattr(
-            es, "run", lambda *c, **kw: hang() if c[:2] == ("docker", "run") else docker(*c, **kw)
+            es, "run", lambda *c, **kw: hang() if c[:2] == ("docker", "start") else docker(*c, **kw)
         )
     else:
         monkeypatch.setattr(es, slow, hang)
@@ -716,6 +716,45 @@ def test_one_bound_covers_every_step_from_the_memory_wait_to_the_first_answer(
     assert es.time.monotonic() - began < 2
     assert (code, killed.did[-3:]) == (3, _REMOVED)
     assert steps[-2:] == ["failed", "RESTORATION_FAILED"]
+
+
+def test_a_container_the_daemon_finishes_creating_after_the_deadline_is_still_removed(
+    monkeypatch, tmp_path, recorded, killed
+):
+    """Bug caught: the deadline cuts the client off, the one removal finds no container yet, and the
+    daemon then finishes the request, leaving one behind under `--restart unless-stopped` (rule 5).
+    """
+    monkeypatch.setattr(es, "RESTORE_SECONDS", 0.2)
+    monkeypatch.setattr(es, "start_tensorfold", _REAL_START)
+    monkeypatch.setattr(es, "squad_network", lambda: "squad")
+    # The daemon: the container appears 0.4s after it is asked for, whoever is still waiting.
+    daemon = SimpleNamespace(appears=None, removed=False, asked=[])
+
+    def exists():
+        return (
+            daemon.appears is not None
+            and es.time.monotonic() >= daemon.appears
+            and not daemon.removed
+        )
+
+    def docker(*cmd, **kw):
+        daemon.asked.append(cmd[1])
+        if cmd[1] in ("run", "create"):
+            daemon.appears = es.time.monotonic() + 0.4
+            es.time.sleep(0.4)
+        there = exists()
+        if cmd[1] == "rm" and there:
+            daemon.removed = True
+        return es.subprocess.CompletedProcess(cmd, 0 if there else 1, "", "")
+
+    monkeypatch.setattr(es, "run", docker)
+
+    code, _ = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+    es.time.sleep(0.5)  # anything the daemon still owed has arrived by now
+
+    assert code == 3
+    assert not exists()
+    assert "start" not in daemon.asked and "run" not in daemon.asked
 
 
 def test_restore_starts_the_recipe_that_was_serving_and_checks_it(
