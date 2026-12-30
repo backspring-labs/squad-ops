@@ -1157,6 +1157,9 @@ class TestDockerDaemon:
         assert self._rows(monkeypatch, "dev-mac", (0, "false"), "1") == {}
 
 
+_REAL_MAIN_CHECKOUT = checks_mod._main_checkout
+
+
 class TestMemoryWatchdog:
     """#3578: the Spark served on TensorFold for two months with the watchdog's unit never
     installed, and the doctor had nothing to say about it."""
@@ -1170,6 +1173,7 @@ class TestMemoryWatchdog:
         host's own are never read."""
         containers: set[str] = set()
         monkeypatch.setattr(checks_mod, "_watchdog_records", lambda: tmp_path)
+        monkeypatch.setattr(checks_mod, "_main_checkout", lambda: tmp_path)
         monkeypatch.setattr(checks_mod, "_container_running", containers.__contains__)
         return containers
 
@@ -1216,21 +1220,80 @@ class TestMemoryWatchdog:
 
         assert checks_mod.check_memory_watchdog().passed is False
 
-    @pytest.mark.parametrize(
-        "cleared_by",
-        ["restored", "restored_not_recorded", "squadops-tensorfold", "squadops-ollama"],
-    )
-    def test_it_no_longer_fails_once_an_engine_is_back(
-        self, monkeypatch, tmp_path, running, cleared_by
-    ):
+    @pytest.mark.parametrize("event", ["restored", "restored_not_recorded"])
+    def test_a_later_restoration_clears_it(self, monkeypatch, tmp_path, event):
         monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
         self._record(tmp_path, "20261229T100000Z", self._left("why"))
-        if cleared_by.startswith("restored"):
-            self._record(tmp_path, "20261229T110000Z", {"event": cleared_by})
-        else:
-            running.add(cleared_by)
+        self._record(tmp_path, "20261229T110000Z", {"event": event})
 
         assert checks_mod.check_memory_watchdog().passed is True
+
+    _ON_TENSORFOLD = "COMPOSE_FILE=docker-compose.yml:docker-compose.tensorfold.yml\n"
+    _ON_OLLAMA = "COMPOSE_FILE=docker-compose.yml\n"
+
+    @pytest.mark.parametrize(
+        ("containers", "env", "passed"),
+        [
+            (("squadops-tensorfold",), _ON_TENSORFOLD, True),
+            (("squadops-ollama",), _ON_OLLAMA, True),
+            (("squadops-ollama",), "POSTGRES_USER=squadops\n", True),
+            (("squadops-ollama",), _ON_TENSORFOLD, False),
+            ((), _ON_TENSORFOLD, False),
+            ((), _ON_OLLAMA, False),
+            (("squadops-ollama",), None, False),
+            (("squadops-ollama",), b"\xff\xfe", False),
+        ],
+        ids=[
+            "tensorfold-back",
+            "switched-to-ollama",
+            "env-names-no-compose-file",
+            "ollama-up-deploy-on-tensorfold",
+            "nothing-runs-deploy-on-tensorfold",
+            "nothing-runs-deploy-on-ollama",
+            "no-env",
+            "env-not-text",
+        ],
+    )
+    def test_it_fails_until_there_is_nothing_left_to_bring_back(
+        self, monkeypatch, tmp_path, running, containers, env, passed
+    ):
+        """#3910, entered at ``run_checks``. Bug caught: a switch to Ollama that failed to move
+        the clients leaves Ollama up and the deploy on TensorFold, and the doctor passed it."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        running.update(containers)
+        if env is not None:
+            (tmp_path / ".env").write_bytes(env if isinstance(env, bytes) else env.encode())
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert row.passed is passed
+        if not passed:
+            assert row.message == "the memory watchdog left TensorFold stopped (why, at T1)"
+            assert row.fix_command == f"{self._START} infra/tensorfold/recipes/r.yaml"
+
+    def test_from_a_worktree_the_deploys_env_is_the_main_checkouts(
+        self, monkeypatch, tmp_path, running
+    ):
+        """Bug caught: the worktree's own ``.env`` read, which is not what the deploy runs."""
+        main, worktree = tmp_path / "main", tmp_path / "worktree"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C"]
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        subprocess.run(
+            [*git, str(main), "commit", "-q", "--allow-empty", "--no-verify", "-m", "x"],
+            check=True,
+        )
+        subprocess.run([*git, str(main), "worktree", "add", "-q", str(worktree)], check=True)
+        (main / ".env").write_text(self._ON_TENSORFOLD, encoding="utf-8")
+        (worktree / ".env").write_text(self._ON_OLLAMA, encoding="utf-8")
+        monkeypatch.setattr(checks_mod, "_main_checkout", _REAL_MAIN_CHECKOUT)
+        monkeypatch.setattr(checks_mod, "REPO", worktree)
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        running.add("squadops-ollama")
+
+        assert checks_mod.check_memory_watchdog().passed is False
 
     def test_a_restored_engine_with_no_deploy_record_fails_until_one_is_made(
         self, monkeypatch, tmp_path
@@ -1250,13 +1313,14 @@ class TestMemoryWatchdog:
         mark.unlink()  # record_deploy.sh succeeded
         assert checks_mod.check_memory_watchdog().passed is True
 
-    def test_the_container_the_check_asks_for_is_the_switchs(self):
-        """Bug caught: the switch's container renamed, so a running engine reads as stopped."""
+    def test_the_names_the_check_asks_for_are_the_switchs(self):
+        """Bug caught: the switch's container or overlay renamed, so a running engine reads as
+        stopped, or a deploy on TensorFold reads as one on Ollama."""
         switch = _REPO_ROOT / "scripts" / "dev" / "ops" / "engine_switch.py"
 
-        assert f'TF_CONTAINER = "{checks_mod.TENSORFOLD_CONTAINER}"' in switch.read_text(
-            encoding="utf-8"
-        )
+        source = switch.read_text(encoding="utf-8")
+        assert f'TF_CONTAINER = "{checks_mod.TENSORFOLD_CONTAINER}"' in source
+        assert f'TF_OVERLAY = "{checks_mod.TENSORFOLD_OVERLAY}"' in source
 
     @pytest.mark.parametrize(
         ("answer", "passed", "said", "fix"),
