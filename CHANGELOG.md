@@ -5,6 +5,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+- **The evaluator image's `minimatch` moves from 11.0.10 to 11.0.25** (#3928, GHSA-p9q2-3w37-w9wr). The evaluator's tag is
+  now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
+
 ### Added
 - **A pull request into `next` starts a complete, clean SquadOps on GitHub and runs one cycle on it** (#3912, SIP-0120 phase 1).
   Until now a change first ran in a real SquadOps when its whole batch was deployed.
