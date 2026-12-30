@@ -74,6 +74,11 @@ _CUT = {
     # invented page and lint tree, -13 and -14 read the same: every page field but the timings, the
     # route's ids, and ruff's and ESLint's findings (2026-12-17).
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-14": "a5ac968e453f220c",
+    # #3928, GHSA-p9q2-3w37-w9wr: the minimatch override 11.0.10 to 11.0.25, with its
+    # brace-expansion 5.0.12 to 5.1.6 and nonrecursive-glob-match 1.1.0 to 1.1.14, and the lock drops
+    # yauzl's entries, which -14 already left out of the image. Lighthouse, axe, ruff, ESLint, the
+    # driver, the base and the Chromium pin are -14's.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-15": "ff0c5759f004cbc8",
 }
 
 
