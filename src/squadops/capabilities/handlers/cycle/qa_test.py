@@ -1770,6 +1770,7 @@ class QATestHandler(_CycleTaskHandler):
                 "test_file_count": test_result.test_file_count,
                 "source_file_count": test_result.source_file_count,
                 "summary": test_result.summary,
+                "error": test_result.classifiable_error,
             },
             "validation_result": {
                 "passed": passed,
@@ -2468,6 +2469,7 @@ class QATestHandler(_CycleTaskHandler):
                 "test_file_count": test_result.test_file_count,
                 "source_file_count": test_result.source_file_count,
                 "summary": test_result.summary,
+                "error": test_result.classifiable_error,
             },
             "prompt_provenance": self._prompt_provenance(assembled, rendered),
             **emission.removals.outputs(),

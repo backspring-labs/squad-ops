@@ -51,3 +51,9 @@ fi
 facts=$(python3 "$REPO_ROOT/scripts/dev/ops/deploy_facts.py" "${1:-record_deploy.sh}" "${SOURCE_HASH:-}")
 printf '%s' "$facts" | docker compose run --rm --no-deps -T runtime-api \
     python -m squadops.api.runtime.record_deploy
+
+# A restoration that couldn't record leaves this for `squadops doctor` (SIP-0111 §9zd). Any record
+# made since answers it. It is in the main checkout, where the watchdog runs.
+main=$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+    main=$(dirname "$main") || main="$REPO_ROOT"
+rm -f "$main/var/engine_switch/deploy_unrecorded"

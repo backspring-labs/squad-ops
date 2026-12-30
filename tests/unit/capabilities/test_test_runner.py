@@ -505,8 +505,8 @@ class TestVitestSuiteBroken:
 
 class TestMergedRunnerIdentity:
     """#626: the combined D12 result carries the CONTROLLING side's runner
-    identity and suite-health verdict (backend when it executed, else the
-    frontend) — asserted through the real merge, not a re-derivation."""
+    identity and suite-health verdict (the backend when it executed or was given
+    tests (#3921), else the frontend) — asserted through the real merge, not a re-derivation."""
 
     async def test_backend_controls_when_executed(self, monkeypatch):
         import squadops.capabilities.handlers.test_runner as tr
@@ -1268,8 +1268,9 @@ class TestTheFullstackMergeKeepsBothSidesEvidence:
         assert merged.runner == "pytest", "the controlling side names the runner"
         assert merged.suite_broken == backend.suite_broken
 
-    async def test_a_backend_that_did_not_run_leaves_the_frontend_controlling(self, monkeypatch):
-        """The other branch of D13, so the merge is not just tested in one direction."""
+    async def test_a_backend_given_tests_that_did_not_run_still_controls(self, monkeypatch):
+        """The other branch of D13, as #3921 left it: a suite the backend was given and could
+        not run decides the result, and the merge still keeps what both sides reported."""
         backend = self._result(
             "pytest", "backend/tests/test_runs.py", "backend/tests/test_runs.py", executed=False
         )
@@ -1279,7 +1280,8 @@ class TestTheFullstackMergeKeepsBothSidesEvidence:
             "frontend/src/__tests__/views.test.jsx",
         )
         merged = await self._merge(monkeypatch, backend, frontend)
-        assert merged.runner == "vitest"
+        assert merged.runner == "pytest"
+        assert merged.executed is False
         assert len(merged.suite_defects) == 2, "evidence is still kept from both"
 
 
@@ -1415,3 +1417,149 @@ class TestVitestUnhandledErrorsReachTheEvidence:
 
         assert merged.runner == "pytest"
         assert merged.unhandled_errors == ("front",)
+
+
+class TestAnInterpreterWithoutPytest:
+    async def test_it_is_not_run_rather_than_a_failed_suite(self, monkeypatch):
+        """#3921: ``python -m pytest`` with no pytest exits 1, so the suite read as run and
+        failed, and the application was blamed for the environment."""
+        _without_pytest(monkeypatch)
+
+        result = await run_generated_tests(
+            source_files=[], test_files=[{"path": "test_a.py", "content": "def test_a(): pass\n"}]
+        )
+
+        assert result.executed is False
+        assert result.exit_code == -1
+        assert "pytest not found" in result.error
+        # "import" in the text would be read as the application's import error.
+        assert "import" not in result.error
+
+
+def _without_pytest(monkeypatch):
+    import importlib.util
+
+    real = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *a, **k: None if name == "pytest" else real(name, *a, **k),
+    )
+
+
+_FRONTEND_TEST = {"path": "frontend/src/__tests__/a.test.jsx", "content": "x"}
+_BACKEND_TEST = {"path": "backend/tests/test_a.py", "content": "x"}
+
+
+def _test_report_lines(result):
+    from squadops.capabilities.handlers.cycle.qa_test import _test_report_lines as lines
+
+    return lines(result)
+
+
+def _reason_as_recorded(result):
+    """The not-run reason the record gives *result*, from what qa.test carries of it."""
+    from squadops.cycles.verification_normalize import normalize_task_checks
+
+    outputs = {
+        "test_result": {"executed": result.executed, "error": result.classifiable_error},
+    }
+    return next(c for c in normalize_task_checks(outputs) if c.check_id == "tests_pass").reason
+
+
+class TestABackendThatDidNotRunItsTests:
+    """#3921: the fullstack merge fell back to the frontend whenever the backend suite didn't
+    execute, so a hung backend beside a green frontend was a pass."""
+
+    async def _merge(self, monkeypatch, *, backend, frontend, backend_tests):
+        import squadops.capabilities.handlers.test_runner as tr
+
+        async def _be(*_a, **_k):
+            return backend
+
+        async def _fe(*_a, **_k):
+            return frontend
+
+        monkeypatch.setattr(tr, "run_generated_tests", _be)
+        monkeypatch.setattr(tr, "run_node_tests", _fe)
+        return await tr.run_fullstack_tests([], [*backend_tests, _FRONTEND_TEST])
+
+    @pytest.mark.parametrize(
+        "frontend_exit, frontend_executed",
+        [(0, True), (1, True), (-1, False)],
+        ids=["green_frontend", "red_frontend", "frontend_not_run"],
+    )
+    async def test_it_is_not_run_whatever_the_frontend_did(
+        self, monkeypatch, frontend_exit, frontend_executed
+    ):
+        import squadops.capabilities.handlers.test_runner as tr
+
+        result = await self._merge(
+            monkeypatch,
+            backend=tr.RunTestsResult(executed=False, error="pytest timed out after 60s"),
+            frontend=tr.RunTestsResult(
+                executed=frontend_executed,
+                exit_code=frontend_exit,
+                runner="vitest",
+                error="" if frontend_executed else "npm not found — Node.js is not installed",
+                test_failures=({"file": "a.test.jsx", "title": "renders"},),
+            ),
+            backend_tests=[_BACKEND_TEST],
+        )
+
+        assert result.executed is False
+        assert result.tests_passed is False
+        assert result.exit_code == -1
+        assert result.runner == ""
+        assert "backend: pytest timed out after 60s" in result.error
+        assert [r["title"] for r in result.test_failures] == ["renders"]
+        # The deciding side's reason: not the frontend's "not found".
+        assert _reason_as_recorded(result) == "subject_missing"
+        if not frontend_executed:
+            # Both sides' errors still reach test_report.md.
+            report = "\n".join(_test_report_lines(result))
+            assert "pytest timed out" in report and "npm not found" in report
+
+    @pytest.mark.parametrize("name", ["backend/commands.py", "backend/tests/import_smoke.py"])
+    async def test_a_file_name_is_never_read_for_the_reason(self, name):
+        from squadops.capabilities.handlers.test_runner import run_suite
+
+        result = await run_suite("pytest", [], [{"path": name, "content": "x"}])
+
+        assert _reason_as_recorded(result) == "subject_missing"
+        assert f"(got: {name})" in "\n".join(_test_report_lines(result))
+
+    async def test_with_no_backend_tests_the_frontend_decides(self, monkeypatch):
+        import squadops.capabilities.handlers.test_runner as tr
+
+        result = await self._merge(
+            monkeypatch,
+            backend=tr.RunTestsResult(executed=False, error="no test files provided"),
+            frontend=tr.RunTestsResult(
+                executed=False, error="npm not found — Node.js is not installed"
+            ),
+            backend_tests=[{"path": "backend/main.py", "content": "x"}],
+        )
+
+        assert result.executed is False
+        assert _reason_as_recorded(result) == "missing_tooling"
+
+    async def test_a_failed_build_check_does_not_supply_the_reason(self, monkeypatch):
+        """``run_build_validation`` appends build errors to ``error``; the suite's own reason
+        for not running stays the runner's."""
+        import squadops.capabilities.handlers.test_runner as tr
+
+        async def _suite(*_a, **_k):
+            return tr.RunTestsResult(executed=False, error="pytest timed out after 60s")
+
+        async def _import_check(*_a, **_k):
+            return tr.BuildCheckResult(
+                ran=True, exit_code=1, error="backend module main failed to import: boom"
+            )
+
+        monkeypatch.setattr(tr, "run_generated_tests", _suite)
+        monkeypatch.setattr(tr, "run_backend_import_check", _import_check)
+        result = await tr.run_build_validation("pytest", [], [_BACKEND_TEST])
+
+        assert "failed to import" in result.error
+        assert _reason_as_recorded(result) == "subject_missing"

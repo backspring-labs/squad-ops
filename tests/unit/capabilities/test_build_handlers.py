@@ -1385,6 +1385,45 @@ class TestQARetestExecuteOnly:
         names = [a["name"] for a in result.outputs["artifacts"]]
         assert "test_report.md" in names
 
+    @pytest.mark.parametrize("retest", [True, False], ids=["retest", "first_pass"])
+    async def test_a_missing_pytest_is_recorded_as_missing_tooling(
+        self, mock_context, qa_inputs, monkeypatch, retest
+    ):
+        """#3921: the runner says why the suite did not run, and the handler has to carry it.
+        Dropped from ``test_result``, every unexecuted suite reads ``subject_missing``, which
+        is attributed to the producer."""
+        import importlib.util
+
+        from squadops.cycles.verification_integrity import NotExecutedReason, ResultStatus
+        from squadops.cycles.verification_normalize import normalize_task_checks
+
+        real = importlib.util.find_spec
+        monkeypatch.setattr(
+            importlib.util,
+            "find_spec",
+            lambda name, *a, **k: None if name == "pytest" else real(name, *a, **k),
+        )
+        mock_context.ports.llm.chat.return_value = ChatMessage(
+            role="assistant",
+            content="```python:tests/test_api.py\ndef test_ok():\n    assert True\n```\n",
+        )
+        inputs = (
+            self._retest_inputs(qa_inputs)
+            if retest
+            else {
+                **qa_inputs,
+                "resolved_config": {"output_validation": True, "max_self_eval_passes": 0},
+            }
+        )
+
+        result = await QATestHandler().handle(mock_context, inputs)
+
+        assert result.success is False
+        checks = normalize_task_checks(result.outputs)
+        tests_pass = next(c for c in checks if c.check_id == "tests_pass")
+        assert tests_pass.status == ResultStatus.SKIPPED
+        assert tests_pass.reason == NotExecutedReason.MISSING_TOOLING
+
     @patch(_RUN_TESTS_PATH, return_value=_MOCK_TEST_RESULT_FAILED)
     async def test_retest_failure_is_semantic_failure_with_evidence(
         self, _mock_run, mock_context, qa_inputs

@@ -649,62 +649,223 @@ def _main(monkeypatch, tmp_path, *argv) -> tuple[int, list[str]]:
     return code, [json.loads(line)["step"] for line in record.read_text().splitlines()]
 
 
-_RESTORED = (["to_ollama"], ["restore"], ["restored", "deploy_recorded", "done"])
+@pytest.fixture
+def killed(monkeypatch, tmp_path):
+    """The host after the watchdog's kill, entered at ``main`` as the watchdog runs ``restore``:
+    the TensorFold container stopped, the deploy on TensorFold, its memory given back. A test
+    changes what it needs and reads what was done from ``did``."""
+    box = SimpleNamespace(did=[], running={}, engine="tensorfold", gpu=[], fails=None)
+    monkeypatch.setattr(es, "container_running", lambda name: box.running.get(name, False))
+    monkeypatch.setattr(es, "deploy_engine", lambda: box.engine)
+    monkeypatch.setattr(es, "gpu_compute_processes", lambda: box.gpu)
+    monkeypatch.setattr(es, "mem_available", lambda: es.FLOOR_BEFORE_LOAD)
+    for name in ("to_ollama", "stop_ollama", "switch_clients", "box_work"):
+        monkeypatch.setattr(
+            es, name, lambda *a, name=name: pytest.fail(f"a restoration ran {name}")
+        )
+
+    def docker(*cmd, **kw):
+        box.did.append(" ".join(cmd[:2]))
+        return es.subprocess.CompletedProcess(cmd, 0, "the engine's last lines", "")
+
+    monkeypatch.setattr(es, "run", docker)
+
+    def step(name):
+        def ran(rec, recipe, *args):
+            box.did.append(f"{name} {recipe['name']}")
+            if box.fails and box.fails[0] == name:
+                raise box.fails[1]
+
+        return ran
+
+    monkeypatch.setattr(es, "start_tensorfold", step("start"))
+    monkeypatch.setattr(es, "verify_tensorfold", step("verify"))
+    box.recipe = tmp_path / "recipe.yaml"
+    box.recipe.write_text(es.yaml.safe_dump(RECIPE))
+    return box
+
+
+_REMOVED = ["docker inspect", "docker logs", "docker rm"]
+_REAL_START = es.start_tensorfold
+
+
+@pytest.mark.parametrize("slow", ["gpu_compute_processes", "squad_network", "docker start"])
+def test_one_bound_covers_every_step_from_the_memory_wait_to_the_first_answer(
+    monkeypatch, tmp_path, recorded, killed, slow
+):
+    """Bug caught: each command's own 120 s timeout added to the wait and the load, so the engine
+    comes back after the 15 minutes a cycle's call waits for it (§9zb)."""
+    monkeypatch.setattr(es, "RESTORE_SECONDS", 0.2)
+    monkeypatch.setattr(es, "start_tensorfold", _REAL_START)
+    monkeypatch.setattr(es, "squad_network", lambda: "squad")
+    docker = es.run
+
+    def hang(*a, **kw):
+        es.time.sleep(5)
+
+    if slow == "docker start":
+        monkeypatch.setattr(
+            es, "run", lambda *c, **kw: hang() if c[:2] == ("docker", "start") else docker(*c, **kw)
+        )
+    else:
+        monkeypatch.setattr(es, slow, hang)
+
+    began = es.time.monotonic()
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    assert es.time.monotonic() - began < 2
+    assert (code, killed.did[-3:]) == (3, _REMOVED)
+    assert steps[-2:] == ["failed", "RESTORATION_FAILED"]
+
+
+def test_a_container_the_daemon_finishes_creating_after_the_deadline_is_still_removed(
+    monkeypatch, tmp_path, recorded, killed
+):
+    """Bug caught: the deadline cuts the client off, the one removal finds no container yet, and the
+    daemon then finishes the request, leaving one behind under `--restart unless-stopped` (rule 5).
+    """
+    monkeypatch.setattr(es, "RESTORE_SECONDS", 0.2)
+    monkeypatch.setattr(es, "start_tensorfold", _REAL_START)
+    monkeypatch.setattr(es, "squad_network", lambda: "squad")
+    # The daemon: the container appears 0.4s after it is asked for, whoever is still waiting.
+    daemon = SimpleNamespace(appears=None, removed=False, asked=[])
+
+    def exists():
+        return (
+            daemon.appears is not None
+            and es.time.monotonic() >= daemon.appears
+            and not daemon.removed
+        )
+
+    def docker(*cmd, **kw):
+        daemon.asked.append(cmd[1])
+        if cmd[1] in ("run", "create"):
+            daemon.appears = es.time.monotonic() + 0.4
+            es.time.sleep(0.4)
+        there = exists()
+        if cmd[1] == "rm" and there:
+            daemon.removed = True
+        return es.subprocess.CompletedProcess(cmd, 0 if there else 1, "", "")
+
+    monkeypatch.setattr(es, "run", docker)
+
+    code, _ = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+    es.time.sleep(0.5)  # anything the daemon still owed has arrived by now
+
+    assert code == 3
+    assert not exists()
+    assert "start" not in daemon.asked and "run" not in daemon.asked
+
+
+def test_restore_starts_the_recipe_that_was_serving_and_checks_it(
+    monkeypatch, tmp_path, recorded, killed
+):
+    """Bug caught: a TensorFold the watchdog killed left stopped, so every cycle fails until someone
+    notices; or brought back by moving the squad to Ollama, recreating its clients, or waiting for
+    work on the box whose engine is gone."""
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    name = RECIPE["name"]
+    assert (code, killed.did) == (0, [*_REMOVED, f"start {name}", f"verify {name}"])
+    assert recorded.commands == ["restore"]
+    assert steps == [
+        "tensorfold_stopped",
+        "released_for_tensorfold",
+        "restored",
+        "deploy_recorded",
+        "done",
+    ]
 
 
 @pytest.mark.parametrize(
-    ("tensorfold", "ollama", "engine", "expected"),
+    ("tensorfold", "ollama", "engine", "starts"),
     [
-        (False, True, "ollama", ([], [], ["nothing_to_restore", "done"])),
-        (False, False, "tensorfold", _RESTORED),  # the watchdog killed it: clients on nothing
-        (True, False, "tensorfold", _RESTORED),
-        (False, True, "tensorfold", _RESTORED),  # Ollama up, the clients still on TensorFold
+        (True, False, "tensorfold", False),  # someone switched it back since the kill
+        (False, True, "ollama", False),  # someone moved the deploy to Ollama
+        (False, True, "tensorfold", True),  # Ollama up, the clients still on TensorFold
     ],
-    ids=["ollama serving", "killed", "tensorfold serving", "clients not moved back"],
+    ids=["tensorfold runs again", "deploy on ollama", "ollama up, clients on tensorfold"],
 )
-def test_restore_moves_the_deploy_back_to_ollama_unless_it_already_is(
-    monkeypatch, tmp_path, recorded, tensorfold, ollama, engine, expected
+def test_restore_leaves_an_engine_someone_else_started(
+    monkeypatch, tmp_path, killed, tensorfold, ollama, engine, starts
 ):
-    """Entered at ``main``, as the watchdog runs it. Bug caught: a TensorFold the watchdog killed
-    left with no engine and the clients on it, so every cycle fails until someone notices; or a
-    deploy already on Ollama recreated for nothing. It never refuses for work on the box: that
-    work's engine is gone."""
-    running = {es.TF_CONTAINER: tensorfold, "squadops-ollama": ollama}
-    monkeypatch.setattr(es, "container_running", lambda name: running[name])
-    monkeypatch.setattr(es, "deploy_engine", lambda: engine)
-    monkeypatch.setattr(es, "box_work", lambda: pytest.fail("a restoration asked about box work"))
-    moved = []
-    monkeypatch.setattr(es, "to_ollama", lambda rec: moved.append("to_ollama"))
+    killed.running = {es.TF_CONTAINER: tensorfold, "squadops-ollama": ollama}
+    killed.engine = engine
 
-    code, steps = _main(monkeypatch, tmp_path, "restore")
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
 
-    assert (code, moved, recorded.commands, steps) == (0, *expected)
+    assert code == 0
+    assert bool(killed.did) is starts
+    assert ("nothing_to_restore" in steps) is not starts
 
 
-def test_a_restoration_that_fails_says_so_and_is_not_retried(monkeypatch, tmp_path, recorded):
-    """Bug caught: a failed restoration reported as a plain failure, or followed by a second
-    restoration the way a failed switch to TensorFold is."""
-    monkeypatch.setattr(es, "container_running", lambda name: False)
-    monkeypatch.setattr(es, "deploy_engine", lambda: "tensorfold")
-    calls = []
+@pytest.mark.parametrize(("made", "code"), [(True, 0), (False, 4)], ids=["recorded", "not"])
+def test_a_restoration_marks_its_deploy_unrecorded_until_a_record_is_made(
+    monkeypatch, tmp_path, recorded, killed, made, code
+):
+    """Bug caught (#3910): an engine brought back whose record was never written, with nothing on
+    the box to say so once the run is over. ``record_deploy.sh`` removes the mark, and the recorder
+    is faked here, so the mark is there either way."""
+    recorded.ok = made
 
-    def fail(rec):
-        calls.append("to_ollama")
-        raise es.SwitchFailed("Ollama did not answer")
+    got, _ = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
 
-    monkeypatch.setattr(es, "to_ollama", fail)
+    assert got == code
+    assert (tmp_path / es.UNRECORDED_DEPLOY).is_file()
 
-    code, steps = _main(monkeypatch, tmp_path, "restore")
 
-    assert (code, steps, calls, recorded.commands) == (
-        3,
-        ["failed", "RESTORATION_FAILED"],
-        ["to_ollama"],
+def test_memory_that_does_not_come_back_starts_nothing(monkeypatch, tmp_path, recorded, killed):
+    """Bug caught: a load into memory that another process still holds, or a failure the watchdog
+    cannot tell from a failed start."""
+    killed.gpu = ["4242, python"]
+    monkeypatch.setattr(es, "RELEASE_AFTER_KILL_SECONDS", -1)
+
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    assert (code, killed.did) == (es.NOT_RELEASED, _REMOVED)
+    assert (steps, recorded.commands) == (
+        ["tensorfold_stopped", "failed", "RESTORATION_FAILED"],
         [],
     )
 
 
-@pytest.mark.parametrize("argv", [["restore"], ["to-ollama"], ["to-tensorfold", "r.yaml"]])
+@pytest.mark.parametrize(
+    ("at", "error"),
+    [
+        ("start", es.SwitchFailed("TensorFold exited while loading")),
+        ("verify", es.SwitchFailed("tensorfold generation empty")),
+    ],
+)
+def test_a_start_or_a_check_that_fails_leaves_no_container(
+    monkeypatch, tmp_path, recorded, killed, at, error
+):
+    """Bug caught: the container that failed its start left in place, where Docker restarts it
+    again and again, or a second attempt, or Ollama started in its place (the fixture fails the
+    test if it is)."""
+    killed.fails = (at, error)
+
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    assert code == 3
+    assert killed.did[-4:] == [f"{at} {RECIPE['name']}", *_REMOVED]
+    assert [d for d in killed.did if d.startswith("start")] == [f"start {RECIPE['name']}"]
+    assert (steps[-2:], recorded.commands) == (["failed", "RESTORATION_FAILED"], [])
+    (log,) = tmp_path.glob("*.failed-start.tensorfold.log")
+    assert log.read_text() == "the engine's last lines"
+
+
+def test_a_recipe_that_cannot_be_loaded_still_removes_the_killed_container(
+    monkeypatch, tmp_path, killed
+):
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(tmp_path / "gone.yaml"))
+
+    assert (code, killed.did) == (3, _REMOVED)
+    assert steps == ["tensorfold_stopped", "failed", "RESTORATION_FAILED"]
+
+
+@pytest.mark.parametrize(
+    "argv", [["restore", "r.yaml"], ["to-ollama"], ["to-tensorfold", "r.yaml"]]
+)
 def test_a_switch_waits_for_the_one_in_progress_and_touches_nothing_past_the_wait(
     monkeypatch, tmp_path, argv
 ):
