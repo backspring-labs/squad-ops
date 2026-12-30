@@ -632,6 +632,8 @@ OLLAMA_HOST_URL = "http://localhost:11434"
 OLLAMA_CONTAINER = "squadops-ollama"
 #: TensorFold's, as ``engine_switch.py`` names it.
 TENSORFOLD_CONTAINER = "squadops-tensorfold"
+#: The compose overlay a deploy on TensorFold records in its ``.env``, named there too.
+TENSORFOLD_OVERLAY = "docker-compose.tensorfold.yml"
 
 
 def _ollama_api(path: str) -> dict | None:
@@ -1537,8 +1539,8 @@ def check_docker_daemon() -> list[CheckResult]:
 MEMORY_WATCHDOG_UNIT = "squadops-memory-watchdog"
 
 
-def _watchdog_records() -> Path:
-    """Where the watchdog writes: the main checkout's ``var/engine_switch``, also from a worktree."""
+def _main_checkout() -> Path:
+    """The checkout the deploy is composed from, also when the doctor runs from a worktree."""
     main = REPO
     try:
         proc = subprocess.run(
@@ -1551,8 +1553,36 @@ def _watchdog_records() -> Path:
         if proc.returncode == 0 and proc.stdout.strip():
             main = Path(proc.stdout.strip()).parent
     except (OSError, subprocess.TimeoutExpired):
-        pass  # no git: this checkout's own records
-    return main / "var" / "engine_switch"
+        pass  # no git: this checkout itself
+    return main
+
+
+def _watchdog_records() -> Path:
+    """Where the watchdog writes."""
+    return _main_checkout() / "var" / "engine_switch"
+
+
+def _deploy_records_ollama() -> bool:
+    """Whether the deploy's ``.env`` names Ollama as its engine, read as ``engine_switch.py``
+    reads it. A ``.env`` that isn't there or can't be read names nothing: ``False``."""
+    try:
+        lines = (_main_checkout() / ".env").read_text().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return False
+    files = next(
+        (line.split("=", 1)[1] for line in lines if line.startswith("COMPOSE_FILE=")),
+        "docker-compose.yml",
+    )
+    return TENSORFOLD_OVERLAY not in files.strip().strip("'\"").split(":")
+
+
+def _nothing_left_to_bring_back() -> bool:
+    """``engine_switch.py restore``'s own test: TensorFold runs, or Ollama serves a deploy that
+    records it. A running Ollama alone can be what a switch left behind when it failed to move
+    the clients."""
+    return _container_running(TENSORFOLD_CONTAINER) or (
+        _container_running(OLLAMA_CONTAINER) and _deploy_records_ollama()
+    )
 
 
 def _container_running(name: str) -> bool:
@@ -1572,7 +1602,7 @@ def _container_running(name: str) -> bool:
 
 def _engine_left_stopped() -> dict[str, Any] | None:
     """The watchdog's ``left_stopped`` line, while it still holds (SIP-0111 §9zd): nothing it
-    recorded since says the engine was restored, and neither engine has been started since."""
+    recorded since says the engine was restored, and there is still something to bring back."""
     for record in sorted(_watchdog_records().glob("*-watchdog.jsonl"), reverse=True):
         try:
             lines = record.read_text().splitlines()
@@ -1587,8 +1617,7 @@ def _engine_left_stopped() -> dict[str, Any] | None:
             if event in ("restored", "restored_not_recorded"):
                 return None
             if event == "left_stopped":
-                running = any(map(_container_running, (TENSORFOLD_CONTAINER, OLLAMA_CONTAINER)))
-                return None if running else line
+                return None if _nothing_left_to_bring_back() else line
     return None
 
 
