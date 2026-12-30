@@ -46,8 +46,8 @@ def deployed_agent_ids(directory: Path = REPO_ROOT) -> dict[str, frozenset[str]]
                     ),
                     None,
                 )
-            if isinstance(value, str) and value.strip():
-                ids.add(value.strip())
+            if isinstance(value, str) and value:
+                ids.add(value)
         by_file[path.name] = frozenset(ids)
     return by_file
 
@@ -77,6 +77,28 @@ def test_a_commented_out_service_is_not_a_deployment(tmp_path: Path):
 
     assert by_file == {"docker-compose.yml": frozenset({"max"})}
     assert undeployed_enabled(enabled, by_file) == ["quark"]
+
+
+def test_a_padded_id_counts_only_as_written(tmp_path: Path):
+    """#3932 review: the runtime takes ``SQUADOPS__AGENT__ID`` as written and matches the roster by
+    exact equality, so a service that declares ``" max "`` does not deploy ``max`` — the guard
+    counts the value exactly, without trimming, and the failure names what is missing."""
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n"
+        "  padded_mapping:\n"
+        "    image: squadops\n"
+        "    environment:\n"
+        '      SQUADOPS__AGENT__ID: " max "\n'
+        "  padded_list:\n"
+        "    image: squadops\n"
+        "    environment:\n"
+        '      - "SQUADOPS__AGENT__ID= nat "\n'
+    )
+
+    by_file = deployed_agent_ids(tmp_path)
+
+    assert by_file == {"docker-compose.yml": frozenset({" max ", " nat "})}
+    assert undeployed_enabled(frozenset({"max", "nat"}), by_file) == ["max", "nat"]
 
 
 def test_an_id_only_some_files_deploy_is_deployed():
