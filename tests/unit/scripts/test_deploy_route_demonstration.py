@@ -689,7 +689,9 @@ def test_the_command_that_hangs_a_step_freezes_that_records_script_and_no_other(
         until = time.monotonic() + 10
         while states(record) != {"T"} and time.monotonic() < until:
             time.sleep(0.02)
-        assert (states(record), states("another-record")) == ({"T"}, {"S"})
+        # #3918: the untouched record is asked for what the test means — no stopped process —
+        # not for asleep at one instant: a process running or waiting on disk reads R or D.
+        assert (states(record), "T" not in states("another-record")) == ({"T"}, True)
         shell.end_marked(record)
         threads[0].join(10)
         assert not threads[0].is_alive()
