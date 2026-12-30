@@ -630,6 +630,8 @@ OLLAMA_HOST_URL = "http://localhost:11434"
 
 #: The Spark's Ollama (``docker-compose.ollama.yml``).
 OLLAMA_CONTAINER = "squadops-ollama"
+#: TensorFold's, as ``engine_switch.py`` names it.
+TENSORFOLD_CONTAINER = "squadops-tensorfold"
 
 
 def _ollama_api(path: str) -> dict | None:
@@ -1535,16 +1537,86 @@ def check_docker_daemon() -> list[CheckResult]:
 MEMORY_WATCHDOG_UNIT = "squadops-memory-watchdog"
 
 
-def check_memory_watchdog() -> CheckResult:
-    """Is the memory watchdog running beside TensorFold? (#3578)
+def _watchdog_records() -> Path:
+    """Where the watchdog writes: the main checkout's ``var/engine_switch``, also from a worktree."""
+    main = REPO
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(REPO), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            main = Path(proc.stdout.strip()).parent
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # no git: this checkout's own records
+    return main / "var" / "engine_switch"
 
-    It kills TensorFold under memory pressure and then restores Ollama and the model clients
-    (SIP-0111 §5.6). Its install needs sudo once, so it is a deliberate step and not bootstrap's,
+
+def _container_running(name: str) -> bool:
+    """A docker that can't be asked answers ``False``."""
+    try:
+        proc = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", name],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def _engine_left_stopped() -> dict[str, Any] | None:
+    """The watchdog's ``left_stopped`` line, while it still holds (SIP-0111 §9zd): nothing it
+    recorded since says the engine was restored, and neither engine has been started since."""
+    for record in sorted(_watchdog_records().glob("*-watchdog.jsonl"), reverse=True):
+        try:
+            lines = record.read_text().splitlines()
+        except OSError:
+            continue
+        for text in reversed(lines):
+            try:
+                line = json.loads(text)
+                event = line["event"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if event == "restored":
+                return None
+            if event == "left_stopped":
+                running = any(map(_container_running, (TENSORFOLD_CONTAINER, OLLAMA_CONTAINER)))
+                return None if running else line
+    return None
+
+
+def check_memory_watchdog() -> CheckResult:
+    """Is the memory watchdog running beside TensorFold, and has it left the engine stopped?
+    (#3578, #3910)
+
+    It kills TensorFold under memory pressure and then starts it again on the same recipe, once
+    an hour at most (SIP-0111 §9zd). When it doesn't bring it back, this fails with the reason
+    and the command that starts it. Its install needs sudo once, so it is a deliberate step and not bootstrap's,
     and nothing read the result: the Spark served on TensorFold from 2026-10-13 to 2026-12-10
     with the unit never installed, while the runbook said it was always on.
     """
     unit = f"{MEMORY_WATCHDOG_UNIT}.service"
     name = f"memory:{MEMORY_WATCHDOG_UNIT}"
+    stopped = _engine_left_stopped()
+    if stopped is not None:
+        recipe = stopped.get("recipe") or "infra/tensorfold/recipes/<recipe>.yaml"
+        return CheckResult(
+            name=name,
+            category="memory",
+            passed=False,
+            message=(
+                "the memory watchdog left TensorFold stopped "
+                f"({stopped.get('reason', 'no reason recorded')}, at {stopped.get('at', '?')})"
+            ),
+            fix_command=f"./scripts/dev/ops/engine_switch.py to-tensorfold {recipe}",
+        )
     rc, state = _systemctl("is-active", unit)
     if rc == 127:
         return CheckResult(
@@ -1563,10 +1635,10 @@ def check_memory_watchdog() -> CheckResult:
         passed=active,
         message=(
             "the memory watchdog is active — TensorFold is killed under memory pressure and "
-            "Ollama restored"
+            "started again"
             if active
             else f"the memory watchdog is {found} while the deploy serves on TensorFold: "
-            "after a memory kill nothing restores Ollama or moves the model clients"
+            "nothing kills it under memory pressure or starts it again"
         ),
         fix_command=(
             None if active else f"./scripts/dev/ops/install_host_unit.sh {MEMORY_WATCHDOG_UNIT}"

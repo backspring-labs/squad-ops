@@ -9,8 +9,9 @@ from a pinned recipe (``infra/tensorfold/recipes/*.yaml``). Only one is ever res
                                             steps 1-6, the clients left where they are: a candidate's
                                             measurement, whose served id the adapter refuses
     engine_switch.py to-ollama              restoration: TensorFold stopped and released, then Ollama
-    engine_switch.py restore                the same, for the memory watchdog after it killed TensorFold:
-                                            no refusal for work on the box, nothing done if Ollama serves
+    engine_switch.py restore RECIPE         for the memory watchdog after it killed TensorFold (§9zd):
+                                            TensorFold started again on RECIPE and checked, no client
+                                            moved, Ollama never started, no refusal for work on the box
     engine_switch.py status                 what is resident, and the memory
 
 The steps (§5.6):
@@ -31,9 +32,9 @@ Every step is a JSON line in the record (``var/engine_switch/<utc>.jsonl`` under
 
 One switch runs at a time on the host: each command that moves an engine takes ``LOCK`` first, and
 waits for one in progress (#2288). The watchdog's restoration therefore never runs beside a switch's
-own, and a switch that fails restores Ollama itself.
+own, and a switch that fails restores what served itself.
 
-A switch that completes, and a restoration, then write a deploy record of what runs
+A switch that completes, and a restoration that brings an engine up, then write a deploy record of what runs
 (``record_deploy.sh``, #2284): the engine and every model client changed, so the rebuild's record no
 longer describes the deploy. A switch that completed but could not record exits 4, so the stale
 record is never silent.
@@ -101,6 +102,12 @@ REVISION_LABEL = "org.opencontainers.image.revision"
 GIB = 2**30
 FLOOR_BEFORE_LOAD = 90 * GIB
 FLOOR_AFTER_LOAD = 16 * GIB
+#: After a memory kill (SIP-0111 §9zd): the wait for the floor before the load, and that wait and
+#: the load together, which stay inside the 15 minutes a cycle waits for its model server (§9zb).
+RELEASE_AFTER_KILL_SECONDS = 600
+RESTORE_SECONDS = 900
+#: ``restore``'s exit status when the memory didn't come back, so the watchdog can say so.
+NOT_RELEASED = 6
 
 
 class SwitchBusy(RuntimeError):
@@ -300,6 +307,10 @@ def startup_failure(name: str) -> str | None:
     return f"{why}: {' | '.join(said[-3:])[-350:]}" if said else f"{why} (its log is empty)"
 
 
+class MemoryNotReleased(SwitchFailed):
+    """The memory an engine held didn't come back before a load could begin."""
+
+
 def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
     """Step 4: nothing on the GPU and the before-load floor met, or the switch fails."""
     deadline = time.monotonic() + timeout
@@ -310,7 +321,7 @@ def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
             rec.write(step, released=True)
             return
         if time.monotonic() > deadline:
-            raise SwitchFailed(
+            raise MemoryNotReleased(
                 f"memory not released: {len(procs)} GPU process(es) {procs[:3]}, "
                 f"MemAvailable {available / GIB:.1f} GiB < {FLOOR_BEFORE_LOAD / GIB:.0f}"
             )
@@ -460,11 +471,16 @@ def tf_post(path: str, body: dict, timeout: float = 600) -> httpx.Response:
     )
 
 
-def stop_tensorfold(rec: Record) -> None:
+def remove_tensorfold(log_path: Path) -> None:
+    """The TensorFold container removed, running or not, its last lines kept in ``log_path``."""
     if run("docker", "inspect", TF_CONTAINER, check=False).returncode == 0:
         logs = run("docker", "logs", "--tail", "200", TF_CONTAINER, check=False)
-        (rec.path.parent / f"{rec.path.stem}.tensorfold.log").write_text(logs.stdout + logs.stderr)
+        log_path.write_text(logs.stdout + logs.stderr)
         run("docker", "rm", "-f", TF_CONTAINER, check=False, timeout=180)
+
+
+def stop_tensorfold(rec: Record) -> None:
+    remove_tensorfold(rec.path.parent / f"{rec.path.stem}.tensorfold.log")
     rec.write("tensorfold_stopped")
 
 
@@ -743,20 +759,30 @@ def to_ollama(rec: Record) -> None:
         switch_clients(rec, "ollama", ollama_model())
 
 
-def restore(rec: Record) -> bool:
-    """The restoration the memory watchdog runs after it killed TensorFold (#2288): Ollama
-    started and the clients moved back, as a failed switch restores. It does not refuse work on
-    the box: the engine that work ran on is gone, and its cycles fail until Ollama serves. False,
-    with nothing touched, when Ollama already serves a deploy that records it."""
-    if (
-        not container_running(TF_CONTAINER)
-        and container_running("squadops-ollama")
-        and deploy_engine() == "ollama"
+def restore(rec: Record, recipe_path: Path) -> bool:
+    """The restoration the memory watchdog runs after it killed TensorFold (#2288, SIP-0111 §9zd):
+    TensorFold started again on the recipe that was serving, and checked as a switch checks it.
+    No client is moved, since the address, the key and the served id are the same, and Ollama is
+    never started. It does not refuse work on the box: that work waits for this engine. False, with
+    nothing touched, when a TensorFold runs again (only a switch starts one after a kill) or Ollama
+    serves a deploy that records it. A start or a check that fails leaves no container, which
+    Docker would otherwise go on restarting."""
+    if container_running(TF_CONTAINER) or (
+        container_running("squadops-ollama") and deploy_engine() == "ollama"
     ):
         rec.write("nothing_to_restore")
         return False
-    to_ollama(rec)
-    rec.write("restored", engine="ollama")
+    stop_tensorfold(rec)  # the killed container, which holds the name the start needs
+    recipe = load_recipe(recipe_path)
+    began = time.monotonic()
+    wait_released(rec, "released_for_tensorfold", timeout=RELEASE_AFTER_KILL_SECONDS)
+    try:
+        start_tensorfold(rec, recipe, RESTORE_SECONDS - (time.monotonic() - began))
+        verify_tensorfold(rec, recipe)
+    except BaseException:
+        remove_tensorfold(rec.path.parent / f"{rec.path.stem}.failed-start.tensorfold.log")
+        raise
+    rec.write("restored", engine="tensorfold", recipe=recipe["name"])
     return True
 
 
@@ -809,7 +835,8 @@ def main() -> int:
         "served id the adapter refuses until its recipe is frozen. The switch back moves them",
     )
     sub.add_parser("to-ollama")
-    sub.add_parser("restore")
+    again = sub.add_parser("restore", help="what the memory watchdog runs after its kill")
+    again.add_argument("recipe", type=Path, help="the recipe that was serving")
     sub.add_parser("status")
     # For rebuild_and_deploy.sh: one word, the engine the deploy's .env records. No record.
     sub.add_parser("deploy-engine")
@@ -879,7 +906,7 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
                 raise SwitchRefused(f"the box is not free: {'; '.join(held)}")
             to_ollama(rec)
         elif args.command == "restore":
-            if not restore(rec):
+            if not restore(rec, args.recipe):
                 rec.write("done", command=args.command)
                 return 0
         else:
@@ -900,7 +927,7 @@ def switch(args: argparse.Namespace, rec: Record) -> int:
         rec.write("failed", error=str(exc)[:500])
         if args.command == "restore":
             rec.write("RESTORATION_FAILED", error=str(exc)[:500])
-            return 3
+            return NOT_RELEASED if isinstance(exc, MemoryNotReleased) else 3
         if args.command == "to-tensorfold":
             return restore_after_failed_switch(rec, args.recipe, previous, args.ready_timeout)
         return 2

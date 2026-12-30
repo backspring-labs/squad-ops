@@ -3,9 +3,13 @@
 
 Exhausting the Spark's unified memory can freeze the host, and a frozen host stops everything until someone
 reboots it. This runs apart from the switch and the harness, so it acts when they cannot: when MemAvailable
-stays under the floor, or swap climbs while memory is low, it kills TensorFold's container, then runs the restoration
-(``engine_switch.py restore``), so Ollama serves and the clients move back rather than point at nothing.
-It never starts TensorFold, and it does not touch Ollama while TensorFold is resident.
+stays under the floor, or swap climbs while memory is low, it kills TensorFold's container, then starts it again
+on the recipe that was serving (``engine_switch.py restore RECIPE``, SIP-0111 §9zd). It never starts Ollama and
+moves no client: a person who wants Ollama asks for it (``engine_switch.py to-ollama``).
+
+It brings TensorFold back once an hour at most. A second kill within 60 minutes, a recipe it couldn't read,
+memory that doesn't come back and a start or a check that fails each leave the engine stopped, no container
+behind, and ``left_stopped`` with the reason in the record. ``squadops doctor`` fails while it is so.
 
 It runs always, as the host service ``squadops-memory-watchdog`` (``infra/systemd/``, installed once per
 machine with ``scripts/dev/ops/install_host_unit.sh``), and acts only while TensorFold runs.
@@ -22,19 +26,33 @@ import argparse
 import json
 import subprocess
 import sys
+import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from engine_switch import RECORDS, TF_CONTAINER
+from engine_switch import (
+    LOCK_WAIT_SECONDS,
+    NOT_RELEASED,
+    RECORDS,
+    RESTORE_SECONDS,
+    TF_CONTAINER,
+    remove_tensorfold,
+    resident_recipe,
+)
 
 GIB = 2**30
 #: One record per watch, named for the moment it began like every engine record, so the release's
 #: records carry it (``attach_release_records.py`` takes engine records by the day they began).
 LOG = RECORDS / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-watchdog.jsonl"
 SWITCH = Path(__file__).with_name("engine_switch.py")
-#: The restoration waits for a switch in progress (its lock), then moves every client.
-RESTORE_TIMEOUT_SECONDS = 3600
+#: The restoration waits for a switch in progress (its lock), then for memory, then loads.
+RESTORE_TIMEOUT_SECONDS = LOCK_WAIT_SECONDS + RESTORE_SECONDS + 300
+#: The longest the kill is held while the running container's recipe is read.
+RECIPE_READ_SECONDS = 5
+#: A second kill this soon after the last leaves the engine stopped: TensorFold's own memory may
+#: be the cause, and starting it again and again would hide that.
+REPEAT_WINDOW = timedelta(minutes=60)
 
 
 def meminfo() -> tuple[int, int]:
@@ -68,25 +86,91 @@ def tensorfold_running() -> bool:
     return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
-def act(reason: str) -> None:
-    """Kill TensorFold, then restore Ollama (#2288). A restoration that fails is logged and the
-    watch goes on: the restoration's own record says what it reached."""
-    log("killing_tensorfold", reason=reason)
-    subprocess.run(["docker", "kill", TF_CONTAINER], capture_output=True, timeout=60)
-    log("killed_tensorfold")
+def serving_recipe() -> Path | None:
+    """The running container's recipe, or ``None`` when it can't be read in time. Read on a thread
+    of its own, so a docker that doesn't answer never holds the kill."""
+    found: list[Path | None] = []
+
+    def read() -> None:
+        try:
+            found.append(resident_recipe())
+        except Exception as exc:  # whatever went wrong, the kill goes ahead
+            log("recipe_unreadable", error=str(exc)[:300])
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    reader.join(RECIPE_READ_SECONDS)
+    return found[0] if found else None
+
+
+def killed_recently() -> bool:
+    """Did a watchdog kill TensorFold within ``REPEAT_WINDOW``? Read from every watch's record, so
+    a restart of the service doesn't forget it."""
+    since = datetime.now(UTC) - REPEAT_WINDOW
+    for record in LOG.parent.glob("*-watchdog.jsonl"):
+        for text in record.read_text().splitlines():
+            try:
+                line = json.loads(text)
+                if line["event"] == "killed_tensorfold" and (
+                    datetime.fromisoformat(line["at"]) >= since
+                ):
+                    return True
+            except (ValueError, KeyError, TypeError):
+                continue  # a line cut short when the host went down
+    return False
+
+
+def remove_container() -> None:
+    try:
+        remove_tensorfold(LOG.with_suffix(".tensorfold.log"))
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        log("removal_failed", error=str(exc)[:300])
+
+
+def leave_stopped(reason: str, recipe: Path | None, **fields) -> None:
+    log("left_stopped", reason=reason, recipe=str(recipe) if recipe else None, **fields)
+
+
+def restore(recipe: Path) -> None:
+    """``engine_switch.py restore``, and what came of it. It removes a container whose start or
+    check failed; one is removed here only when it didn't get that far."""
     try:
         proc = subprocess.run(
-            [sys.executable, str(SWITCH), "restore"],
+            [sys.executable, str(SWITCH), "restore", str(recipe)],
             capture_output=True,
             text=True,
             timeout=RESTORE_TIMEOUT_SECONDS,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
-        log("restoration_failed", error=str(exc)[:300])
+        remove_container()
+        leave_stopped("start_failed", recipe, said=str(exc)[:300])
         return
-    # 0: restored and recorded, or nothing to restore; 4: restored, the deploy not recorded.
-    event = "restored" if proc.returncode in (0, 4) else "restoration_failed"
-    log(event, exit_code=proc.returncode, said=(proc.stdout or proc.stderr).strip()[-300:])
+    said = (proc.stderr or proc.stdout).strip()[-300:]
+    # 0: serving and recorded, or nothing to restore; 4: serving, the deploy not recorded.
+    if proc.returncode in (0, 4):
+        log("restored", exit_code=proc.returncode, said=proc.stdout.strip()[-300:])
+        return
+    reason = "memory_not_released" if proc.returncode == NOT_RELEASED else "start_failed"
+    # 3 and NOT_RELEASED cleaned up under the lock; 5 means a switch holds it, and the container
+    # there now may be that switch's. Anything else is a crash, which cleaned up nothing.
+    if proc.returncode not in (3, 5, NOT_RELEASED):
+        remove_container()
+    leave_stopped(reason, recipe, exit_code=proc.returncode, said=said)
+
+
+def act(reason: str) -> None:
+    """Kill TensorFold, then start it again on the recipe that was serving, once an hour at most
+    (SIP-0111 §9zd). A start that fails is logged and the watch goes on."""
+    recipe = serving_recipe()
+    log("killing_tensorfold", reason=reason, recipe=str(recipe) if recipe else None)
+    subprocess.run(["docker", "kill", TF_CONTAINER], capture_output=True, timeout=60)
+    repeated = killed_recently()  # read before this kill is written
+    log("killed_tensorfold")
+    if repeated or recipe is None:
+        remove_container()
+        leave_stopped("second_kill" if repeated else "recipe_unknown", recipe)
+        return
+    restore(recipe)
 
 
 def main() -> None:
@@ -116,7 +200,7 @@ def main() -> None:
 def watch_once(
     low: int, swap_base: int, floor: float, climb: float, swap_low: float
 ) -> tuple[int, int]:
-    """One reading: TensorFold killed and Ollama restored when MemAvailable has stayed under the
+    """One reading: TensorFold killed and brought back (``act``) when MemAvailable has stayed under the
     floor for two readings, or swap has climbed with MemAvailable under ``swap_low``, while
     TensorFold runs. Returns the next readings' count of low ones and swap baseline."""
     available, swap = meminfo()
