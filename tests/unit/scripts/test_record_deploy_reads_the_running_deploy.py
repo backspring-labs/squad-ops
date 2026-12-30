@@ -10,9 +10,12 @@ every call, so nothing is built and the compose calls themselves are what is ass
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "dev" / "ops" / "record_deploy.sh"
 
@@ -40,11 +43,20 @@ elif args[:2] == ["image", "inspect"]:
     print("{{}}")
 elif args[:2] == ["compose", "run"]:
     sys.stdin.read()
+    if os.environ.get("FAKE_RECORDER_FAILS"):
+        sys.exit(1)
     print("dep_fake describes what runs: 1 services")
 """
 
 
-def _run(tmp_path: Path, *, no_runtime: bool = False) -> tuple[subprocess.CompletedProcess, list]:
+def _run(
+    tmp_path: Path,
+    *,
+    no_runtime: bool = False,
+    script: Path = SCRIPT,
+    args: list[str] | None = None,
+    recorder_fails: bool = False,
+) -> tuple[subprocess.CompletedProcess, list]:
     bin_dir, deploy_dir, elsewhere = tmp_path / "bin", tmp_path / "deploy", tmp_path / "worktree"
     for d in (bin_dir, deploy_dir, elsewhere):
         d.mkdir()
@@ -62,8 +74,14 @@ def _run(tmp_path: Path, *, no_runtime: bool = False) -> tuple[subprocess.Comple
     }
     if no_runtime:
         env["FAKE_NO_RUNTIME"] = "1"
+    if recorder_fails:
+        env["FAKE_RECORDER_FAILS"] = "1"
     result = subprocess.run(
-        [str(SCRIPT), "--check"], cwd=elsewhere, env=env, capture_output=True, text=True
+        [str(script), *(["--check"] if args is None else args)],
+        cwd=elsewhere,
+        env=env,
+        capture_output=True,
+        text=True,
     )
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     return result, calls
@@ -92,3 +110,23 @@ def test_with_no_runtime_running_it_refuses_and_composes_nothing(tmp_path):
     assert result.returncode == 1
     assert "no deploy to read" in result.stderr
     assert not [c for c in calls if c["args"][:1] == ["compose"]]
+
+
+@pytest.mark.parametrize(("recorder_fails", "still_marked"), [(False, False), (True, True)])
+def test_only_a_made_record_clears_the_unrecorded_deploy_mark(
+    tmp_path, recorder_fails, still_marked
+):
+    """Bug caught (#3910): a restoration's missing deploy record cleared by a run that failed, or
+    never cleared by one that succeeded, so ``squadops doctor`` says the opposite of what is so.
+    The script is run from a copy, so the checkout it writes to is the test's own."""
+    repo = tmp_path / "repo"
+    script = repo / "scripts" / "dev" / "ops" / SCRIPT.name
+    shutil.copytree(SCRIPT.parent, script.parent)  # it calls its siblings
+    mark = repo / "var" / "engine_switch" / "deploy_unrecorded"
+    mark.parent.mkdir(parents=True)
+    mark.write_text("T1\n")
+
+    result, _ = _run(tmp_path, script=script, args=[], recorder_fails=recorder_fails)
+
+    assert (result.returncode != 0) is recorder_fails, result.stderr
+    assert mark.exists() is still_marked

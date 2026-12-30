@@ -686,6 +686,36 @@ def killed(monkeypatch, tmp_path):
 
 
 _REMOVED = ["docker inspect", "docker logs", "docker rm"]
+_REAL_START = es.start_tensorfold
+
+
+@pytest.mark.parametrize("slow", ["gpu_compute_processes", "squad_network", "docker run"])
+def test_one_bound_covers_every_step_from_the_memory_wait_to_the_first_answer(
+    monkeypatch, tmp_path, recorded, killed, slow
+):
+    """Bug caught: each command's own 120 s timeout added to the wait and the load, so the engine
+    comes back after the 15 minutes a cycle's call waits for it (§9zb)."""
+    monkeypatch.setattr(es, "RESTORE_SECONDS", 0.2)
+    monkeypatch.setattr(es, "start_tensorfold", _REAL_START)
+    monkeypatch.setattr(es, "squad_network", lambda: "squad")
+    docker = es.run
+
+    def hang(*a, **kw):
+        es.time.sleep(5)
+
+    if slow == "docker run":
+        monkeypatch.setattr(
+            es, "run", lambda *c, **kw: hang() if c[:2] == ("docker", "run") else docker(*c, **kw)
+        )
+    else:
+        monkeypatch.setattr(es, slow, hang)
+
+    began = es.time.monotonic()
+    code, steps = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    assert es.time.monotonic() - began < 2
+    assert (code, killed.did[-3:]) == (3, _REMOVED)
+    assert steps[-2:] == ["failed", "RESTORATION_FAILED"]
 
 
 def test_restore_starts_the_recipe_that_was_serving_and_checks_it(
@@ -728,6 +758,21 @@ def test_restore_leaves_an_engine_someone_else_started(
     assert code == 0
     assert bool(killed.did) is starts
     assert ("nothing_to_restore" in steps) is not starts
+
+
+@pytest.mark.parametrize(("made", "code"), [(True, 0), (False, 4)], ids=["recorded", "not"])
+def test_a_restoration_marks_its_deploy_unrecorded_until_a_record_is_made(
+    monkeypatch, tmp_path, recorded, killed, made, code
+):
+    """Bug caught (#3910): an engine brought back whose record was never written, with nothing on
+    the box to say so once the run is over. ``record_deploy.sh`` removes the mark, and the recorder
+    is faked here, so the mark is there either way."""
+    recorded.ok = made
+
+    got, _ = _main(monkeypatch, tmp_path, "restore", str(killed.recipe))
+
+    assert got == code
+    assert (tmp_path / es.UNRECORDED_DEPLOY).is_file()
 
 
 def test_memory_that_does_not_come_back_starts_nothing(monkeypatch, tmp_path, recorded, killed):

@@ -148,7 +148,8 @@ def restore(recipe: Path) -> None:
     said = (proc.stderr or proc.stdout).strip()[-300:]
     # 0: serving and recorded, or nothing to restore; 4: serving, the deploy not recorded.
     if proc.returncode in (0, 4):
-        log("restored", exit_code=proc.returncode, said=proc.stdout.strip()[-300:])
+        event = "restored" if proc.returncode == 0 else "restored_not_recorded"
+        log(event, exit_code=proc.returncode, said=proc.stdout.strip()[-300:])
         return
     reason = "memory_not_released" if proc.returncode == NOT_RELEASED else "start_failed"
     # 3 and NOT_RELEASED cleaned up under the lock; 5 means a switch holds it, and the container

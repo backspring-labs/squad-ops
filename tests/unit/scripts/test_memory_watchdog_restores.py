@@ -91,6 +91,18 @@ def test_a_kill_is_followed_by_a_restoration_of_the_recipe_that_was_serving(monk
     assert lines[0]["recipe"] == str(RECIPE)
 
 
+def test_a_restoration_whose_deploy_was_not_recorded_is_not_written_as_restored(
+    monkeypatch, tmp_path
+):
+    """Bug caught: exit 4 (serving, the record not written) logged as a whole restoration."""
+    box = _Box(monkeypatch, tmp_path, restore=_exits(4, '{"step": "deploy_record_failed"}'))
+
+    box.pressure()
+
+    assert [x["event"] for x in box.lines()][-1] == "restored_not_recorded"
+    assert "docker rm" not in box.calls
+
+
 @pytest.mark.parametrize(
     ("restore", "reason", "removed"),
     [

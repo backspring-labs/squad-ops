@@ -1216,17 +1216,38 @@ class TestMemoryWatchdog:
 
         assert checks_mod.check_memory_watchdog().passed is False
 
-    @pytest.mark.parametrize("cleared_by", ["restored", "squadops-tensorfold", "squadops-ollama"])
+    @pytest.mark.parametrize(
+        "cleared_by",
+        ["restored", "restored_not_recorded", "squadops-tensorfold", "squadops-ollama"],
+    )
     def test_it_no_longer_fails_once_an_engine_is_back(
         self, monkeypatch, tmp_path, running, cleared_by
     ):
         monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
         self._record(tmp_path, "20261229T100000Z", self._left("why"))
-        if cleared_by == "restored":
-            self._record(tmp_path, "20261229T110000Z", {"event": "restored"})
+        if cleared_by.startswith("restored"):
+            self._record(tmp_path, "20261229T110000Z", {"event": cleared_by})
         else:
             running.add(cleared_by)
 
+        assert checks_mod.check_memory_watchdog().passed is True
+
+    def test_a_restored_engine_with_no_deploy_record_fails_until_one_is_made(
+        self, monkeypatch, tmp_path
+    ):
+        """SIP-0111 §9zd rule 3, entered at ``run_checks``. Bug caught: the engine is back and
+        the watchdog's unit active, so the doctor passes a box whose deploy record is stale."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", {"event": "restored_not_recorded"})
+        mark = tmp_path / "deploy_unrecorded"
+        mark.write_text("T1\n", encoding="utf-8")
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert (row.passed, row.fix_command) == (False, "./scripts/dev/ops/record_deploy.sh")
+        assert "the deploy was not recorded (at T1)" in row.message
+        mark.unlink()  # record_deploy.sh succeeded
         assert checks_mod.check_memory_watchdog().passed is True
 
     def test_the_container_the_check_asks_for_is_the_switchs(self):

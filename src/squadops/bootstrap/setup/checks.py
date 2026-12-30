@@ -1584,7 +1584,7 @@ def _engine_left_stopped() -> dict[str, Any] | None:
                 event = line["event"]
             except (ValueError, KeyError, TypeError):
                 continue
-            if event == "restored":
+            if event in ("restored", "restored_not_recorded"):
                 return None
             if event == "left_stopped":
                 running = any(map(_container_running, (TENSORFOLD_CONTAINER, OLLAMA_CONTAINER)))
@@ -1598,7 +1598,8 @@ def check_memory_watchdog() -> CheckResult:
 
     It kills TensorFold under memory pressure and then starts it again on the same recipe, once
     an hour at most (SIP-0111 §9zd). When it doesn't bring it back, this fails with the reason
-    and the command that starts it. Its install needs sudo once, so it is a deliberate step and not bootstrap's,
+    and the command that starts it; when it did and the deploy isn't recorded, with the command
+    that records it. Its install needs sudo once, so it is a deliberate step and not bootstrap's,
     and nothing read the result: the Spark served on TensorFold from 2026-10-13 to 2026-12-10
     with the unit never installed, while the runbook said it was always on.
     """
@@ -1616,6 +1617,18 @@ def check_memory_watchdog() -> CheckResult:
                 f"({stopped.get('reason', 'no reason recorded')}, at {stopped.get('at', '?')})"
             ),
             fix_command=f"./scripts/dev/ops/engine_switch.py to-tensorfold {recipe}",
+        )
+    unrecorded = _watchdog_records() / "deploy_unrecorded"
+    if unrecorded.is_file():
+        return CheckResult(
+            name=name,
+            category="memory",
+            passed=False,
+            message=(
+                "TensorFold was started again after the memory watchdog's kill, and the deploy "
+                f"was not recorded (at {unrecorded.read_text().strip() or '?'})"
+            ),
+            fix_command="./scripts/dev/ops/record_deploy.sh",
         )
     rc, state = _systemctl("is-active", unit)
     if rc == 127:

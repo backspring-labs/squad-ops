@@ -131,6 +131,8 @@ on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a s
     that doesn't come back (`memory_not_released`) or a start or check that fails (`start_failed`).
     `squadops doctor` then fails and names the command. `engine_switch.py to-ollama` is there for
     whoever wants Ollama instead.
+  - A restoration whose deploy record fails leaves the engine serving. The watchdog records
+    `restored_not_recorded`, and `squadops doctor` fails until `record_deploy.sh` succeeds.
   - Its record is `var/engine_switch/<utc>-watchdog.jsonl`, and the restoration's is
     `<utc>-restore.jsonl`.
 - **The launch gate** refuses a launch in three cases (`campaigns/box.py`):

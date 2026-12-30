@@ -46,6 +46,7 @@ import argparse
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -106,6 +107,8 @@ FLOOR_AFTER_LOAD = 16 * GIB
 #: the load together, which stay inside the 15 minutes a cycle waits for its model server (§9zb).
 RELEASE_AFTER_KILL_SECONDS = 600
 RESTORE_SECONDS = 900
+#: In ``RECORDS``: a restored engine whose deploy isn't recorded. ``record_deploy.sh`` removes it.
+UNRECORDED_DEPLOY = "deploy_unrecorded"
 #: ``restore``'s exit status when the memory didn't come back, so the watchdog can say so.
 NOT_RELEASED = 6
 
@@ -309,6 +312,23 @@ def startup_failure(name: str) -> str | None:
 
 class MemoryNotReleased(SwitchFailed):
     """The memory an engine held didn't come back before a load could begin."""
+
+
+@contextmanager
+def deadline(seconds: float, what: str) -> Iterator[None]:
+    """``SwitchFailed`` when the block runs past ``seconds``, whatever it is blocked in: each
+    command and request has a timeout of its own, and theirs add up past a bound on the whole."""
+
+    def expired(signum, frame):
+        raise SwitchFailed(f"{what} took longer than {seconds:.0f}s")
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
 
 
 def wait_released(rec: Record, step: str, timeout: float = 180) -> None:
@@ -774,14 +794,20 @@ def restore(rec: Record, recipe_path: Path) -> bool:
         return False
     stop_tensorfold(rec)  # the killed container, which holds the name the start needs
     recipe = load_recipe(recipe_path)
-    began = time.monotonic()
-    wait_released(rec, "released_for_tensorfold", timeout=RELEASE_AFTER_KILL_SECONDS)
     try:
-        start_tensorfold(rec, recipe, RESTORE_SECONDS - (time.monotonic() - began))
+        # One bound from the memory wait to the first answer, inside a cycle's wait (§9zb).
+        with deadline(RESTORE_SECONDS, "bringing TensorFold back"):
+            wait_released(rec, "released_for_tensorfold", timeout=RELEASE_AFTER_KILL_SECONDS)
+            start_tensorfold(rec, recipe, RESTORE_SECONDS)
         verify_tensorfold(rec, recipe)
+    except MemoryNotReleased:
+        raise  # nothing was started
     except BaseException:
         remove_tensorfold(rec.path.parent / f"{rec.path.stem}.failed-start.tensorfold.log")
         raise
+    # Until a deploy record is made, which record_deploy.sh says by removing this; doctor reads it.
+    unrecorded = rec.path.parent / UNRECORDED_DEPLOY
+    unrecorded.write_text(f"{datetime.now(UTC).isoformat(timespec='seconds')}\n")
     rec.write("restored", engine="tensorfold", recipe=recipe["name"])
     return True
 
