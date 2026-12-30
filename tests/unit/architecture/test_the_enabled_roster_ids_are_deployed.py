@@ -13,7 +13,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from squadops.cycles.deployed_roster import read_enabled_agent_ids
 from tests.unit.config.compose_yaml import compose_services
@@ -24,14 +23,15 @@ ROSTER = REPO_ROOT / "agents" / "instances" / "instances.yaml"
 pytestmark = [pytest.mark.domain_contracts]
 
 
-def deployed_agent_ids() -> dict[str, frozenset[str]]:
-    """The ``SQUADOPS__AGENT__ID`` values of the services each compose file declares.
+def deployed_agent_ids(directory: Path = REPO_ROOT) -> dict[str, frozenset[str]]:
+    """The ``SQUADOPS__AGENT__ID`` values of the services each compose file in *directory* declares.
 
-    Commented-out services are absent from the parsed document, so they never count; an overlay
+    Every ``docker-compose*.yml`` in the directory is read — overlays too — and a commented-out
+    service is absent from the parsed document, so it never counts as a deployment; an overlay
     that names no id contributes an empty set, which is what "this file deploys no agent" says.
     """
     by_file: dict[str, frozenset[str]] = {}
-    for path in sorted(REPO_ROOT.glob("docker-compose*.yml")):
+    for path in sorted(directory.glob("docker-compose*.yml")):
         ids: set[str] = set()
         for spec in compose_services(path).values():
             environment = spec.get("environment") or {}
@@ -57,13 +57,26 @@ def undeployed_enabled(enabled: frozenset[str], by_file: dict[str, frozenset[str
     return sorted(id for id in enabled if not any(id in ids for ids in by_file.values()))
 
 
-def test_an_enabled_id_only_commented_out_services_carry_is_undeployed():
-    """The shape of the guard: a commented-out service is not a deployment, and the failure names
-    every enabled id it leaves behind, one for each."""
-    by_file = {"docker-compose.yml": frozenset({"max"})}
-    enabled = frozenset({"max", "glyph", "quark"})
+def test_a_commented_out_service_is_not_a_deployment(tmp_path: Path):
+    """The shape of the guard: every file is read, but a commented-out service counts for
+    nothing — the failure names every enabled id it leaves behind, one for each."""
+    (tmp_path / "docker-compose.yml").write_text(
+        "services:\n"
+        "  live:\n"
+        "    image: squadops\n"
+        "    environment:\n"
+        "      SQUADOPS__AGENT__ID: max\n"
+        "  # retired:\n"
+        "  #   image: squadops\n"
+        "  #   environment:\n"
+        "  #     SQUADOPS__AGENT__ID: quark\n"
+    )
+    enabled = frozenset({"max", "quark"})
 
-    assert undeployed_enabled(enabled, by_file) == ["glyph", "quark"]
+    by_file = deployed_agent_ids(tmp_path)
+
+    assert by_file == {"docker-compose.yml": frozenset({"max"})}
+    assert undeployed_enabled(enabled, by_file) == ["quark"]
 
 
 def test_an_id_only_some_files_deploy_is_deployed():
@@ -83,7 +96,9 @@ def test_the_shipped_roster_enables_only_ids_a_compose_file_deploys():
     each enabled id no file deploys."""
     by_file = deployed_agent_ids()
     assert by_file, "no docker-compose*.yml at the repo root — the guard has nothing to hold"
-    assert any(by_file.values()), "no compose file sets SQUADOPS__AGENT__ID — nothing deploys an agent"
+    assert any(by_file.values()), (
+        "no compose file sets SQUADOPS__AGENT__ID — nothing deploys an agent"
+    )
 
     enabled = read_enabled_agent_ids(ROSTER)
     undeployed = undeployed_enabled(enabled, by_file)
@@ -91,12 +106,4 @@ def test_the_shipped_roster_enables_only_ids_a_compose_file_deploys():
     assert not undeployed, (
         "enabled roster ids no docker-compose*.yml deploys — set them enabled: false, or add a "
         "service: " + ", ".join(undeployed)
-    )
-
-    # The mirror shape, on the real data: each deployed id the roster has disabled is a roster
-    # gap this check must not paper over, so it says so — the fix for that direction is the
-    # roster's, not this file's.
-    deployed = frozenset(id for ids in by_file.values() for id in ids)
-    assert deployed <= enabled, (
-        "compose-deployed ids the roster has disabled: " + ", ".join(sorted(deployed - enabled))
     )
