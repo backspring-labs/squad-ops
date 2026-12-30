@@ -450,6 +450,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The verification-set driver answers `None` where `docker` isn't installed** (#3903).
+  `runtime_api_started_at()`'s read of the container's start time raised `FileNotFoundError`
+  on a box without docker instead of answering `None` as it says it would, so the launch
+  refused on the read. Its two test lists are kept honest now, too: `NEEDS_LUNE` gets the
+  check `CONTAINER_ONLY` has, that each named id is still a row (#3903). And the deploy
+  demonstration's freeze test asks that the untouched record has no stopped process, not
+  that it is asleep at one instant (#3918).
 - **A squad profile that enables an agent the deploy doesn't have is refused** (#3693, SIP-0075 §11c). Creating, editing or
   cloning one answers 422 and names the agents. Before, it was accepted, and its cycles waited for an agent that never came.
 - **The startup sweep no longer calls a cycle stranded because a person cancelled its next run** (#3875). A direct cancel now
