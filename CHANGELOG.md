@@ -323,6 +323,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
+- **The roster entries nothing deploys stop being `enabled`** (#3897). `creative-agent`, `finance-agent`,
+  `curator-agent` and `audit-agent` had no service in any `docker-compose*.yml`, so a dispatch for them could
+  only fail: they are now `enabled: false`, and their entries stay. A new architecture test reads the
+  `SQUADOPS__AGENT__ID` of every service each compose file declares — every file at the root is
+  read, overlays too, and a commented-out service doesn't count — and fails with the name of each
+  enabled id no file deploys.
 - **A merge removes the worktree it finished** (#3881). `safe_merge.sh` removes the merged branch and its worktree, or says
   why they stay. The hygiene tool also keeps a worktree with an ignored file that isn't a cache, with a process or container
   that uses it, or on which nothing has begun, and it fetches a pull request's own head before it judges.

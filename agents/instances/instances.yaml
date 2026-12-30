@@ -26,7 +26,7 @@ instances:
     role: creative
     serves_roles: [creative]
     model: stable-diffusion-xl
-    enabled: true
+    enabled: false
     description: "Creative Design - Visual synthesis"
 
   # Development Role
@@ -82,7 +82,7 @@ instances:
     role: finance
     serves_roles: [finance]
     model: llama3-8b
-    enabled: true
+    enabled: false
     description: "Finance & Ops - Rule-based reasoning"
 
   # Communications Role (SIP-0085: A2A messaging enabled)
@@ -103,7 +103,7 @@ instances:
     role: curator
     serves_roles: [curator]
     model: llama3-70b
-    enabled: true
+    enabled: false
     description: "R&D & Curation - Pattern detection"
 
   # Audit Role
@@ -112,7 +112,7 @@ instances:
     role: audit
     serves_roles: [audit]
     model: llama3-8b
-    enabled: true
+    enabled: false
     description: "Monitoring & Audit - Continuous monitoring"
 
 # Future multi-agent support examples (disabled):
