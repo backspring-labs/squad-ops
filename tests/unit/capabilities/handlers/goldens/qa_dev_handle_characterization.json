@@ -660,6 +660,7 @@
    "role": "qa",
    "summary": "[qa] Generated 3 test file(s), all tests passed",
    "test_result": {
+    "error": "",
     "executed": true,
     "exit_code": 0,
     "source_file_count": 2,
@@ -1920,6 +1921,7 @@
    },
    "summary": "[qa] Generated 11 test file(s), tests failed (exit code 1)",
    "test_result": {
+    "error": "",
     "executed": true,
     "exit_code": 1,
     "source_file_count": 2,
@@ -2946,6 +2948,7 @@
    },
    "summary": "[qa] Generated 9 test file(s), all tests passed",
    "test_result": {
+    "error": "",
     "executed": true,
     "exit_code": 0,
     "source_file_count": 2,

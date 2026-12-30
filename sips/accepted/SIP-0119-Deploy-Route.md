@@ -93,10 +93,10 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | A revision on `next` is accepted beside one on main (§6.7) | **shipped** | 2.11: #3894 |
 | The installation on the box, and the demonstration: a failed deploy, a rollback and a recovery (§4) | **placed** | 2.11, #3532 |
 | The signed decision a worker follows (§3.9) | **unplaced**, deliberately: it is built with its reader, the part of the worker's lifecycle that left 2.11 (§6.1; SIP-0117 R5.65) | none |
-| A second deploy standing beside the first (§3.8) | **unplaced**, deliberately: it needs a change to the compose file's fixed container names and ports | none |
+| A second deploy standing beside the first (§3.8) | **dropped** here (§6.8): SIP-0120 has it, in a machine of its own | none |
 | A standing delegation that authorizes routine revisions without the owner's word on each (§3.4) | **unplaced**: the owner sets it at graduation, and it isn't built before then | none |
 
-**What closes this SIP:** the placed row shipped, and the three unplaced rows shipped or dropped by a numbered
+**What closes this SIP:** the placed row shipped, and the two unplaced rows shipped or dropped by a numbered
 amendment.
 
 ## 1. Summary
@@ -492,7 +492,9 @@ is missing from each and removes nothing.
 ### 3.8 Trying a revision outside production
 
 **A second deploy can't stand beside the first on this box as the compose file is.** It fixes 27 container names
-and every host port, and the box has one engine. That is the unplaced row.
+and every host port, and the box has one engine. **Since 2026-12-29 another SIP has that part (§6.8):**
+`sips/accepted/SIP-0120-Test-Copy.md`, a throwaway SquadOps on which a builder tries a change before it merges. The boundary:
+this SIP keeps whatever touches the real deploy, the rehearsal on a copy of its data included.
 
 **What is built instead is a rehearsal,** the `rehearse` action:
 1. the revision's images are built under a compose project and tags of the rehearsal's own (`rehearsal-<revision>`),
@@ -906,3 +908,14 @@ that was on a deleted `next`, isn't. Neither is one on `next-idea` or `next/idea
 lies under a name along with the name.
 
 **Who ruled.** The owner chose the batches, and asked for this change, on 2026-12-27. The implementer chose how.
+
+### 6.8 A second deploy beside the first is SIP-0120's (2026-12-29)
+
+**What changed.** §3.8 left "a second deploy standing beside the first" unplaced, because the compose file fixes the container
+names and the host's ports. SIP-0120 Test Copy takes it: a throwaway SquadOps in a virtual machine of its own, where those names
+and ports are free. The row is dropped here.
+
+**What stays here:** whatever touches the real deploy. That is the approval, the backup, the rollback, the verification, and the
+rehearsal on a copy of its data, which no test copy may hold.
+
+**Who ruled.** The owner accepted SIP-0120 on 2026-12-29, after two outside reviews.

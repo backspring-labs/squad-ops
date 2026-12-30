@@ -123,6 +123,7 @@ Placed by the owner's Q1 ruling (2026-10-09). The rows are ordered as the work r
 | a seed on every TensorFold call, G3's finding (§9j) | **shipped** | 2.3.0, #2283, closing #2281 |
 | G4: cutover | **shipped** | 2.3.0, #2285, closing #2229 and #2284 (the switch records the deploy, §9k): adopted by the owner on G3's evidence on 2026-10-13 (§9j). The Spark serves on TensorFold from 2026-10-13 20:01 ET (dep_1724f586cc3a), and its cutover pair passed (§9k) |
 | the memory watchdog as a host service that restores Ollama after a kill (§9l) | **shipped** | 2.3.0, #2289, closing #2288 |
+| the watchdog brings back the TensorFold that served, and never Ollama (§9zd, which replaces §9l's restoration) | **shipped** | 2.11 (#3927), closing #3910 |
 | a call that waits for one of the server's lanes isn't a silent server's, and a proposal that ended on an unanswered call says so (§9za) | **shipped** | 2.11, #3696, closing #3695 |
 | the upgrade to TensorFold 1.x, measured two ways: the engine, 1.x against 0.6.6 on the 27B; and the model, the 27B against Flash-Next on 1.x. S, G0 and G1 per checkpoint, then G2 to G4 for what is selected (§9m, which replaces §9a item 5's second candidate) | **unplaced, deliberately** (§9z; the owner, 2026-12-03: "let's stick with 27b on 0.6.6; we can revisit later"). It was measured in 2.10 as that line's Phase 0 (§9o), and neither candidate was eligible on its frozen recipe: the 27B on 1.3.7 (§9w) and Flash Next on 1.3.7 (§9y). Production keeps the 27B on 0.6.6 at `--parallel 2`, qualified in the same phase (§9s). No line is named for the revisit | #3310, closed by the ruling; it superseded #2230 (closed at the 2.7 plan's adoption under the deferral, R4, the owner, 2026-11-08; its evidence and rulings stand). The records a revisit starts from: `docs/plans/verification-sets/2-10-phase-0-tf137-comparison-record.md` and `2-10-phase-0-flash-next-comparison-record.md`. Earlier: placed in 2.10 by the owner's proposal of 2026-11-28 and the plan's adoption of 2026-11-29, from a 3.x deferral (the owner, 2026-10-30: "tensorfold 1.x is not important to me rn and can be pushed furter out to 3.x consideration"); the owner on 2026-10-18, "I will want to tackle this move to 1.1.0 - but not just yet", and on its sequencing, "I think this model change will come after 2.4 and the outcome evaluation work". The second candidate it replaces was unplaced by the owner on 2026-10-15 ("no second tensorfold candidate at this time") and kept so by the 2.4 plan's D9 (ruled 2026-10-17) |
 
@@ -1038,7 +1039,7 @@ From this ruling:
   whenever it stops, and the last process the OOM killer takes. It is installed once per machine with sudo, as the
   backup timer is (`scripts/dev/ops/install_host_unit.sh`, which now installs a long-running unit as well as a
   timer). It acts only while TensorFold runs, so it stays on whichever engine serves.
-- **After a kill, it runs `engine_switch.py restore`:**
+- **After a kill, it runs `engine_switch.py restore`** (replaced by §9zd, 2026-12-29)**:**
   - Ollama started and the clients moved back, as a failed switch restores, and the deploy recorded (§9k);
   - no refusal for work on the box, since that work's engine is gone;
   - nothing done when Ollama already serves a deploy that records it.
@@ -1712,3 +1713,39 @@ what catches it then.
 
 **Who ruled.** The Spark lane, inside §5.6's intent, that the watchdog acts when the host's memory runs out. The owner, told of the
 switch, said they don't like it, and had TensorFold put back. It is recorded here for the owner.
+
+### 9zd. The memory watchdog brings back the TensorFold that served, and never Ollama (2026-12-29, §5.6, §9l; #3910; approved by the owner)
+
+**What changes.** §9l has the watchdog kill TensorFold when memory runs out, then move the deploy to Ollama. The kill stays as it is. After it,
+the watchdog starts TensorFold again on the recipe that was serving. It never starts Ollama and moves no client. A person
+who wants Ollama asks for it: `engine_switch.py to-ollama`.
+
+**Why §9l's reason is gone.** It dates from when Ollama had just stopped being production's engine.
+- The squad's work names a profile that only TensorFold serves, so a move to Ollama saves no work (§5.3 gives the model no alias).
+- Since §9zb a cycle's call waits up to 15 minutes for its model server. The same engine back at the same address lets the cycle
+  go on. Ollama in its place doesn't.
+- On 2026-12-27 the move left the deploy on an engine nobody chose for 23 minutes. The switch back had TensorFold answering 16 seconds
+  after it was started, with 110 GiB available.
+
+**The rules:**
+1. **The kill waits for nothing.** The recipe is read from the running container first (`resident_recipe`), within 5 seconds. If it can't be read,
+   the kill goes ahead all the same.
+2. **The start waits for memory:** no process on the GPU and 90 GiB available, what a switch already asks before it loads
+   (`FLOOR_BEFORE_LOAD`), for at most 10 minutes. That and the load stay inside §9zb's 15.
+3. **It is started and checked as a switch does** (§5.6 steps 5 and 6, and one generation), under the same lock, and the deploy is recorded.
+   No client is recreated: the address, the key and the served id are the same. While it loads, the switch's own reading of memory (16 GiB,
+   every 5 seconds) stands in for the watch.
+4. **Once.** A kill within 60 minutes of the watchdog's last one leaves the engine stopped. TensorFold's own memory may be the cause, and
+   starting it again and again would hide that. The last kill is read from the watchdog's records, so a restart of the service doesn't forget it.
+5. **When it isn't brought back, nothing of it stays running,** and the watchdog's record says `left_stopped` with one of these: a second kill,
+   a recipe that isn't known, memory that didn't come back, a start or a check that failed. A container that failed its start is removed, because
+   Docker would otherwise go on restarting it.
+6. **It is said where an operator looks.** `squadops doctor`'s memory check fails while the engine is left stopped, with the reason and the command
+   that starts it again.
+   It fails too when the engine is back and the deploy could not be recorded, with the command that records it.
+
+**What it doesn't change:** when the watchdog acts (§9zc). A switch that a person asks for and that fails still restores as §5.6 and #3353
+have it, Ollama last.
+
+**Who ruled.** The owner. On 2026-12-27: "I don't like this engine switch". On 2026-12-29: "I don't get the point of switching over to
+ollama", and the same day approved this change for the second batch into `next`. The times in rules 1, 2 and 4 are the Spark lane's.

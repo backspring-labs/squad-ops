@@ -92,6 +92,23 @@ def test_a_plan_proposal_citing_another_brief_is_named(check):
     ]
 
 
+def test_a_manifest_its_authoring_gates_refuse_is_named(check):
+    """The authoring loop re-asks after a refused manifest, and a replay has no second answer.
+    Bug caught: the check passing any YAML block, so that a manifest without its resources stops
+    the replay at the design step."""
+    script = _soak("group-run-core")
+    key = AnswerKey("development.author_manifest", 1, 1)
+
+    problems = check.script_problems(
+        _with_answer(script, key, "```yaml:interface_manifest.yaml\nproject: group_run\n```\n")
+    )
+
+    assert len(problems) == 1
+    assert problems[0].startswith(
+        f"{script.reference} {key}: its manifest is refused, so the handler re-asks: "
+    )
+
+
 def test_an_answer_refused_in_the_recording_too_is_allowed(check):
     """The edge: launch 11's qa answer was prose the handler couldn't extract, in the recording
     as at replay, and the task was asked again. Bug caught: the check refusing a faithful

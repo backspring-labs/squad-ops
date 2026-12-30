@@ -1551,9 +1551,14 @@ def runtime_api_started_at() -> str | None:
     Anything but a well-formed, real timestamp is None: the zero time of a container that
     never started would excuse nothing, and a malformed one must not reach the query.
     """
-    raw = sh(
-        f"docker inspect --format={{{{.State.StartedAt}}}} {RUNTIME_API_CONTAINER}", check=False
-    )
+    try:
+        raw = sh(
+            f"docker inspect --format={{{{.State.StartedAt}}}} {RUNTIME_API_CONTAINER}", check=False
+        )
+    except FileNotFoundError:
+        # docker not on the path cannot say (#3903): a box without it answers None, as when
+        # the container is absent.
+        return None
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z", raw) or raw.startswith(
         "0001-"
     ):

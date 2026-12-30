@@ -6,6 +6,8 @@ Each test answers: "What bug would this catch?"
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
+import json
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -1155,11 +1157,170 @@ class TestDockerDaemon:
         assert self._rows(monkeypatch, "dev-mac", (0, "false"), "1") == {}
 
 
+_REAL_MAIN_CHECKOUT = checks_mod._main_checkout
+
+
 class TestMemoryWatchdog:
     """#3578: the Spark served on TensorFold for two months with the watchdog's unit never
     installed, and the doctor had nothing to say about it."""
 
     _INSTALL = "./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog"
+    _START = "./scripts/dev/ops/engine_switch.py to-tensorfold"
+
+    @pytest.fixture(autouse=True)
+    def running(self, monkeypatch, tmp_path) -> set[str]:
+        """No watchdog record and no engine container but what a test puts there, so the
+        host's own are never read."""
+        containers: set[str] = set()
+        monkeypatch.setattr(checks_mod, "_watchdog_records", lambda: tmp_path)
+        monkeypatch.setattr(checks_mod, "_main_checkout", lambda: tmp_path)
+        monkeypatch.setattr(checks_mod, "_container_running", containers.__contains__)
+        return containers
+
+    @staticmethod
+    def _record(tmp_path, stamp: str, *events: dict) -> None:
+        lines = "".join(json.dumps(event) + "\n" for event in events)
+        (tmp_path / f"{stamp}-watchdog.jsonl").write_text(lines, encoding="utf-8")
+
+    @staticmethod
+    def _left(reason: str, recipe: str | None = "infra/tensorfold/recipes/r.yaml") -> dict:
+        return {"event": "left_stopped", "reason": reason, "recipe": recipe, "at": "T1"}
+
+    @pytest.mark.parametrize(
+        ("recipe", "named"),
+        [
+            ("infra/tensorfold/recipes/r.yaml", "infra/tensorfold/recipes/r.yaml"),
+            (None, "infra/tensorfold/recipes/<recipe>.yaml"),
+        ],
+        ids=["recipe-known", "recipe-unknown"],
+    )
+    def test_an_engine_left_stopped_fails_and_names_the_command(
+        self, monkeypatch, tmp_path, recipe, named
+    ):
+        """SIP-0111 §9zd rule 6, entered at ``run_checks``. Bug caught: the watchdog's own
+        unit is active, so the doctor passes a box whose engine it left stopped."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", {"event": "kill"}, self._left("why", recipe))
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert (row.passed, row.heuristic) == (False, False)
+        assert row.message == "the memory watchdog left TensorFold stopped (why, at T1)"
+        assert row.fix_command == f"{self._START} {named}"
+
+    def test_a_later_record_with_no_word_of_the_engine_does_not_clear_it(
+        self, monkeypatch, tmp_path
+    ):
+        """A restarted watchdog writes a new record; a half-written line is not a restore."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        self._record(tmp_path, "20261229T110000Z", {"event": "watching"})
+        (tmp_path / "20261229T120000Z-watchdog.jsonl").write_text('{"eve', encoding="utf-8")
+
+        assert checks_mod.check_memory_watchdog().passed is False
+
+    @pytest.mark.parametrize("event", ["restored", "restored_not_recorded"])
+    def test_a_later_restoration_clears_it(self, monkeypatch, tmp_path, event):
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        self._record(tmp_path, "20261229T110000Z", {"event": event})
+
+        assert checks_mod.check_memory_watchdog().passed is True
+
+    _ON_TENSORFOLD = "COMPOSE_FILE=docker-compose.yml:docker-compose.tensorfold.yml\n"
+    _ON_OLLAMA = "COMPOSE_FILE=docker-compose.yml\n"
+
+    @pytest.mark.parametrize(
+        ("containers", "env", "passed"),
+        [
+            (("squadops-tensorfold",), _ON_TENSORFOLD, True),
+            (("squadops-ollama",), _ON_OLLAMA, True),
+            (("squadops-ollama",), "POSTGRES_USER=squadops\n", True),
+            (("squadops-ollama",), _ON_TENSORFOLD, False),
+            ((), _ON_TENSORFOLD, False),
+            ((), _ON_OLLAMA, False),
+            (("squadops-ollama",), None, False),
+            (("squadops-ollama",), b"\xff\xfe", False),
+        ],
+        ids=[
+            "tensorfold-back",
+            "switched-to-ollama",
+            "env-names-no-compose-file",
+            "ollama-up-deploy-on-tensorfold",
+            "nothing-runs-deploy-on-tensorfold",
+            "nothing-runs-deploy-on-ollama",
+            "no-env",
+            "env-not-text",
+        ],
+    )
+    def test_it_fails_until_there_is_nothing_left_to_bring_back(
+        self, monkeypatch, tmp_path, running, containers, env, passed
+    ):
+        """#3910, entered at ``run_checks``. Bug caught: a switch to Ollama that failed to move
+        the clients leaves Ollama up and the deploy on TensorFold, and the doctor passed it."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        running.update(containers)
+        if env is not None:
+            (tmp_path / ".env").write_bytes(env if isinstance(env, bytes) else env.encode())
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert row.passed is passed
+        if not passed:
+            assert row.message == "the memory watchdog left TensorFold stopped (why, at T1)"
+            assert row.fix_command == f"{self._START} infra/tensorfold/recipes/r.yaml"
+
+    def test_from_a_worktree_the_deploys_env_is_the_main_checkouts(
+        self, monkeypatch, tmp_path, running
+    ):
+        """Bug caught: the worktree's own ``.env`` read, which is not what the deploy runs."""
+        main, worktree = tmp_path / "main", tmp_path / "worktree"
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-C"]
+        subprocess.run(["git", "init", "-q", str(main)], check=True)
+        subprocess.run(
+            [*git, str(main), "commit", "-q", "--allow-empty", "--no-verify", "-m", "x"],
+            check=True,
+        )
+        subprocess.run([*git, str(main), "worktree", "add", "-q", str(worktree)], check=True)
+        (main / ".env").write_text(self._ON_TENSORFOLD, encoding="utf-8")
+        (worktree / ".env").write_text(self._ON_OLLAMA, encoding="utf-8")
+        monkeypatch.setattr(checks_mod, "_main_checkout", _REAL_MAIN_CHECKOUT)
+        monkeypatch.setattr(checks_mod, "REPO", worktree)
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        running.add("squadops-ollama")
+
+        assert checks_mod.check_memory_watchdog().passed is False
+
+    def test_a_restored_engine_with_no_deploy_record_fails_until_one_is_made(
+        self, monkeypatch, tmp_path
+    ):
+        """SIP-0111 §9zd rule 3, entered at ``run_checks``. Bug caught: the engine is back and
+        the watchdog's unit active, so the doctor passes a box whose deploy record is stale."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", {"event": "restored_not_recorded"})
+        mark = tmp_path / "deploy_unrecorded"
+        mark.write_text("T1\n", encoding="utf-8")
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert (row.passed, row.fix_command) == (False, "./scripts/dev/ops/record_deploy.sh")
+        assert "the deploy was not recorded (at T1)" in row.message
+        mark.unlink()  # record_deploy.sh succeeded
+        assert checks_mod.check_memory_watchdog().passed is True
+
+    def test_the_names_the_check_asks_for_are_the_switchs(self):
+        """Bug caught: the switch's container or overlay renamed, so a running engine reads as
+        stopped, or a deploy on TensorFold reads as one on Ollama."""
+        switch = _REPO_ROOT / "scripts" / "dev" / "ops" / "engine_switch.py"
+
+        source = switch.read_text(encoding="utf-8")
+        assert f'TF_CONTAINER = "{checks_mod.TENSORFOLD_CONTAINER}"' in source
+        assert f'TF_OVERLAY = "{checks_mod.TENSORFOLD_OVERLAY}"' in source
 
     @pytest.mark.parametrize(
         ("answer", "passed", "said", "fix"),
@@ -1215,6 +1376,19 @@ class TestMemoryWatchdog:
 
         assert unit.is_file()
         assert "memory_watchdog.py" in unit.read_text(encoding="utf-8")
+
+
+def test_the_doctor_reads_where_the_watchdog_writes():
+    """Outside the class, whose fixture fakes this. Bug caught: the doctor reading a worktree's
+    own ``var`` while the watchdog writes in the main checkout's, so it never sees a line."""
+    source = _REPO_ROOT / "scripts" / "dev" / "checkouts.py"
+    spec = importlib.util.spec_from_file_location("checkouts_for_checks", source)
+    checkouts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checkouts)
+
+    main = checkouts.main_checkout(_REPO_ROOT)
+
+    assert checks_mod._watchdog_records() == main / "var" / "engine_switch"
 
 
 # ---------------------------------------------------------------------------

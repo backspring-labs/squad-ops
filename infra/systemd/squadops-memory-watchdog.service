@@ -3,15 +3,15 @@
 # a hardcoded one would be wrong everywhere but here.
 #
 # The unified-memory watchdog (SIP-0111 §5.6, #2288). It kills TensorFold when MemAvailable stays
-# under its floor, or swap climbs while memory is low, then restores Ollama, so a runaway load cannot freeze the host and
-# the squad is never left on a dead engine. It acts only while TensorFold runs, so it is always on,
+# under its floor, or swap climbs while memory is low, then starts it again on the same recipe, once an hour at
+# most (§9zd), so a runaway load cannot freeze the host. It acts only while TensorFold runs, so it is always on,
 # whichever engine serves.
 #
 # A long-running service, not a timer: it is wanted at boot and restarted whenever it stops.
 # Installed deliberately per machine, as the backup timer is (the owner, 2026-10-13: "2, a"):
 #   sudo is needed once, and a machine that never serves TensorFold has no need of it.
 [Unit]
-Description=SquadOps memory watchdog: TensorFold killed under memory pressure, Ollama restored
+Description=SquadOps memory watchdog: TensorFold killed under memory pressure and started again
 After=docker.service
 Requires=docker.service
 

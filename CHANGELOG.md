@@ -5,7 +5,18 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+- **The evaluator image's `minimatch` moves from 11.0.10 to 11.0.25** (#3928, GHSA-p9q2-3w37-w9wr). The evaluator's tag is
+  now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
+
 ### Added
+- **A pull request into `next` starts a complete, clean SquadOps on GitHub and runs one cycle on it** (#3912, SIP-0120 phase 1).
+  Until now a change first ran in a real SquadOps when its whole batch was deployed.
+  - `scripts/dev/test_copy.py` goes from a commit to running services and one accepted `group_run` build, with nothing prepared
+    by hand, and keeps the evidence. It refuses a machine that already holds a SquadOps. The answers are recorded, so it says
+    nothing about a model or a prompt.
+  - The workflow `test-copy.yml` isn't a required check.
+  - **Fixed on the way:** `framework_smoke.py` failed a healthy cycle whose framing or stored files it didn't know (#3914).
 - **The deploy service also takes a revision on the branch `next`** (SIP-0119 §6.7), where a batch of changes runs before the owner
   takes it into main. The owner still authorizes each revision, and a commit on any other branch is refused.
 - **A crash of the Docker daemon leaves the deploy running, once live-restore is on** (#3887, `docs/ops/host_reboot.md` §6a). On
@@ -312,6 +323,12 @@ All notable changes to SquadOps are recorded here. Format loosely follows
     refused. It keeps the answer of every route that identity may read, for the search to read.
 
 ### Changed
+- **The roster entries nothing deploys stop being `enabled`** (#3897). `creative-agent`, `finance-agent`,
+  `curator-agent` and `audit-agent` had no service in any `docker-compose*.yml`, so a dispatch for them could
+  only fail: they are now `enabled: false`, and their entries stay. A new architecture test reads the
+  `SQUADOPS__AGENT__ID` of every service each compose file declares — every file at the root is
+  read, overlays too, and a commented-out service doesn't count — and fails with the name of each
+  enabled id no file deploys.
 - **A merge removes the worktree it finished** (#3881). `safe_merge.sh` removes the merged branch and its worktree, or says
   why they stay. The hygiene tool also keeps a worktree with an ignored file that isn't a cache, with a process or container
   that uses it, or on which nothing has begun, and it fetches a pull request's own head before it judges.
@@ -439,6 +456,13 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The verification-set driver answers `None` where `docker` isn't installed** (#3903).
+  `runtime_api_started_at()`'s read of the container's start time raised `FileNotFoundError`
+  on a box without docker instead of answering `None` as it says it would, so the launch
+  refused on the read. Its two test lists are kept honest now, too: `NEEDS_LUNE` gets the
+  check `CONTAINER_ONLY` has, that each named id is still a row (#3903). And the deploy
+  demonstration's freeze test asks that the untouched record has no stopped process, not
+  that it is asleep at one instant (#3918).
 - **A squad profile that enables an agent the deploy doesn't have is refused** (#3693, SIP-0075 §11c). Creating, editing or
   cloning one answers 422 and names the agents. Before, it was accepted, and its cycles waited for an agent that never came.
 - **The startup sweep no longer calls a cycle stranded because a person cancelled its next run** (#3875). A direct cancel now

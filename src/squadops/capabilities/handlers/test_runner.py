@@ -11,6 +11,7 @@ the handler — callers always get a ``RunTestsResult``.
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import re
@@ -46,6 +47,9 @@ class RunTestsResult:
     stdout: str = ""
     stderr: str = ""
     error: str = ""
+    # #3921: what a not-run suite's reason is read from, where `error` says more than
+    # that: it can name files and the other side's error, and the reader searches words.
+    not_run_cause: str = ""
     test_file_count: int = 0
     source_file_count: int = 0
     # #626: runner identity + a runner-NEUTRAL suite-health verdict, classified
@@ -100,6 +104,11 @@ class RunTestsResult:
     @property
     def tests_passed(self) -> bool:
         return self.executed and self.exit_code == 0
+
+    @property
+    def classifiable_error(self) -> str:
+        """The text a not-run reason is read from: the deciding side's, with no file name."""
+        return self.not_run_cause or self.error
 
     @property
     def left_to_the_product_runner(self) -> bool:
@@ -236,13 +245,7 @@ async def run_generated_tests(
     # collected nothing (exit 5) and the red surfaced at run end with no
     # actionable reason. Refuse up front with a repair-precise message so the
     # correction loop fixes authorship, not symptoms.
-    discoverable = [
-        f
-        for f in test_files
-        if f.get("path", "").endswith(".py")
-        and (Path(f["path"]).name.startswith("test_") or f["path"].endswith("_test.py"))
-    ]
-    if not discoverable:
+    if not any(_is_pytest_file(f.get("path", "")) for f in test_files):
         got = ", ".join(sorted(f.get("path", "?") for f in test_files)) or "none"
         return RunTestsResult(
             executed=False,
@@ -250,11 +253,22 @@ async def run_generated_tests(
                 "no pytest-discoverable test files — backend tests must be Python "
                 f"files named test_*.py (got: {got})"
             ),
+            not_run_cause="no pytest-discoverable test files",
             test_file_count=len(test_files),
             source_file_count=len(source_files),
             # #665: nothing collectable exists — same own-artifact verdict as
             # the empty case (this is the pre-emptive form of pytest exit 5).
             suite_broken=True,
+        )
+
+    if importlib.util.find_spec("pytest") is None:
+        # #3921: `python -m pytest` with no pytest exits 1, the code of a suite that ran
+        # and failed. The words "not found" are what classify this as missing tooling.
+        return RunTestsResult(
+            executed=False,
+            error="pytest not found for this interpreter, so the suite was not run",
+            test_file_count=len(test_files),
+            source_file_count=len(source_files),
         )
 
     workspace = tempfile.mkdtemp(prefix="qa_run_")
@@ -313,6 +327,7 @@ async def run_generated_tests(
         return RunTestsResult(
             executed=False,
             error=str(exc),
+            not_run_cause=f"test run raised {type(exc).__name__}",
             test_file_count=len(test_files),
             source_file_count=len(source_files),
         )
@@ -471,6 +486,7 @@ async def run_node_tests(
         return RunTestsResult(
             executed=False,
             error=str(exc),
+            not_run_cause=f"test run raised {type(exc).__name__}",
             test_file_count=len(test_files),
             source_file_count=len(source_files),
         )
@@ -1500,22 +1516,6 @@ def _vitest_suite_broken(exit_code: int, stdout: str, stderr: str) -> bool | Non
     return None
 
 
-def _merged_exit_code(backend: RunTestsResult, frontend: RunTestsResult) -> int:
-    """D13 merge: backend controls the combined outcome — *when it executed*.
-
-    #501: the old fallback hardcoded exit 0 whenever the backend suite didn't
-    execute, discarding the only evidence there was (a failing vitest run
-    reported "all tests passed" while zero tests executed anywhere). When the
-    frontend is the sole executed suite it controls; when nothing executed the
-    result is not a pass — "0 tests ran" must never verify ``tests_pass``.
-    """
-    if backend.executed:
-        return backend.exit_code
-    if frontend.executed:
-        return frontend.exit_code
-    return -1
-
-
 async def run_fullstack_tests(
     source_files: list[dict[str, str]],
     test_files: list[dict[str, str]],
@@ -1526,6 +1526,8 @@ async def run_fullstack_tests(
     Splits files by path prefix (``backend/`` vs ``frontend/``), runs
     both test suites, and merges results per the V1 merge policy (D13):
     backend pytest controls pass/fail; frontend vitest is non-blocking.
+    The frontend decides only when the backend was given no tests (#3921), and
+    when the deciding side ran nothing the result is not a pass (#501).
 
     Returns a ``RunTestsResult`` — never raises.
     """
@@ -1572,8 +1574,12 @@ async def run_fullstack_tests(
     if frontend_result.stderr:
         combined_stderr_parts.append(f"=== Frontend (vitest) ===\n{frontend_result.stderr}")
 
-    combined_executed = backend_result.executed or frontend_result.executed
-    combined_exit_code = _merged_exit_code(backend_result, frontend_result)
+    # #3921: a backend that was given tests decides even when it ran none of them. A
+    # timed-out backend beside a green frontend is not a pass.
+    backend_decides = backend_result.executed or any(
+        _is_pytest_file(rec["path"]) for rec in backend_tests
+    )
+    controlling = backend_result if backend_decides else frontend_result
 
     # Build combined error
     error_parts = []
@@ -1582,10 +1588,8 @@ async def run_fullstack_tests(
     if frontend_result.error:
         error_parts.append(f"frontend (non-blocking): {frontend_result.error}")
 
-    # #626: the controlling side (D13 — backend when it executed, else the
-    # frontend) supplies runner identity and the suite-health VERDICT, because those are
+    # #626: the controlling side (D13, above) supplies runner identity and the suite-health VERDICT, because those are
     # single-valued and D13 says which side decides.
-    controlling = backend_result if backend_result.executed else frontend_result
     # #1305: EVIDENCE is not single-valued and comes from both sides.
     #
     # `suite_defects` was not set here at all, so it defaulted to `()` and both branches'
@@ -1602,8 +1606,8 @@ async def run_fullstack_tests(
     # reached the evidence either. A frontend failure is evidence whether or not the
     # backend also ran; non-blocking (D13) governs the VERDICT, not what is recorded.
     return RunTestsResult(
-        executed=combined_executed,
-        exit_code=combined_exit_code,
+        executed=controlling.executed,
+        exit_code=controlling.exit_code if controlling.executed else -1,
         runner=controlling.runner,
         suite_broken=controlling.suite_broken,
         test_failures=tuple(backend_result.test_failures) + tuple(frontend_result.test_failures),
@@ -1619,6 +1623,7 @@ async def run_fullstack_tests(
         stdout="\n\n".join(combined_stdout_parts)[:_STDOUT_LIMIT],
         stderr="\n\n".join(combined_stderr_parts)[:_STDOUT_LIMIT],
         error="; ".join(error_parts) if error_parts else "",
+        not_run_cause="" if controlling.executed else controlling.classifiable_error,
         test_file_count=backend_result.test_file_count + frontend_result.test_file_count,
         source_file_count=backend_result.source_file_count + frontend_result.source_file_count,
     )
@@ -1690,6 +1695,13 @@ async def run_suite(
     return await run_generated_tests(source_files, test_files, timeout_seconds=timeout_seconds)
 
 
+def _is_pytest_file(path: str) -> bool:
+    """A file pytest collects: a ``.py`` file named ``test_*.py`` or ``*_test.py``."""
+    return path.endswith(".py") and (
+        Path(path).name.startswith("test_") or path.endswith("_test.py")
+    )
+
+
 async def run_build_validation(
     test_framework: str,
     source_files: list[dict[str, str]],
@@ -1746,6 +1758,7 @@ async def run_build_validation(
             result,
             exit_code=result.exit_code or failed[0].exit_code or 1,
             error=merged_error,
+            not_run_cause=result.classifiable_error,
         )
     # #407: attach the frontend build outcome distinctly (a skip is dropped by the
     # `failed` merge above, so qa.test can't otherwise see it). None ⇒ no frontend.

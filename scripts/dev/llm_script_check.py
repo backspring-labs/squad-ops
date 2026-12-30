@@ -15,6 +15,7 @@ live handler calls, on the answer alone:
   proposals and the guidance must cite (the brief's answer in the same script);
 - ``governance.define_done``, ``data.analyze_failure``, ``governance.correction_decision``: the JSON
   object, and the analysis's schema or the decision's correction path;
+- ``development.author_manifest``: the authoring gates, less the cycle's stack;
 - ``governance.review_plan``: its frontmatter, with a readiness and a score the handler keeps;
 - the build and test steps: at least one fenced file;
 - the repair steps: their anchored edits, none malformed.
@@ -63,6 +64,7 @@ from squadops.capabilities.handlers.impl.correction_decision import (  # noqa: E
     _VALID_PLAN_CHANGE_CANDIDATES,
 )
 from squadops.capabilities.handlers.planning.review import _VALID_READINESS  # noqa: E402
+from squadops.cycles.authoring_failure import assess_authoring_outcome  # noqa: E402
 from squadops.cycles.plan_authoring_brief import PlanAuthoringBrief  # noqa: E402
 from squadops.cycles.plan_guidance import PlanGuidance  # noqa: E402
 from squadops.cycles.proposed_role_tasks import ProposedRoleTasks  # noqa: E402
@@ -170,6 +172,14 @@ def _decision(content: str, _key: AnswerKey, _recorded: dict[str, Any]) -> None:
         raise _Refused(f"structural_plan_change_candidate {candidate!r} would read as none")
 
 
+def _manifest(content: str, _key: AnswerKey, _recorded: dict[str, Any]) -> None:
+    # The authoring loop's own gates, without the cycle's stack, which the answer doesn't name.
+    outcome = assess_authoring_outcome(_yaml_block(content))
+    if outcome.rejected:
+        found = "; ".join(f"{f.proof}: {f.detail}" for f in outcome.findings)
+        raise _Refused(f"its manifest is refused, so the handler re-asks: {found}")
+
+
 def _review(content: str, _key: AnswerKey, _recorded: dict[str, Any]) -> None:
     if split_frontmatter(content)[0] is None:
         raise _Refused("no frontmatter, so the handler re-asks")
@@ -214,13 +224,17 @@ CHECKS: dict[str, Callable[[str, AnswerKey, dict[str, Any]], None]] = {
     TaskType.DEVELOPMENT_PROPOSE_PLAN_TASKS: _role_tasks(("development", "dev")),
     TaskType.QA_PROPOSE_PLAN_TASKS: _role_tasks(("qa",)),
     TaskType.STRATEGY_PROPOSE_PLAN_GUIDANCE: _guidance,
+    TaskType.DATA_RESEARCH_CONTEXT: _document,
+    TaskType.STRATEGY_FRAME_OBJECTIVE: _document,
     TaskType.DEVELOPMENT_DESIGN_PLAN: _document,
+    TaskType.DEVELOPMENT_AUTHOR_MANIFEST: _manifest,
     TaskType.QA_DEFINE_TEST_STRATEGY: _document,
     TaskType.GOVERNANCE_REVIEW_PLAN: _review,
     TaskType.GOVERNANCE_DEFINE_DONE: _define_done,
     TaskType.DATA_ANALYZE_FAILURE: _analysis,
     TaskType.GOVERNANCE_CORRECTION_DECISION: _decision,
     TaskType.DEVELOPMENT_DEVELOP: _files,
+    TaskType.BUILDER_ASSEMBLE: _files,
     TaskType.QA_TEST: _files,
     TaskType.DEVELOPMENT_CORRECTION_REPAIR: _edits,
     TaskType.QA_TEST_REPAIR: _edits,
