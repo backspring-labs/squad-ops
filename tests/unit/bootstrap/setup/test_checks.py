@@ -6,6 +6,8 @@ Each test answers: "What bug would this catch?"
 from __future__ import annotations
 
 import dataclasses
+import importlib.util
+import json
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -1160,6 +1162,101 @@ class TestMemoryWatchdog:
     installed, and the doctor had nothing to say about it."""
 
     _INSTALL = "./scripts/dev/ops/install_host_unit.sh squadops-memory-watchdog"
+    _START = "./scripts/dev/ops/engine_switch.py to-tensorfold"
+
+    @pytest.fixture(autouse=True)
+    def running(self, monkeypatch, tmp_path) -> set[str]:
+        """No watchdog record and no engine container but what a test puts there, so the
+        host's own are never read."""
+        containers: set[str] = set()
+        monkeypatch.setattr(checks_mod, "_watchdog_records", lambda: tmp_path)
+        monkeypatch.setattr(checks_mod, "_container_running", containers.__contains__)
+        return containers
+
+    @staticmethod
+    def _record(tmp_path, stamp: str, *events: dict) -> None:
+        lines = "".join(json.dumps(event) + "\n" for event in events)
+        (tmp_path / f"{stamp}-watchdog.jsonl").write_text(lines, encoding="utf-8")
+
+    @staticmethod
+    def _left(reason: str, recipe: str | None = "infra/tensorfold/recipes/r.yaml") -> dict:
+        return {"event": "left_stopped", "reason": reason, "recipe": recipe, "at": "T1"}
+
+    @pytest.mark.parametrize(
+        ("recipe", "named"),
+        [
+            ("infra/tensorfold/recipes/r.yaml", "infra/tensorfold/recipes/r.yaml"),
+            (None, "infra/tensorfold/recipes/<recipe>.yaml"),
+        ],
+        ids=["recipe-known", "recipe-unknown"],
+    )
+    def test_an_engine_left_stopped_fails_and_names_the_command(
+        self, monkeypatch, tmp_path, recipe, named
+    ):
+        """SIP-0111 §9zd rule 6, entered at ``run_checks``. Bug caught: the watchdog's own
+        unit is active, so the doctor passes a box whose engine it left stopped."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", {"event": "kill"}, self._left("why", recipe))
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert (row.passed, row.heuristic) == (False, False)
+        assert row.message == "the memory watchdog left TensorFold stopped (why, at T1)"
+        assert row.fix_command == f"{self._START} {named}"
+
+    def test_a_later_record_with_no_word_of_the_engine_does_not_clear_it(
+        self, monkeypatch, tmp_path
+    ):
+        """A restarted watchdog writes a new record; a half-written line is not a restore."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        self._record(tmp_path, "20261229T110000Z", {"event": "watching"})
+        (tmp_path / "20261229T120000Z-watchdog.jsonl").write_text('{"eve', encoding="utf-8")
+
+        assert checks_mod.check_memory_watchdog().passed is False
+
+    @pytest.mark.parametrize(
+        "cleared_by",
+        ["restored", "restored_not_recorded", "squadops-tensorfold", "squadops-ollama"],
+    )
+    def test_it_no_longer_fails_once_an_engine_is_back(
+        self, monkeypatch, tmp_path, running, cleared_by
+    ):
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", self._left("why"))
+        if cleared_by.startswith("restored"):
+            self._record(tmp_path, "20261229T110000Z", {"event": cleared_by})
+        else:
+            running.add(cleared_by)
+
+        assert checks_mod.check_memory_watchdog().passed is True
+
+    def test_a_restored_engine_with_no_deploy_record_fails_until_one_is_made(
+        self, monkeypatch, tmp_path
+    ):
+        """SIP-0111 §9zd rule 3, entered at ``run_checks``. Bug caught: the engine is back and
+        the watchdog's unit active, so the doctor passes a box whose deploy record is stale."""
+        monkeypatch.setattr(checks_mod, "_systemctl", lambda *a: (0, "active"))
+        self._record(tmp_path, "20261229T100000Z", {"event": "restored_not_recorded"})
+        mark = tmp_path / "deploy_unrecorded"
+        mark.write_text("T1\n", encoding="utf-8")
+
+        rows = checks_mod.run_checks(load_bootstrap_profile("local-spark"), category="memory")
+
+        [row] = [r for r in rows if r.name == "memory:squadops-memory-watchdog"]
+        assert (row.passed, row.fix_command) == (False, "./scripts/dev/ops/record_deploy.sh")
+        assert "the deploy was not recorded (at T1)" in row.message
+        mark.unlink()  # record_deploy.sh succeeded
+        assert checks_mod.check_memory_watchdog().passed is True
+
+    def test_the_container_the_check_asks_for_is_the_switchs(self):
+        """Bug caught: the switch's container renamed, so a running engine reads as stopped."""
+        switch = _REPO_ROOT / "scripts" / "dev" / "ops" / "engine_switch.py"
+
+        assert f'TF_CONTAINER = "{checks_mod.TENSORFOLD_CONTAINER}"' in switch.read_text(
+            encoding="utf-8"
+        )
 
     @pytest.mark.parametrize(
         ("answer", "passed", "said", "fix"),
@@ -1215,6 +1312,19 @@ class TestMemoryWatchdog:
 
         assert unit.is_file()
         assert "memory_watchdog.py" in unit.read_text(encoding="utf-8")
+
+
+def test_the_doctor_reads_where_the_watchdog_writes():
+    """Outside the class, whose fixture fakes this. Bug caught: the doctor reading a worktree's
+    own ``var`` while the watchdog writes in the main checkout's, so it never sees a line."""
+    source = _REPO_ROOT / "scripts" / "dev" / "checkouts.py"
+    spec = importlib.util.spec_from_file_location("checkouts_for_checks", source)
+    checkouts = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checkouts)
+
+    main = checkouts.main_checkout(_REPO_ROOT)
+
+    assert checks_mod._watchdog_records() == main / "var" / "engine_switch"
 
 
 # ---------------------------------------------------------------------------

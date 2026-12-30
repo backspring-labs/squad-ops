@@ -111,7 +111,8 @@ needs sudo once, as the backup timer does, so it is a deliberate step rather tha
 **`squadops doctor local-spark --check memory` reads whether it is running** (#3578), for a
 profile that serves on TensorFold, and names the install command when it isn't. The Spark served on
 TensorFold from 2026-10-13 to 2026-12-10 without the unit installed: the install is a step
-somebody takes, and until the doctor's check nothing read whether anybody had.
+somebody takes, and until the doctor's check nothing read whether anybody had. The same check fails
+while the watchdog has left the engine stopped, with the reason and the command that starts it.
 
 The service restarts if it stops, and the OOM killer takes it last. One engine switch runs at a time
 on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a switch in progress.
@@ -120,10 +121,20 @@ on the host (`var/engine_switch/.switch.lock`), so its restoration waits for a s
 
 - **The memory watchdog** (`scripts/dev/ops/memory_watchdog.py`) kills TensorFold's container when
   `MemAvailable` stays under its floor (12 GiB), or swap climbs by 2 GiB while less than 24 GiB is available. A climb with
-  more available is only written to its record (#3900). It then runs `engine_switch.py restore`, so
-  Ollama serves and the clients move back. Cycles running at the kill fail, because their engine is
-  gone. Its record is `var/engine_switch/<utc>-watchdog.jsonl`, and the restoration's is
-  `<utc>-restore.jsonl`.
+  more available is only written to its record (#3900).
+  - **It then starts TensorFold again** on the recipe that was serving
+    (`engine_switch.py restore <recipe>`, SIP-0111 §9zd): it waits up to 10 minutes for no process on
+    the GPU and 90 GiB available, then loads and checks as a switch does. No client is recreated and
+    Ollama is never started. Running cycles wait up to 15 minutes for the model server (§9zb).
+  - **Once an hour at most.** It leaves the engine stopped, with no container behind, on a second
+    kill within 60 minutes (`second_kill`), a recipe it couldn't read (`recipe_unknown`), memory
+    that doesn't come back (`memory_not_released`) or a start or check that fails (`start_failed`).
+    `squadops doctor` then fails and names the command. `engine_switch.py to-ollama` is there for
+    whoever wants Ollama instead.
+  - A restoration whose deploy record fails leaves the engine serving. The watchdog records
+    `restored_not_recorded`, and `squadops doctor` fails until `record_deploy.sh` succeeds.
+  - Its record is `var/engine_switch/<utc>-watchdog.jsonl`, and the restoration's is
+    `<utc>-restore.jsonl`.
 - **The launch gate** refuses a launch in three cases (`campaigns/box.py`):
   - an engine's authenticated endpoints can't be read (SIP-0111 §5.5);
   - an engine holds a model the active deploy record doesn't declare;
