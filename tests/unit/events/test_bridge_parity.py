@@ -306,3 +306,7 @@ class TestPrefectResumedParity:
             )
         )
         reporter.set_flow_run_state.assert_called_with("fr_1", RunStatus.RUNNING)
+
+
+def test_planted_failure_to_prove_the_required_check_reads_a_red_part():
+    assert 1 == 2
