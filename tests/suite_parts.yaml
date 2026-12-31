@@ -1,0 +1,77 @@
+# Seconds each slow test file takes on one of GitHub's machines, for suite_parts.py to balance CI's parts.
+#
+# The median of six pull request runs on 2026-12-30, from the times in their logs, for every file of five
+# seconds or more. A file listed with its tests is divided between the parts; any other stays whole, so
+# list tests only for a file whose tests share no slow fixture. Out-of-date numbers cost balance alone.
+tests/unit/adapters/test_filesystem_artifact_vault_listing_index.py: 7
+tests/unit/api/test_campaign_calibration_record.py: 7
+tests/unit/api/test_campaign_review_push.py: 90
+tests/unit/api/test_contribution_dismissal_routes.py: 67
+tests/unit/api/test_integration_check.py: 109
+tests/unit/api/test_unintegrated_increments.py: 18
+tests/unit/architecture/test_composition_roots.py: 6
+tests/unit/architecture/test_deferred_imports.py: 84
+tests/unit/architecture/test_dispatch_turns_share_one_store.py: 7
+tests/unit/architecture/test_environment_inventory.py: 12
+tests/unit/architecture/test_held_out_packages.py: 7
+tests/unit/architecture/test_project_dependencies_mirror_imports.py: 15
+tests/unit/architecture/test_retired_capability_spellings.py: 9
+tests/unit/campaigns/test_a_cancelled_cycle_reaches_its_campaign.py: 86
+tests/unit/campaigns/test_acceptance.py: 5
+tests/unit/campaigns/test_acceptance_run.py: 9
+tests/unit/campaigns/test_branch_rebase.py: 265
+tests/unit/campaigns/test_campaign_branch.py: 46
+tests/unit/campaigns/test_campaign_equipment_pin.py: 89
+tests/unit/campaigns/test_close_contribution.py: 82
+tests/unit/campaigns/test_engine_keeper.py: 31
+tests/unit/campaigns/test_hearing_holds_the_owners_word.py: 58
+tests/unit/campaigns/test_machinery_campaign.py: 140
+tests/unit/campaigns/test_machinery_increment.py: 11
+tests/unit/campaigns/test_product_runner_acceptance_wiring.py: 54
+tests/unit/campaigns/test_progress.py: 6
+tests/unit/campaigns/test_runner_acceptance_sandbox.py: 44
+tests/unit/campaigns/test_scenario_criterion.py: 8
+tests/unit/capabilities/test_build_handlers.py: 11
+tests/unit/capabilities/test_emission_log.py: 6
+tests/unit/capabilities/test_evaluate_increment_handler.py: 22
+tests/unit/capabilities/test_probe_runner.py: 12
+tests/unit/capabilities/test_scaffold.py: 11
+tests/unit/capabilities/test_stack_blueprint_falsification.py: 133
+tests/unit/capabilities/test_test_runner.py: 12
+tests/unit/config/test_loader_secrets_seam.py: 5
+tests/unit/contracts/test_request_profile_taxonomy.py: 5
+tests/unit/cycles/test_correction_runner.py: 6
+tests/unit/cycles/test_product_suite_run_tree.py: 10
+tests/unit/cycles/test_source_backed_run.py: 63
+tests/unit/cycles/test_verification_contract_runner.py: 19
+tests/unit/cycles/test_verification_set_driver.py: 26
+tests/unit/deploy/test_stopped_anywhere.py: 51
+tests/unit/llm/test_tensorfold_adapter.py: 7
+tests/unit/projects/test_workspaces.py: 12
+tests/unit/remote_execution/test_launcher_host.py: 24
+tests/unit/remote_execution/test_roblox_studio_move_to_instance.py: 7
+tests/unit/remote_execution/test_roblox_studio_place_map_read.py: 17
+tests/unit/remote_execution/test_roblox_studio_reset.py: 10
+tests/unit/scenarios/test_campaign_baseline_reading.py: 80
+tests/unit/scenarios/test_campaign_cycles_declared_start.py: 39
+tests/unit/scenarios/test_start_failure_on_the_record.py: 7
+tests/unit/scripts/test_deploy_route_demonstration.py: 7
+tests/unit/scripts/test_heldout_play_sweep.py: 26
+tests/unit/scripts/test_plant_faults.py: 35
+tests/unit/scripts/test_rebuild_and_deploy_fails_on_an_unhealthy_service.py: 15
+tests/unit/scripts/test_safe_merge.py: 6
+tests/unit/scripts/test_worktree_hygiene.py: 8
+tests/integration/adapters/test_rabbitmq_adapter.py: 27
+tests/integration/capabilities/test_scaffold_skeleton_execution.py: 118
+tests/integration/cycles/test_postgres_cycle_registry_integration.py: 11
+tests/integration/deploy/test_rehearsal_on_a_small_deploy.py: 19
+tests/integration/deploy/test_route_on_a_small_deploy.py:
+  test_a_candidate_whose_checks_pass_and_whose_files_arent_the_commits_doesnt_match: 48
+  test_a_deploy_and_a_rollback_that_restores_let_no_other_writer_in: 101
+  test_a_job_inside_the_server_refuses_the_restore: 92
+  test_a_rollback_puts_back_a_service_whose_profile_the_deploys_own_settings_turn_on: 88
+  test_a_runtime_that_hangs_with_its_session_open_is_stopped_before_anything_is_put_back: 89
+  test_a_service_killed_between_the_new_password_and_the_login_lets_nobody_in: 97
+  test_the_same_writer_gets_in_when_the_fence_comes_down_onto_the_old_password: 84
+tests/integration/deploy/test_small_deploy.py: 86
+tests/integration/test_docker_build.py: 216

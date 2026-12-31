@@ -61,10 +61,33 @@ jobs:
             echo "prose-only diff — running the prose lane and skipping the lanes prose cannot reach"
           fi
 
-  test:
+  # The required check: green only when every part below is. It runs on every outcome (`always()`),
+  # because GitHub counts a required job that was skipped as passed. A part that failed, was cancelled
+  # or never ran, and a `relevant changes` that failed, are each red here.
+  regression:
     name: lint + regression
+    needs: [changes, regression-parts]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          PARTS: ${{ needs.regression-parts.result }}
+        run: |
+          echo "relevant changes: $CHANGES, the parts together: $PARTS"
+          [ "$CHANGES" = success ] && [ "$PARTS" = success ]
+
+  # The suite takes about 21 minutes on one machine, so four each run a part, whichever lane the diff
+  # takes. tests/suite_parts.py works the parts out from the tests pytest collects.
+  regression-parts:
+    name: regression part ${{ matrix.part }}
     needs: changes
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # every part's failures, not the first one's
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # The release tags, for the guard on released migrations (#3851).
       - uses: actions/checkout@v4
@@ -139,7 +162,7 @@ jobs:
       # format sweep landed in #196, so the format check is now gated here.
       - name: Regression suite (ruff check + format + test-quality lint + pytest)
         if: needs.changes.outputs.code == 'true'
-        run: bash scripts/dev/run_regression_tests.sh
+        run: bash scripts/dev/run_regression_tests.sh --part ${{ matrix.part }}/${{ strategy.job-total }}
 
       # A prose-only diff runs the tests a document can break — the docs-version sync, the
       # SIP registry audit, the site's SIP links, the route-lane and typed-check-menu
@@ -147,7 +170,7 @@ jobs:
       # that read no prose. Selection and its traced floor: scripts/dev/run_prose_lane.sh.
       - name: Prose lane (the tests a prose-only diff can break)
         if: needs.changes.outputs.code != 'true'
-        run: bash scripts/dev/run_prose_lane.sh
+        run: bash scripts/dev/run_prose_lane.sh --part ${{ matrix.part }}/${{ strategy.job-total }}
 
   install-smoke:
     # #582: until 1.7.1 the package declared no runtime dependencies, so a bare
@@ -394,7 +417,7 @@ jobs:
       - name: Audit the lock files the images install
         run: ./scripts/dev/audit_dependencies.sh
 
-  integration:
+  integration-parts:
     # #242: nothing ran tests/integration/ on PRs, so four independent breakages sat in
     # test_pulse_check_e2e.py unnoticed (#211) and sixteen tests failed on every run of
     # main for weeks (#1099). The gate was unit-only; this is the missing lane.
@@ -404,25 +427,23 @@ jobs:
     #   * SQUADOPS_REQUIRE_SERVICES=1 turns "service missing" from a skip into a failure.
     #     Without it a broken service definition would skip all 67 tests and report green
     #     — the same silent rot this job exists to prevent.
-    #   * The run asserts a floor on tests actually executed, so a collection error or a
-    #     conftest change that quietly empties the suite fails instead of passing.
+    #   * The check below asserts a floor on tests actually executed, so a collection error or
+    #     a conftest change that quietly empties the suite fails instead of passing.
     #
     # POSTGRES_URL names squadops_test, never the deployment database (#1099), and the
     # suite connects as the squadops_test role, which the deployment database refuses
     # at the server (#1180) — provisioned below by the same script the box runs.
-    name: integration
+    #
+    # The suite takes about 18 minutes on one machine, so three each run a part, with services of
+    # their own; tests/suite_parts.py works the parts out from the tests pytest collects.
+    name: integration part ${{ matrix.part }}
     needs: changes
-    # REQUIRED since 2026-09-07 (1.7.4 plan §3.1): `integration` joins `closing reference
-    # present`, `lint + regression` and `scaffold skeleton gate` as a required status
-    # check on main, after this job sat red for six merges on the 1.7.3 line with nothing
-    # to block them (1.7.3 record §4.6). A red run blocks the merge — proved by the
-    # controlled negative check, PR #1376, closed unmerged. On docs-only changes the job
-    # is skipped by the `if:` below; GitHub reports a job skipped by its conditional as
-    # satisfied for required checks, so a docs-only PR still merges. `lint + regression`
-    # is never skipped: on a prose-only diff it runs the prose lane, which is what catches
-    # doc-adjacent breakage like the generated typed-check menu drifting from the registry.
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false  # every part's failures, not the first one's
+      matrix:
+        part: [1, 2, 3]
     # #2560: no `services:` block. It pulled each image from Google's mirror once and could not fall
     # back, and the mirror's request quota failed this required job on 2026-10-20 with no test run.
     # The "Start the services" step starts the same three containers (images, environment, ports,
@@ -472,18 +493,61 @@ jobs:
       - name: Integration suite (real services, serviceless tests included)
         run: |
           python -m pytest tests/integration -v --no-header -p no:cacheprovider \
-            --junitxml=integration-results.xml
+            --part ${{ matrix.part }}/${{ strategy.job-total }} --junitxml=integration-results.xml
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-results-${{ matrix.part }}
+          path: integration-results.xml
+
+  integration:
+    # REQUIRED since 2026-09-07 (1.7.4 plan §3.1): `integration` joins `closing reference
+    # present`, `lint + regression` and `scaffold skeleton gate` as a required status
+    # check on main, after this job sat red for six merges on the 1.7.3 line with nothing
+    # to block them (1.7.3 record §4.6). A red run blocks the merge — proved by the
+    # controlled negative check, PR #1376, closed unmerged. On docs-only changes the
+    # parts are skipped and this check passes, so a docs-only PR still merges.
+    # `lint + regression` runs the prose lane there, which is what catches doc-adjacent
+    # breakage like the generated typed-check menu drifting from the registry.
+    #
+    # It runs on every outcome (`always()`), because GitHub counts a required job that was
+    # skipped as passed: a part that failed, was cancelled or never ran is red here.
+    name: integration
+    needs: [changes, integration-parts]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          PARTS: ${{ needs.integration-parts.result }}
+        run: |
+          echo "relevant changes: $CHANGES (code: $CODE), the parts together: $PARTS"
+          [ "$CHANGES" = success ] || exit 1
+          [ "$CODE" = false ] || [ "$PARTS" = success ]
+
+      - name: Download the parts' results
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: integration-results-*
 
       - name: The suite actually ran
+        if: needs.changes.outputs.code == 'true'
         # A green job that executed nothing is the failure mode #242 is about. Floor is
         # set below the current pass count so ordinary additions do not trip it, but a
         # collapse to zero (or to the handful that need no services) fails.
         run: |
-          python - <<'EOF'
-          import xml.etree.ElementTree as ET, sys
-          r = ET.parse("integration-results.xml").getroot()
-          suite = r if r.tag == "testsuite" else r[0]
-          total = int(suite.get("tests", 0)); skipped = int(suite.get("skipped", 0))
+          python3 - <<'EOF'
+          import glob, sys, xml.etree.ElementTree as ET
+          total = skipped = 0
+          for path in glob.glob("integration-results-*/integration-results.xml"):
+              r = ET.parse(path).getroot()
+              suite = r if r.tag == "testsuite" else r[0]
+              total += int(suite.get("tests", 0)); skipped += int(suite.get("skipped", 0))
           ran = total - skipped
           print(f"collected={total} skipped={skipped} executed={ran}")
           # Calibrated to catch COLLAPSE, not to police an exact count. Locally with the
@@ -497,13 +561,6 @@ jobs:
                        "Services likely unavailable or the suite was emptied — #242.")
           print(f"OK: {ran} tests executed")
           EOF
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: integration-results
-          path: integration-results.xml
 
   # #1151: cut step 7 (the release package) is unguarded — CLAUDE.md says so. Every semver
   # tag must have a captured, non-hollow package under site/content/releases/<tag>/; the

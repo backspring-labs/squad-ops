@@ -194,6 +194,11 @@ into a commit.
   `scaffold skeleton gate`, `integration`, `operator branch checks`. A prose-only pull request skips
   integration, the install and import jobs, the dependency audit and the skeleton gate, and still
   runs `lint + regression` as the prose lane.
+- **Two of them wait for parts.** `lint + regression` stands for four jobs named `regression part 1` to
+  `4`, and `integration` for three. Each runs its own tests on its own machine, and the required check
+  appears on the pull request once they have all ended. Read a failure in the part that failed. One part
+  alone, locally: add `--part 2/4` to the script or to pytest. `tests/suite_parts.py` works out the
+  parts, and the seconds that balance them are in `tests/suite_parts.yaml`.
 - **Merge only through `scripts/dev/safe_merge.sh <pr> <full head sha>`.** It reads the head's own
   CI run and main's newest run in the command that merges, and holds a lock for the merge, because
   main's CI cancels a run in progress when a newer commit lands. `--wait` polls until both settle.
@@ -214,8 +219,8 @@ into a commit.
   (`scripts/dev/classify_ci_diff.sh` decides). A prose-only pull request fetches nothing from the
   registry: its `lint + regression` runs the prose lane with the npm steps skipped, and the
   scaffold and console jobs are skipped. CI caches pip's downloads and nothing of npm's. In a full
-  run three jobs fetch from the registry:
-  - `lint + regression` installs the qa image's npm globals, and two of its tests install a
+  run three checks fetch from the registry:
+  - `lint + regression`'s parts each install the qa image's npm globals, and two of its tests install a
     scaffold's packages to compile its views (`test_verification_contract_runner.py`, the
     bare-skeleton and reference-fill cases);
   - `scaffold skeleton gate` installs and builds the same scaffold (`contract_gate.py`);
