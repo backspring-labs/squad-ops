@@ -415,3 +415,5 @@ were folded into sections 2 and 4 to 7 from its list on #3537.
 **Not written anywhere yet,** and owed before the 2.11 ladder's rungs that need them: who may
 review and who may merge (#3538), the deploy and rollback route (#3532), and the release steps that
 need the box (#3547).
+
+A line to try the documents-only checks. Never to merge.
