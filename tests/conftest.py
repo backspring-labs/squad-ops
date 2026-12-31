@@ -7,6 +7,7 @@ This file contains ONLY shared configuration:
 - the signal guard: no test may signal every process (``pytest_configure``)
 - the checkout a test's subprocess imports: this one (``pytest_configure``)
 - the run's own temporary folder (``temporary_files_are_this_runs_own``)
+- ``--part K/N``, one machine's share of a suite (``suite_parts.py``)
 - TEST_CONFIG constants
 
 Unit-specific fixtures are in tests/unit/conftest.py
@@ -20,6 +21,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
+
+from tests import suite_parts
 
 # =============================================================================
 # Shared Test Configuration
@@ -57,6 +60,15 @@ def _refusing(name: str, real, lowest: int):
         return real(target, sig)
 
     return guarded
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        "--part",
+        default="",
+        metavar="K/N",
+        help="run part K of N, balanced by time (tests/suite_parts.py)",
+    )
 
 
 def pytest_configure(config):
@@ -116,6 +128,8 @@ def pytest_collection_modifyitems(config, items):
         # Mark slow tests
         if "slow" in item.name or "performance" in item.name:
             item.add_marker(pytest.mark.slow)
+
+    suite_parts.keep_this_part(config, items)
 
 
 # =============================================================================
