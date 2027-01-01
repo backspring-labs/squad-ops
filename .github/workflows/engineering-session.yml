@@ -106,7 +106,13 @@ jobs:
 
       - name: What the sessions wrote
         if: always()
-        run: sudo journalctl -u squadops-test-session.service --no-pager | tail -150; ls -l /var/lib/squadops-test/records
+        run: |
+          sudo journalctl -u squadops-test-session.service --no-pager | tail -150; ls -l /var/lib/squadops-test/records
+          # Name lookups failed in the machine on some runs. What the rules refused, and what the host's resolver couldn't
+          # answer, tell which of the two it was.
+          sudo nft list table inet squadops_test_copy | grep counter || true
+          resolvectl statistics || true
+          sudo journalctl -u systemd-resolved --since '-2 hours' --no-pager | tail -20
 
       - name: Keep the records
         if: always()
