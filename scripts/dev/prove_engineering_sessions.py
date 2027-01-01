@@ -14,7 +14,8 @@ same address at the same moment, so a refusal is never a port that nobody listen
 - ``--neighbour`` a service on another computer of the local network, beside the router's own
 - ``--load``      takes all of the machine's memory, processors and disk, and reads the host meanwhile
 - ``--endings``   every way a session can end (about fifteen minutes)
-- ``--stand-in-runtime`` answers in SquadOps's place, for a host that has none: a hosted runner
+- ``--stand-in-runtime`` answers in SquadOps's place, for a host that has none: a hosted runner. With
+  ``--serve`` it only does that, until it is stopped
 
 The result is root's: ``/var/lib/squadops-test/records/proof-<time>.json``. Exit 0 when everything held.
 """
@@ -23,6 +24,7 @@ The result is root's: ``/var/lib/squadops-test/records/proof-<time>.json``. Exit
 from __future__ import annotations
 
 import argparse
+import atexit
 import contextlib
 import http.server
 import json
@@ -607,6 +609,7 @@ def main() -> int:
     ap.add_argument("--load", action="store_true")
     ap.add_argument("--endings", action="store_true")
     ap.add_argument("--stand-in-runtime", action="store_true")
+    ap.add_argument("--serve", action="store_true")
     ap.add_argument(
         "--watchdog",
         default=os.environ.get("SUDO_USER", "root"),
@@ -621,6 +624,11 @@ def main() -> int:
         print("this host has a runtime, so nothing may answer in its place", file=sys.stderr)
         return 2
     stand_in = StandIn() if args.stand_in_runtime else None
+    if stand_in is not None:
+        atexit.register(RUNTIME_CLIENT.unlink)  # its address ends with it
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    if args.serve:
+        signal.pause()
     neighbours = [(h, int(p)) for h, _, p in (n.rpartition(":") for n in args.neighbour)]
     proof, began = Proof(), datetime.now(UTC)
     with two_builders() as (builder, other):

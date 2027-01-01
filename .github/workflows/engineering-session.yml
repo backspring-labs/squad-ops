@@ -61,6 +61,7 @@ jobs:
       - name: A builder tries this commit, and goes on with a second one
         run: |
           set -euo pipefail
+          sudo python3 scripts/dev/prove_engineering_sessions.py --stand-in-runtime --serve &
           ssh-keygen -q -t ed25519 -N '' -f "$HOME/builder.key"
           sudo "$SETUP" builder a-builder "$HOME/builder.key.pub"
           export SQUADOPS_TEST_SESSION_HOST=squadops-test@127.0.0.1 SQUADOPS_TEST_SESSION_KEY="$HOME/builder.key"
