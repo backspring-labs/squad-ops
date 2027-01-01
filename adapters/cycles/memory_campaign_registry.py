@@ -15,9 +15,10 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 from squadops.campaigns import box, deploy_hold, lifecycle
+from squadops.campaigns import engineering_session as session_rules
 from squadops.campaigns.box import BoxLease
 from squadops.campaigns.close_contribution import closing_binding
-from squadops.campaigns.engine_reservation import read_as_held
+from squadops.campaigns.engine_reservation import read_as_held, reserves
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -48,6 +49,7 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
         self._lease: BoxLease | None = None
         self._operator_log: list[box.OperatorLeaseEntry] = []
         self._deploy_hold_log: list[deploy_hold.DeployHoldEntry] = []
+        self._session_log: list[session_rules.EngineeringSessionEntry] = []
         self._lock = asyncio.Lock()
         #: ``transitions_held``'s, per Project. Apart from ``_lock``, which the body's reads take.
         self._held: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
@@ -147,6 +149,59 @@ class MemoryCampaignRegistry(CampaignRegistryPort):
             if refusal is not None:
                 raise deploy_hold.DeployHoldRefused(entry)
             return deploy_hold.DeployHoldResult(entry, False, self._lease)
+
+    async def engineering_session_log(
+        self, *, limit: int = 50
+    ) -> list[session_rules.EngineeringSessionEntry]:
+        return list(reversed(self._session_log))[:limit]
+
+    async def engineering_session(self) -> session_rules.EngineeringSession | None:
+        async with self._lock:
+            return self._open_session(_now())
+
+    def _open_session(self, now: datetime) -> session_rules.EngineeringSession | None:
+        applied = [e for e in self._session_log if e.outcome is ControlOutcome.APPLIED]
+        return session_rules.open_session(applied[-1] if applied else None, now)
+
+    async def change_engineering_session(
+        self, change: session_rules.EngineeringSessionChange
+    ) -> session_rules.EngineeringSessionResult:
+        async with self._lock:
+            now = _now()
+            current = self._open_session(now)
+            prior = next(
+                (e for e in self._session_log if e.idempotency_key == change.idempotency_key), None
+            )
+            opened = next(
+                (
+                    e
+                    for e in self._session_log
+                    if e.session_id == change.session_id
+                    and e.operation is session_rules.EngineeringSessionOperation.OPEN
+                    and e.outcome is ControlOutcome.APPLIED
+                ),
+                None,
+            )
+            replay = session_rules.replayed(prior, change, current, opened, now)
+            if replay is not None:
+                return replay
+            refusal, reasons = session_rules.session_refusal(
+                change,
+                current,
+                opened,
+                now,
+                lease=self._lease,
+                reserving=[c for c in self._campaigns.values() if reserves(c)],
+            )
+            entry = session_rules.session_entry(
+                change, len(self._session_log) + 1, now, refusal, reasons
+            )
+            self._session_log.append(entry)
+            if refusal is not None:
+                raise session_rules.EngineeringSessionRefused(entry)
+            return session_rules.EngineeringSessionResult(
+                entry, False, session_rules.open_session(entry, now)
+            )
 
     async def pending_launch_intents(self) -> list[LaunchIntent]:
         pending = [

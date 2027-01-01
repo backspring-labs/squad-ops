@@ -15,6 +15,10 @@ import pytest
 
 from squadops.campaigns.box import LeaseHolder, OperatorLeaseOperation, OperatorLeaseRefusal
 from squadops.campaigns.deploy_hold import DeployHoldOperation, DeployHoldRefusal
+from squadops.campaigns.engineering_session import (
+    EngineeringSessionOperation,
+    EngineeringSessionRefusal,
+)
 from squadops.campaigns.models import (
     CampaignOutcome,
     CampaignState,
@@ -64,6 +68,9 @@ def _check_values(sql: str, column: str) -> set[str]:
         ("2306_box_deploy_hold.sql", "outcome", ControlOutcome),
         ("2306_box_deploy_hold.sql", "refusal", DeployHoldRefusal),
         ("2306_box_deploy_hold.sql", "result", VerificationResult),
+        ("2007_box_engineering_session.sql", "operation", EngineeringSessionOperation),
+        ("2007_box_engineering_session.sql", "outcome", ControlOutcome),
+        ("2007_box_engineering_session.sql", "refusal", EngineeringSessionRefusal),
         ("2005_box_operator_lease.sql", "operation", OperatorLeaseOperation),
         ("2005_box_operator_lease.sql", "outcome", ControlOutcome),
         ("2005_box_operator_lease.sql", "refusal", OperatorLeaseRefusal),

@@ -17,8 +17,10 @@ from datetime import UTC, datetime
 import asyncpg
 
 from squadops.campaigns import box, deploy_hold, lifecycle
+from squadops.campaigns import engineering_session as session_rules
 from squadops.campaigns.box import BoxLease, LeaseHolder
 from squadops.campaigns.close_contribution import closing_binding
+from squadops.campaigns.engine_reservation import LIVE_CAMPAIGN_STATES, reserves
 from squadops.campaigns.models import (
     AcceptedTree,
     Campaign,
@@ -303,10 +305,7 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
             async with conn.transaction():
                 # The lease's lock first: its one row is seeded by 1690, so FOR UPDATE always
                 # locks, and every change of the lease, a campaign's or the operator's, takes it.
-                row = await conn.fetchrow(
-                    f"SELECT {_LEASE_COLUMNS} FROM box_lease WHERE box_id = 'box' FOR UPDATE"
-                )
-                current = _row_to_lease(row) if row else None
+                current = await _locked_lease(conn)
                 now = _now()
                 prior_row = await conn.fetchrow(
                     f"SELECT {_OPERATOR_LOG_COLUMNS} FROM box_lease_log WHERE idempotency_key = $1",
@@ -369,10 +368,7 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
             async with conn.transaction():
                 # The lease's lock first, as every change of the lease takes it: the key, the lease
                 # and the log's next number are read under it.
-                row = await conn.fetchrow(
-                    f"SELECT {_LEASE_COLUMNS} FROM box_lease WHERE box_id = 'box' FOR UPDATE"
-                )
-                current = _row_to_lease(row) if row else None
+                current = await _locked_lease(conn)
                 now = _now()
                 prior = await conn.fetchrow(
                     f"SELECT {_DEPLOY_HOLD_COLUMNS} FROM box_deploy_hold_log "
@@ -412,6 +408,81 @@ class PostgresCampaignRegistry(CampaignRegistryPort):
         if refusal is not None:
             raise deploy_hold.DeployHoldRefused(entry)
         return deploy_hold.DeployHoldResult(entry, False, lease)
+
+    async def engineering_session_log(
+        self, *, limit: int = 50
+    ) -> list[session_rules.EngineeringSessionEntry]:
+        async with self._pool.acquire() as conn:
+            rows = await conn.fetch(
+                f"SELECT {_SESSION_COLUMNS} FROM box_engineering_session_log "
+                "ORDER BY seq DESC LIMIT $1",
+                limit,
+            )
+        return [_row_to_session_entry(r) for r in rows]
+
+    async def engineering_session(self) -> session_rules.EngineeringSession | None:
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                await _locked_lease(conn)
+                return await _open_session(conn, _now())
+
+    async def change_engineering_session(
+        self, change: session_rules.EngineeringSessionChange
+    ) -> session_rules.EngineeringSessionResult:
+        """A session and a Campaign that asks for the engine to itself are never both let in, whichever
+        comes first, and this order is why. Reading both in one transaction wouldn't be enough: under
+        READ COMMITTED a transaction doesn't see what another has written and not committed.
+
+        - **A launch** has its Campaign's state committed before it begins. Then it takes this lock, in
+          ``engineering_session()``, and reads the log.
+        - **An open** takes the lock, then reads the Campaigns, and writes its row before it lets go.
+
+        A statement reads what was committed when it began, and each of these reads begins once the lock
+        is held. So when the open has the lock first, the launch waits, and reads the session's row. When
+        the launch has it first, the Campaign was committed before that, so the open reads it and is
+        refused."""
+        async with self._pool.acquire() as conn:
+            async with conn.transaction():
+                lease = await _locked_lease(conn)
+                now = _now()
+                current = await _open_session(conn, now)
+                prior = await _session_row(conn, "idempotency_key = $1", change.idempotency_key)
+                opened = await _session_row(
+                    conn,
+                    "session_id = $1 AND operation = 'open' AND outcome = 'applied'",
+                    change.session_id,
+                )
+                replay = session_rules.replayed(prior, change, current, opened, now)
+                if replay is not None:
+                    return replay
+                live = await conn.fetch(
+                    f"SELECT {_CAMPAIGN_COLUMNS} FROM campaigns WHERE state = ANY($1::text[]) "
+                    "ORDER BY created_at",
+                    [s.value for s in LIVE_CAMPAIGN_STATES],
+                )
+                refusal, reasons = session_rules.session_refusal(
+                    change,
+                    current,
+                    opened,
+                    now,
+                    lease=lease,
+                    reserving=[c for c in map(_row_to_campaign, live) if reserves(c)],
+                )
+                seq = await conn.fetchval(
+                    "SELECT coalesce(max(seq), 0) + 1 FROM box_engineering_session_log"
+                )
+                entry = session_rules.session_entry(change, seq, now, refusal, reasons)
+                await conn.execute(
+                    f"INSERT INTO box_engineering_session_log ({_SESSION_COLUMNS}) "
+                    f"VALUES ({_placeholders(_SESSION_COLUMNS)})",
+                    *_session_entry_args(entry),
+                )
+        # A refusal is raised only after its row's transaction has committed.
+        if refusal is not None:
+            raise session_rules.EngineeringSessionRefused(entry)
+        return session_rules.EngineeringSessionResult(
+            entry, False, session_rules.open_session(entry, now)
+        )
 
     async def mark_launch_intent_launched(
         self, launch_id: str, cycle_id: str, *, actor: str
@@ -738,6 +809,78 @@ def _row_to_deploy_hold_entry(row: asyncpg.Record) -> deploy_hold.DeployHoldEntr
         supersedes=row["supersedes"],
         held_since=row["held_since"],
         refusal=deploy_hold.DeployHoldRefusal(row["refusal"]) if row["refusal"] else None,
+        reasons=tuple(row["reasons"]),
+    )
+
+
+async def _locked_lease(conn: asyncpg.Connection) -> BoxLease | None:
+    """The box's one lease row, locked until the transaction ends. 1690 seeds it, so there is always a
+    row to lock. What is read after this, in statements of their own, is what was committed when the
+    lock was given."""
+    row = await conn.fetchrow(
+        f"SELECT {_LEASE_COLUMNS} FROM box_lease WHERE box_id = 'box' FOR UPDATE"
+    )
+    return _row_to_lease(row) if row else None
+
+
+_SESSION_COLUMNS = (
+    "seq, operation, outcome, session_id, actor, actor_role, reason, idempotency_key, "
+    "committed_at, holder, ends_at, refusal, reasons"
+)
+
+
+async def _session_row(
+    conn: asyncpg.Connection, where: str, *args: object
+) -> session_rules.EngineeringSessionEntry | None:
+    """The newest row of the sessions' log that ``where`` names."""
+    row = await conn.fetchrow(
+        f"SELECT {_SESSION_COLUMNS} FROM box_engineering_session_log WHERE {where} "
+        "ORDER BY seq DESC LIMIT 1",
+        *args,
+    )
+    return _row_to_session_entry(row) if row else None
+
+
+async def _open_session(
+    conn: asyncpg.Connection, now: datetime
+) -> session_rules.EngineeringSession | None:
+    return session_rules.open_session(await _session_row(conn, "outcome = 'applied'"), now)
+
+
+def _session_entry_args(e: session_rules.EngineeringSessionEntry) -> tuple:
+    return (
+        e.seq,
+        e.operation.value,
+        e.outcome.value,
+        e.session_id,
+        e.actor,
+        e.actor_role,
+        e.reason,
+        e.idempotency_key,
+        e.committed_at,
+        e.holder,
+        e.ends_at,
+        e.refusal.value if e.refusal else None,
+        list(e.reasons),  # the pool's codec encodes it (never a json.dumps, #3346)
+    )
+
+
+def _row_to_session_entry(row: asyncpg.Record) -> session_rules.EngineeringSessionEntry:
+    return session_rules.EngineeringSessionEntry(
+        seq=row["seq"],
+        operation=session_rules.EngineeringSessionOperation(row["operation"]),
+        outcome=ControlOutcome(row["outcome"]),
+        session_id=row["session_id"],
+        actor=row["actor"],
+        actor_role=row["actor_role"],
+        reason=row["reason"],
+        idempotency_key=row["idempotency_key"],
+        committed_at=row["committed_at"],
+        holder=row["holder"],
+        ends_at=row["ends_at"],
+        refusal=(
+            session_rules.EngineeringSessionRefusal(row["refusal"]) if row["refusal"] else None
+        ),
         reasons=tuple(row["reasons"]),
     )
 

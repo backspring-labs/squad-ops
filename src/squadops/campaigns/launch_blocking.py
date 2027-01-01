@@ -33,6 +33,9 @@ again, since the last one names what no longer holds it.
 **So is an engine that another campaign has to itself (§24fv, #3541).** That campaign said so in its
 policy, and its end, its pause or its escalation gives the engine back.
 
+**So is an engineering session (§24fx, #3913),** by a campaign that asked for the engine to itself and by no
+other. The session said when it ends, and nothing moves that.
+
 **One create refusal is waited out instead (#3045):** no worker available for a tool the work
 requires, every blocking finding ``skillset_availability``. A worker comes back, so the campaign waits
 in ``launch_blocked`` as for the box, and each due attempt's create reads it afresh. Its attempts are
@@ -81,6 +84,7 @@ _WAITED_OUT = {
     LaunchRefusal.OPERATOR_HOLDS_THE_BOX: "the operator's lease to be released or expire",
     LaunchRefusal.DEPLOY_HOLDS_THE_BOX: "the deploy's hold to be given back",
     LaunchRefusal.ENGINE_RESERVED: "the campaign that has the engine to itself to end",
+    LaunchRefusal.ENGINEERING_SESSION_OPEN: "the engineering session to end",
 }
 
 
@@ -144,8 +148,8 @@ def first_refusal(
     campaign: Campaign, intent: LaunchIntent, verdict: LaunchVerdict, *, actor: str
 ) -> CampaignTransition:
     """The box refused a pending intent's launch: attempt 1, from the state that wrote it, or,
-    when the operator, a deploy or another campaign's reservation holds it off, a wait that counts
-    none (§24dw, §24fu, §24fv)."""
+    when the operator, a deploy, another campaign's reservation or an engineering session holds it
+    off, a wait that counts none (§24dw, §24fu, §24fv, §24fx)."""
     if verdict.allowed:
         raise ValueError("an allowed launch is not blocked")
     return _blocked(
@@ -178,8 +182,8 @@ def blocked_launch_step(
 ) -> CampaignTransition | None:
     """The due attempt's row: the unblock when the box now allows the launch, otherwise the
     next refused attempt, which escalates at the policy's count. ``None`` while it still waits
-    on the operator's lease, a deploy's hold or another campaign's engine, and its last row already
-    says so: a wait is one row, not one a sweep (§24dw, §24fu, §24fv)."""
+    on the operator's lease, a deploy's hold, another campaign's engine or an engineering session, and
+    its last row already says so: a wait is one row, not one a sweep (§24dw, §24fu, §24fv, §24fx)."""
     last = _last_blocked(log)
     if last is None:
         raise ValueError(f"campaign {campaign.campaign_id} is blocked with no blocked launch")
