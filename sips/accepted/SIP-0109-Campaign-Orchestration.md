@@ -183,6 +183,7 @@ Kept by the rule in CLAUDE.md ("SIP System"): one row per part, updated in the P
 | a ruling whose decision was never recorded is finished by the gate it answers (§24ft) | **shipped** | 2.11, PR #3834, closes #3830 |
 | a deploy's hold on the box: the box's one lease held with no expiry until the deploy gives it back, waited out by a launch and by a queued run (§24fu; SIP-0119 §3.5) | **shipped** | 2.11, refs #3532 |
 | the inference engine kept to one counted Campaign that asks for it: the engine refuses every client but the squad and the Campaign's supervisor, nothing else is launched beside it, and its record carries the engine's counts (§24fv) | **shipped** | 2.11, refs #3541 |
+| the box's record of an engineering session: the host's side says when one opens and closes, and a session and a Campaign that asks for the engine to itself are kept apart both ways (§24fx; SIP-0120 §3.6) | **shipped** | 2.11, refs #3913 |
 | a Campaign cycle held on its instruction bindings escalates as `binding_hold`, released by re-supply and never parked (§24bw; SIP-0110 §A.3.6) | **shipped** | 2.4.0, PR #2628 (#2178's Campaign half) |
 | an increment's criterion files taught by role: the development proposer is told they are the qa tasks', with SIP-0093 §15b's merge rule behind it (§24cr) | **shipped** | 2.5.0, PR #2802, closes #2795 |
 | a Campaign on a goal set (SIP-0115 slice 2): `objective.goals`, the one-item rail, `goals_revised` at the ruling, `stop_when: backlog_done` at row 3, and nothing pending escalating (§24cy) | **shipped** | 2.6.0, PR #2901, closes #2885 |
@@ -9637,3 +9638,68 @@ reading the code, not from a run.
 
 **Who ruled it.** The owner approved #3876's scope with batch 3 (#3940, 2026-12-31): held on the target view's root, and
 broken on anything else, itself included. The design is the technical lead's, on the issue.
+
+### 24fx. The box's record of an engineering session (2027-01-01, §9.3, §24dw, §24fu, §24fv; SIP-0120 §3.6; #3913)
+
+**Why.** SIP-0120 gives an operator's builder a throwaway virtual machine on the deploy's host. It uses the host's memory and
+its processor, so a Campaign that asked for the engine to itself (§24fv) can't be measured beside one. Nothing told the
+runtime that a machine was there. SIP-0120 §3.6 asks that the two are kept apart both ways, in the one place that already
+records who has the box.
+
+**What changes.**
+1. **The host's side says when a session opens and when it closes,** with `POST /api/v1/box/engineering-session` and
+   `POST /api/v1/box/engineering-session/close`. An open names the session, whoever has the machine (`holder`) and when it
+   ends, at most 12 hours ahead.
+2. **A session isn't a holder of the lease.** The squad keeps the box. The session is a record of its own, in one log
+   (`box_engineering_session_log`, migration 2007). The one that is open is read from the last applied row, so no second
+   table can disagree with the log.
+3. **An open is refused,** with the reasons recorded, while:
+   - a live Campaign asks for the engine to itself (`reserved_campaign_live`), by §24fv's own reading. One that waits in
+     `launch_blocked` counts, so one session after another can't keep it waiting;
+   - a deploy holds the box (`deploy_holds_the_box`);
+   - another session is open (`session_open`).
+4. **The end never moves.**
+   - The open session, asked for again as it was opened, replays its row. With another end or another holder it is refused
+     (`session_open`).
+   - A session that is over isn't opened again under its id (`session_over`). Its own key is refused the same way: an
+     answer with success would say that the machine may go on (#3848's fault, in a deploy's hold).
+5. **A session past its end is over wherever it is read.** No sweep looks for it. Closing it later records its return. A
+   close is refused only while another session is the open one (`not_session_holder`).
+6. **A Campaign that asks for the engine to itself waits for an open session,** and goes on by itself when it is over:
+   - its launch waits in `launch_blocked` with the session, its holder and its end, and spends no attempt. The session is read
+     before the engines, so that a model resident beside it spends none either;
+   - its queued run waits as long as the session lasts, since a session can open while the Campaign is paused;
+   - it isn't given the engine again when it goes on after a pause. Its record says that it hadn't the engine, as after any
+     pause, until the session ends.
+7. **Nobody else waits.** An ordinary Campaign, a cycle outside every Campaign, the operator's lease and a deploy's hold
+   don't read the session.
+8. **Two that come together can't both be let in.** The open takes the lease's row lock, and then reads the Campaigns and
+   writes, in one transaction. A launch's Campaign is committed before the launch begins, and its reading of the session takes
+   the same lock. Whichever has the lock second reads what the first one left.
+9. **Who may say it:** the new scope `box:engineering`, which the new realm role `engineering-host` holds, and no other. Admin
+   doesn't (SIP-0062 §14.4). Every change is an event of the security audit, refusals included.
+10. **Where it is read:** `GET /api/v1/box/lease` and `squadops box lease show`.
+
+**What follows from §24fv, and isn't changed here.**
+- **A Campaign that waits for a session is live and asks for the engine.** So for as long as it waits, a cycle outside every
+  Campaign is refused (`engine_reserved`), the engine's other clients are off, and a deploy is refused (`campaign_live`).
+  None of them waits for the session. They wait for the Campaign, which can now wait 12 hours.
+- **A paused or an escalated Campaign isn't live,** though its last cycle may still be running. A session may open beside it,
+  as another Campaign may take the engine then. The Campaign's record ends its time with the engine at the pause.
+
+**What the record doesn't know.** A machine handed to another builder (SIP-0120 §3.5) keeps the holder that it was opened
+with: the runtime isn't told of it. And the runtime can't see whether a machine is gone. It knows what the host's side said, and
+the end.
+
+**Evidence.** The rules are from SIP-0120 §3.6, found in the outside review of that SIP: a Campaign could begin beside a
+session. Nothing here was tried on the deploy. The tests enter where the runtime does:
+- `test_engineering_session.py`, at the launcher's drain and its sweep, through the runtime's launch gate;
+- `test_dispatched_flow_executor.py`, at `execute_run`, for the queued run of a resumed Campaign and of an ordinary one;
+- `test_engineering_session_routes.py`, at the routes, with the identity of the host's side;
+- `test_postgres_campaign_registry_integration.py`, with the open held before its row is written while a launch reads, and a
+  launch's reading held while an open waits. With the lock taken out of either side, or the Campaigns read before it, one of the
+  two fails.
+
+**Who ruled it.** The owner accepted SIP-0120 §3.6 (2026-12-29). How it is recorded is the implementer's, for the owner's
+review: one log and no second table, `session_over`, a session that is open refused to another holder, the queued run and the
+engine after a pause, and a scope that admin lacks.
