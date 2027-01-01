@@ -2,7 +2,8 @@
 #
 # It isn't enabled: nothing runs between sessions. `open` starts it, as the account squadops-test, which a
 # polkit rule allows for this unit alone. `the-account.conf` has the machine's account and its limits. The steps
-# marked + run as root, outside the machine and its account:
+# marked + run as root, outside the machine and its account. systemd gives them the account's view of the files all the
+# same, so each enters the host's own first:
 #   before  settles what an earlier session left, checks the host, loads the network rules, writes the
 #           session in the runtime's record of the box, and sets its end
 #   after   runs however the session ended. It keeps the record and the evidence, deletes the machine, looks
@@ -20,9 +21,9 @@ RuntimeDirectory=squadops-test-copy
 RuntimeDirectoryMode=0750
 BindPaths=/run/squadops-test-copy
 BindReadOnlyPaths=/run/systemd/notify
-ExecStartPre=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py before
+ExecStartPre=+/usr/bin/nsenter --target 1 --mount -- /usr/bin/python3 -I /opt/squadops-test-copy/session_host.py before
 ExecStart=/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py run
-ExecStopPost=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py after
+ExecStopPost=+/usr/bin/nsenter --target 1 --mount -- /usr/bin/python3 -I /opt/squadops-test-copy/session_host.py after
 # A session that ended, however it ended, stays ended.
 Restart=no
 TimeoutStartSec=15min

@@ -10,5 +10,5 @@ Type=oneshot
 ExecStartPre=+/usr/sbin/nft -f /etc/squadops-test-copy/network.nft
 ExecStartPre=+/usr/bin/rm -rf /var/lib/squadops-test/work/image
 ExecStart=/usr/bin/python3 -I /opt/squadops-test-copy/build_image.py
-ExecStartPost=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py keep-image
+ExecStartPost=+/usr/bin/nsenter --target 1 --mount -- /usr/bin/python3 -I /opt/squadops-test-copy/session_host.py keep-image
 TimeoutStartSec=45min

@@ -680,6 +680,38 @@ def test_an_image_that_wasnt_built_names_the_step_and_not_the_shutdown_after_it(
     assert build_image.why_not("no boot device").endswith("no boot device")
 
 
+@pytest.mark.parametrize(
+    "systemctl, built",
+    [
+        ("echo activating", True),
+        ("echo inactive", False),
+        ("echo failed", False),
+        ("echo 'Failed to connect to bus' >&2; exit 1", None),
+        ("true", None),
+    ],
+)
+def test_no_answer_about_the_image_is_not_a_no(tmp_path, monkeypatch, systemctl, built):
+    """Bug caught: root can't reach systemd, a session opens, and deletes the image that is being built."""
+    (tmp_path / "systemctl").write_text(f"#!/bin/sh\n{systemctl}\n")
+    (tmp_path / "systemctl").chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+
+    if built is None:
+        with pytest.raises(root_steps.Refused, match="doesn't say"):
+            root_steps.image_being_built()
+    else:
+        assert root_steps.image_being_built() is built
+
+
+@pytest.mark.parametrize("unit", [layout.UNIT, layout.IMAGE_UNIT])
+def test_each_program_that_root_runs_enters_the_hosts_own_view(unit):
+    """Bug caught: a step of root's gets the account's view, where its folder is read-only and systemd is silent."""
+    steps = re.findall(r"^Exec\w+=\+(.*python3.*)$", (FILES / unit).read_text(), re.M)
+
+    assert steps
+    assert all(step.startswith("/usr/bin/nsenter --target 1 --mount -- ") for step in steps)
+
+
 # -- what is installed agrees with itself ----------------------------------------------------------
 
 

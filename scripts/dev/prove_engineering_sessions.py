@@ -661,6 +661,24 @@ def endings(
     )
     builder.ask("close")
 
+    # The image is built in the same folder, which an open clears.
+    def building() -> str:
+        return run("systemctl", "show", IMAGE_UNIT, "-p", "ActiveState", "--value")[1].strip()
+
+    run("systemctl", "start", "--no-block", IMAGE_UNIT)
+    until = time.monotonic() + 30
+    while building() != "activating" and time.monotonic() < until:
+        time.sleep(0.2)
+    said, still = builder.ask("open"), building()
+    run("systemctl", "stop", IMAGE_UNIT)
+    run("systemctl", "reset-failed", IMAGE_UNIT)
+    proof.row(
+        "an open",
+        "is refused while the clean image is being built, and the building goes on",
+        "the clean image is being built" in said.get("refused", "") and still == "activating",
+        f"{said}, {still}",
+    )
+
     if stand_in is not None:
         stand_in.says = (
             409,

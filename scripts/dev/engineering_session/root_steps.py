@@ -245,10 +245,18 @@ def read_request(config: Config, account: int) -> dict[str, Any]:
 
 
 def image_being_built() -> bool:
-    """It uses the same account and the same folder, and the steps here end and delete whatever is there."""
+    """It uses the same account and the same folder, and the steps here end and delete whatever is there.
+
+    Raises:
+        Refused: systemd gave no answer, which isn't a no.
+    """
     asked = ["systemctl", "show", IMAGE_UNIT, "-p", "ActiveState", "--value"]
     said = subprocess.run(asked, capture_output=True, text=True, timeout=10)
-    return said.stdout.strip() in ("active", "activating", "deactivating")
+    state = said.stdout.strip()
+    if said.returncode or not state:
+        why = said.stderr.strip()[-200:]
+        raise Refused(f"systemd doesn't say whether the clean image is being built: {why}")
+    return state in ("active", "activating", "deactivating")
 
 
 def keep_image() -> int:

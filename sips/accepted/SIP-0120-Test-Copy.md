@@ -530,5 +530,9 @@ The owner approved the installation and its proof, and ran them. 307 of 308 atte
 2. **The installation restarted ten of the host's services.** It named packages that were there already, so apt updated them, and Ubuntu
    then restarted what uses them. The deploy's containers weren't among them. An operator's services were, and came back within a
    second. The installation now leaves a package that is there as it is, and restarts nothing.
+3. **Root's steps had the account's view of the files.** systemd hides what the unit hides from them too, although they run with
+   every right. So root couldn't ask systemd whether the clean image was being built, and took no answer as a no: a session that
+   was opened meanwhile would have deleted it. This was found by reading, while the first correction was tried. Root's programs now enter the host's
+   own view first, no answer is a refusal, and the proof opens a session beside the building of an image.
 
 **Who ruled it:** the implementer, from the proof's record on the host. Neither changes what the owner accepted.
