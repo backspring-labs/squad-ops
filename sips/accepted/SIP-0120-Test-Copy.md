@@ -507,9 +507,11 @@ the deploy's own processor, in a container that was thrown away. Before it was m
 for ways out, twice. They found twenty-four faults, nine of them serious: among them a crafted file that kept root's search busy for
 hours and with it every later session, evidence that grew with each reset, links that root followed, Tailscale's socket, and an
 answer that would have put a command into the builder's own SSH settings. What could be closed is, and the proof or a unit
-test makes the attempt for each serious one.
+test makes the attempt for each serious one. The same reader then read the corrections, and found nothing that they opened.
 
-**What is still open, by choice,** and needs code that broke out of the machine first:
+**What is still open, by choice.** A builder's key can open so many connections that ask for nothing that no other builder can sign in.
+It reaches nothing of the host, the session still ends at its time, and an administrator can take the key back. The rest needs code
+that broke out of the machine first:
 - It could fill the host's disk, because the account's folder has no quota. `open` asks for 60 GB above the box's floor, and what is
   there goes at the session's end.
 - It sees the host's sockets that have no file (`ss -xl` shows them with an `@`), which no setting of systemd's hides. The proof lists them.
