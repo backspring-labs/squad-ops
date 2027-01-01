@@ -1146,6 +1146,12 @@ ERROR_SEAM_NEXTJS_TS = ErrorSeam(
 )
 
 
+def served_asset_paths_for(stack: str) -> tuple[str, ...]:
+    """``ScaffoldStack.served_asset_paths``, or none for a stack with no expander."""
+    known = _STACKS.get(stack)
+    return known.served_asset_paths if known else ()
+
+
 def error_seam_for(stack: str) -> ErrorSeam | None:
     """The error seam for a stack, or ``None`` when it declares none."""
     known = _STACKS.get(stack)
@@ -1872,6 +1878,10 @@ class ScaffoldStack:
     #: implementation's vocabulary rather than the scaffold's — "fastapi", not the profile
     #: name. Empty means the checks skip, which is the conservative default #503 chose.
     check_stack: str = ""
+    #: #3935: where the packaged app serves a file as it is written, so that a link to it is a
+    #: right one. A path ending in "/" is a directory whose files are served from the app's root;
+    #: any other is one file, served under its own name. Only what the rendered packaging ships.
+    served_asset_paths: tuple[str, ...] = ()
     #: #818: the verification-criteria pack ``scaffold_contract`` emits for this stack —
     #: which kinds of fill slot it has, what evidence proves each kind, and what proves the
     #: deliverable builds and its suite ran. A *name*, not a callable, so the check
@@ -2028,6 +2038,8 @@ _STACKS: dict[str, ScaffoldStack] = {
         qa_test_namespace=("backend/tests/", "frontend/src/__tests__/", "frontend/src/tests/"),
         harness_entry_modules=("backend.main", "app.main", "main"),
         check_stack="fastapi",
+        # Vite copies `public/` into `dist`, which nginx serves from the root.
+        served_asset_paths=("frontend/public/",),
         # Today a pack is named for the stack that needs it; the indirection exists so a
         # later stack can share one (a FastAPI+Vue stack wants these same backend criteria)
         # without minting a fourth stack vocabulary to express it.
@@ -2092,6 +2104,15 @@ _STACKS: dict[str, ScaffoldStack] = {
         # verified against this stack, so they skip rather than being fed a guess (#503's
         # conservative default, and #822 bend 6).
         check_stack="",
+        # Next builds these into `.next`. The rendered image doesn't copy `public/`, so a file
+        # there isn't served.
+        served_asset_paths=(
+            "app/favicon.ico",
+            "app/robots.txt",
+            "app/sitemap.xml",
+            "app/manifest.json",
+            "app/manifest.webmanifest",
+        ),
         criteria_pack=_NEXTJS_TS_NAME,
         error_seam=ERROR_SEAM_NEXTJS_TS,
         probe_profile="nextjs_next_start",

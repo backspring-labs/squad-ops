@@ -82,7 +82,6 @@ def _jsx(body: str) -> str:
         '<Navigate to="/runs" replace />',
         '<a href="/api/runs">raw</a>',
         "<a href={`/api/runs/${run.id}/export`}>export</a>",
-        '<a href="/favicon.ico">icon</a>',
         # built from data: the code doesn't write the address
         "<Link to={run.url}>data</Link>",
         "<Link to={`${q}`}>data</Link>",
@@ -190,6 +189,55 @@ async def _evaluate(content: str | None, tmp_path: Path, path="src/App.jsx", **p
         target.write_text(content, encoding="utf-8")
     check = get_check("page_links_declared")
     return await check.evaluate({"file": path, **params}, tmp_path, stack=None)
+
+
+@pytest.mark.parametrize(
+    ("stack", "file", "address"),
+    [
+        ("fullstack_fastapi_react", "frontend/public/favicon.ico", '"/favicon.ico"'),
+        ("fullstack_fastapi_react", "frontend/public/docs/report.pdf", '"/docs/report.pdf?v=2"'),
+        ("fullstack_fastapi_react", "frontend/public/docs/report.pdf", "`/docs/${run.id}.pdf`"),
+        ("nextjs_ts", "app/favicon.ico", '"/favicon.ico"'),
+        ("nextjs_ts", "app/robots.txt", '"/robots.txt"'),
+    ],
+)
+async def test_a_link_to_a_file_passes_only_where_the_stack_serves_that_file(
+    stack, file, address, tmp_path
+):
+    """Bug caught: a link to a file nobody wrote, passed because it ends like a file name."""
+    manifest = InterfaceManifest.from_yaml(_MANIFESTS[stack].read_text(encoding="utf-8"))
+    declared = declared_page_paths(manifest)
+    page = _jsx(f"<a href={{{address}}}>x</a>")
+
+    absent = await _evaluate(page, tmp_path, **declared)
+    (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / file).write_text("x", encoding="utf-8")
+    present = await _evaluate(page, tmp_path, **declared)
+
+    assert (absent.status, present.status) == ("failed", "passed")
+
+
+@pytest.mark.parametrize(
+    ("stack", "file", "address"),
+    [
+        # a file elsewhere in the tree is not one the app serves
+        ("fullstack_fastapi_react", "frontend/src/report.pdf", "/report.pdf"),
+        ("fullstack_fastapi_react", "frontend/public/docs/report.pdf", "/report.pdf"),
+        # the Next image ships no public/
+        ("nextjs_ts", "public/report.pdf", "/report.pdf"),
+        ("nextjs_ts", "app/runs/page.tsx", "/page.tsx"),
+    ],
+)
+async def test_a_file_the_app_does_not_serve_makes_no_link_right(stack, file, address, tmp_path):
+    manifest = InterfaceManifest.from_yaml(_MANIFESTS[stack].read_text(encoding="utf-8"))
+    (tmp_path / file).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / file).write_text("x", encoding="utf-8")
+
+    outcome = await _evaluate(
+        _jsx(f'<a href="{address}">x</a>'), tmp_path, **declared_page_paths(manifest)
+    )
+
+    assert outcome.status == "failed"
 
 
 async def test_the_refusal_names_the_file_the_address_and_every_declared_route(tmp_path):

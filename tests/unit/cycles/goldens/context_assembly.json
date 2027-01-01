@@ -69,6 +69,9 @@
     "/",
     "/create",
     "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
    ]
   },
   "error_contract": [
@@ -151,6 +154,9 @@
     "/",
     "/create",
     "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
    ]
   },
   "error_contract": [
@@ -292,6 +298,9 @@
     "/",
     "/create",
     "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
    ]
   },
   "frozen_surface": [

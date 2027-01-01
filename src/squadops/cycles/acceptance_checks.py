@@ -61,7 +61,7 @@ from squadops.cycles.acceptance_check_spec import (
 from squadops.cycles.container_packaging import packaging_findings
 from squadops.cycles.fill_slot_integrity import signature_divergences
 from squadops.cycles.luau_compile_check import LUNE, LuneFailed, LuneUnavailable, read_compile
-from squadops.cycles.page_links import read_page_links, unmatched_links
+from squadops.cycles.page_links import read_page_links, served_files, unmatched_links
 from squadops.cycles.source_termination import (
     SCANNABLE_EXTENSIONS,
     check_termination,
@@ -2420,7 +2420,13 @@ class PageLinksDeclaredCheck(BaseCheck):
             return CheckOutcome.skipped(reason="page_unread", file=rel)
 
         endpoints = [str(e) for e in params.get("endpoints") or ()]
-        unmatched = unmatched_links(links, routes, endpoints)
+        served = [str(s) for s in params.get("served") or ()]
+        try:
+            at = [_safe_resolve(path, workspace_root) for path in served]
+        except _SafetyError as exc:
+            return CheckOutcome.error(reason=exc.reason)
+        files = served_files(at)
+        unmatched = unmatched_links(links, routes, endpoints, files)
         if not unmatched:
             return CheckOutcome.passed(file=rel, findings=[])
         declared = ", ".join(routes)
@@ -2428,7 +2434,9 @@ class PageLinksDeclaredCheck(BaseCheck):
         return CheckOutcome.failed(
             reason=(
                 f"{rel} links to {len(unmatched)} address(es) no declared route serves "
-                f"({written}). The declared page routes are: {declared}."
+                f"({written}). The declared page routes are: {declared}. An <a href> may also "
+                "name a declared API endpoint, or a file that is present where the app serves "
+                f"files from ({', '.join(served) or 'this app serves none'})."
             ),
             file=rel,
             findings=[

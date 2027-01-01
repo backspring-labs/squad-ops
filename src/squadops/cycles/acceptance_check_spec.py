@@ -1294,8 +1294,8 @@ CHECK_SPECS: dict[str, CheckSpec] = {
         name=CHECK_PAGE_LINKS,
         applicable_extensions=frozenset({".jsx", ".tsx", ".js", ".ts"}),
         required_params=frozenset({"file"}),
-        optional_params=frozenset({"routes", "endpoints"}),
-        param_types={"file": str, "routes": list, "endpoints": list},
+        optional_params=frozenset({"routes", "endpoints", "served"}),
+        param_types={"file": str, "routes": list, "endpoints": list, "served": list},
         path_params=frozenset({"file"}),
         framework_injected=True,
         injection_scope=INJECTION_SCOPE_PAGE,
@@ -1304,13 +1304,14 @@ CHECK_SPECS: dict[str, CheckSpec] = {
             "file": "frontend/src/views/RunListView.jsx",
             "routes": ["/", "/create", "/runs/{run_id}"],
             "endpoints": ["/api/runs"],
+            "served": ["frontend/public/"],
         },
         notes=(
             "#3935: every address a page writes out (`<Link>`, `<NavLink>`, `<Navigate>`, "
             "`<a href>`, `navigate`, `router.push`/`replace`, `redirect`) is one of the "
             "manifest's declared page routes. A written part never fills a route's "
             "parameter, a part built from data is not judged, and an `<a href>` may also "
-            "name a declared endpoint or a served file. Bound by the planner on each page "
+            "name a declared endpoint or a file present where the stack serves files. Bound by the planner on each page "
             "file a task writes and injected on every one a task or a repair emits; never "
             "authored. Skips, saying why, where no routes are declared or the file can't be "
             "read."

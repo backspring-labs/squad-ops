@@ -10,6 +10,9 @@ Nothing is guessed. An address the code does not write out (a variable, a prop, 
 result, or ``/`` followed by data alone) is not judged, and neither is another site, a relative
 address or a fragment. A query, a fragment and a trailing slash are dropped before matching.
 
+An ``<a href>`` is also right when it names a declared API endpoint, or a file that is present where
+the stack serves files from (``served_asset_paths``). A name that only looks like a file is neither.
+
 tree-sitter reads the file, in the contained worker of :mod:`squadops.cycles.structural_jsx`.
 """
 
@@ -18,10 +21,12 @@ from __future__ import annotations
 import fnmatch
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from squadops.cycles.structural_jsx import _first_error, _grammar_for, _in_worker, _parser
 from squadops.stacks.route_paths import PathSegment, path_segments
+from squadops.stacks.scaffold import served_asset_paths_for
 
 #: Stands for one part of an address that is built from data. No source text holds a NUL.
 DATA = "\x00"
@@ -202,11 +207,26 @@ def _address(node: Any) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def served_files(served: Sequence[Path]) -> tuple[tuple[str, ...], ...]:
+    """The address parts of each file present at ``served``, a stack's paths resolved in a tree."""
+    found: list[tuple[str, ...]] = []
+    for at in served:
+        if at.is_file():
+            found.append((at.name,))
+        else:
+            found.extend(p.relative_to(at).parts for p in at.rglob("*") if p.is_file())
+    return tuple(found)
+
+
 def unmatched_links(
-    links: Sequence[PageLink], routes: Sequence[str], endpoints: Sequence[str] = ()
+    links: Sequence[PageLink],
+    routes: Sequence[str],
+    endpoints: Sequence[str] = (),
+    files: Sequence[tuple[str, ...]] = (),
 ) -> tuple[PageLink, ...]:
     """The links that name no declared page. ``<a href>`` may also name a declared API endpoint,
-    or a file the app serves."""
+    or one of ``files``, the files the app serves. An address that merely looks like a file
+    names nothing."""
     pages = [path_segments(r) for r in routes]
     apis = [path_segments(e) for e in endpoints]
     wrong: list[PageLink] = []
@@ -216,7 +236,9 @@ def unmatched_links(
             continue
         if any(_matches(parts, page) for page in pages):
             continue
-        if link.anchor and (_is_file(parts) or any(_matches(parts, api) for api in apis)):
+        if link.anchor and (
+            any(_matches(parts, api) for api in apis) or any(_names(parts, file) for file in files)
+        ):
             continue
         wrong.append(link)
     return tuple(wrong)
@@ -258,20 +280,23 @@ def _part_matches(part: str, segment: PathSegment) -> bool:
     return fnmatch.fnmatchcase(segment.name, pattern)
 
 
+def _names(parts: tuple[str, ...], file: tuple[str, ...]) -> bool:
+    """Whether the address names ``file``. Data may choose among files that are there."""
+    if len(parts) != len(file):
+        return False
+    return all(
+        fnmatch.fnmatchcase(name, "*".join(_glob_literal(piece) for piece in part.split(DATA)))
+        for part, name in zip(parts, file, strict=True)
+    )
+
+
 def _glob_literal(text: str) -> str:
     return "".join(f"[{c}]" if c in "*?[" else c for c in text)
 
 
-def _is_file(parts: tuple[str, ...]) -> bool:
-    if not parts:
-        return False
-    stem, dot, extension = parts[-1].rpartition(".")
-    return bool(dot and stem and extension.isalnum())
-
-
 def declared_page_paths(interface_manifest: Any) -> dict[str, list[str]]:
-    """``{"routes": [...], "endpoints": [...]}`` as ``interface_manifest`` declares them, or
-    ``{}`` where it declares no page route — there is then nothing to judge a link against."""
+    """``{"routes": [...], "endpoints": [...], "served": [...]}``: what ``interface_manifest``
+    declares and where its stack serves files from, or ``{}`` where it declares no page route — there is then nothing to judge a link against."""
     frontend = getattr(interface_manifest, "frontend", None)
     routes = [route.path for route in getattr(frontend, "routes", None) or ()]
     if not routes:
@@ -280,4 +305,5 @@ def declared_page_paths(interface_manifest: Any) -> dict[str, list[str]]:
     base = getattr(api, "base_path", None) or ""
     # one path per place, whatever methods it answers
     endpoints = list(dict.fromkeys(base + e.path for e in getattr(api, "endpoints", None) or ()))
-    return {"routes": routes, "endpoints": endpoints}
+    served = list(served_asset_paths_for(getattr(interface_manifest, "stack", "")))
+    return {"routes": routes, "endpoints": endpoints, "served": served}
