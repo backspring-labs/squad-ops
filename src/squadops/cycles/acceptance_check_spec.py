@@ -66,7 +66,11 @@ INJECTION_SCOPE_RECIPE = "recipe"
 #: Each emitted JS/TS suite file (``JS_SUITE_SUFFIXES``, the harness's own vocabulary):
 #: a check whose rules only mean something for a test, not for the source it tests (#1022).
 INJECTION_SCOPE_SUITE = "suite"
-INJECTION_SCOPES = frozenset({INJECTION_SCOPE_FILE, INJECTION_SCOPE_RECIPE, INJECTION_SCOPE_SUITE})
+#: Each emitted JS/TS file that isn't a suite: a rule about the product's own source (#3935).
+INJECTION_SCOPE_PAGE = "page"
+INJECTION_SCOPES = frozenset(
+    {INJECTION_SCOPE_FILE, INJECTION_SCOPE_RECIPE, INJECTION_SCOPE_SUITE, INJECTION_SCOPE_PAGE}
+)
 
 
 @dataclass(frozen=True)
@@ -567,6 +571,7 @@ CHECK_ADDITIVE_CONTAINMENT = "additive_containment"
 # promised. Plan-time injected per suite file with the inventory as self-contained
 # params, the way the contract-assertion and kind gates are (#629, #1153).
 CHECK_DOM_ANCHOR_QUERIES = "dom_anchor_queries"
+CHECK_PAGE_LINKS = "page_links_declared"
 # #668, the data-fetch half: a suite's mock of the frozen API client honours the client's
 # declared surface — its imports and mock factory name only what the client exports, an
 # assertion on the call matches its signature, and a stub beneath the client sees the
@@ -697,6 +702,11 @@ DECLARED_COVERAGE_GAPS: dict[str, dict[str, str]] = {
         "on the frontend's four. No emission in them is checked less for this check's "
         "not reading it.",
     ),
+    CHECK_PAGE_LINKS: dict.fromkeys(
+        (".py",),
+        "A Python file draws no page and holds no link a browser follows; the pages of "
+        "both stacks are .jsx, .tsx, .js or .ts.",
+    ),
     CHECK_DOM_ANCHOR_QUERIES: dict.fromkeys(
         (".py",),
         "A pytest suite exercises HTTP endpoints through TestClient and renders no DOM; "
@@ -737,7 +747,8 @@ def framework_file_scoped_checks() -> dict[str, frozenset[str]]:
         name: spec.applicable_extensions
         for name, spec in CHECK_SPECS.items()
         if spec.framework_injected
-        and spec.injection_scope in (INJECTION_SCOPE_FILE, INJECTION_SCOPE_SUITE)
+        and spec.injection_scope
+        in (INJECTION_SCOPE_FILE, INJECTION_SCOPE_SUITE, INJECTION_SCOPE_PAGE)
         and spec.required_params == frozenset({"file"})
         and spec.applicable_extensions
     }
@@ -1273,6 +1284,39 @@ CHECK_SPECS: dict[str, CheckSpec] = {
             "(#668: fay-14's suite made zero anchor queries in every version)."
         ),
         failure_ownership=OWNERSHIP_SUITE,
+        qa_available=True,
+        signature_participation=True,
+        outcome_contribution=True,
+        replayable=True,
+        blocking_default="error",
+    ),
+    CHECK_PAGE_LINKS: CheckSpec(
+        name=CHECK_PAGE_LINKS,
+        applicable_extensions=frozenset({".jsx", ".tsx", ".js", ".ts"}),
+        required_params=frozenset({"file"}),
+        optional_params=frozenset({"routes", "endpoints", "served"}),
+        param_types={"file": str, "routes": list, "endpoints": list, "served": list},
+        path_params=frozenset({"file"}),
+        framework_injected=True,
+        injection_scope=INJECTION_SCOPE_PAGE,
+        repair_gate=True,
+        example={
+            "file": "frontend/src/views/RunListView.jsx",
+            "routes": ["/", "/create", "/runs/{run_id}"],
+            "endpoints": ["/api/runs"],
+            "served": ["frontend/public/"],
+        },
+        notes=(
+            "#3935: every address a page writes out (`<Link>`, `<NavLink>`, `<Navigate>`, "
+            "`<a href>`, `navigate`, `router.push`/`replace`, `redirect`) is one of the "
+            "manifest's declared page routes. A written part never fills a route's "
+            "parameter, a part built from data is not judged, and an `<a href>` may also "
+            "name a declared endpoint or a file present where the stack serves files. Bound by the planner on each page "
+            "file a task writes and injected on every one a task or a repair emits; never "
+            "authored. Skips, saying why, where no routes are declared or the file can't be "
+            "read."
+        ),
+        failure_ownership=OWNERSHIP_PRODUCT,
         qa_available=True,
         signature_participation=True,
         outcome_contribution=True,

@@ -43,8 +43,8 @@ from squadops.capabilities.context_assembly import (
     ContentsOverLimit,
     ContentsUnavailable,
     dispatch_artifact_filter_spec,
+    envelope_surface_fragments,
     get_context_contract,
-    manifest_surface_fragments,
     prior_slot_failures,
     retake_suite_files,
     wrapup_evidence_applies,
@@ -3553,7 +3553,7 @@ class DispatchedFlowExecutor(FlowExecutionPort):
         # sets (error contract, model surface, testid inventory) for task types
         # that author into scaffold fill slots. Data only; prose lives in
         # managed prompt assets.
-        extra_inputs.update(manifest_surface_fragments(contract, interface_manifest))
+        extra_inputs.update(envelope_surface_fragments(contract, interface_manifest))
 
         if contract.artifact_filter is not None:
             if contract.artifact_landing == LANDING_PRIOR_OUTPUTS:

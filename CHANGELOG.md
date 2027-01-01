@@ -5,6 +5,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A build whose page links to an address no route declares is no longer accepted** (#3935). Every page and component file a
+  task or a repair writes has its links read against the run's declared routes, and the refusal names the file, the address
+  as written and the declared routes.
+  - A part of an address that is written out in the code can't fill a route's parameter: `/runs/latest` isn't `/runs/:id`.
+  - An `<a href>` may also name a declared API endpoint, or a file that is present where the app serves files from.
+  - An address built from data, another site, `mailto:` and a fragment alone aren't judged. A file that can't be read is
+    reported as unread, never as passed.
+
 ### Security
 - **The evaluator image's `ws` moves from 7.5.14 to 7.5.16 and from 8.23.1 to 8.23.4** (#3938, GHSA-rx28-c24h-x234,
   GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w). The evaluator's tag is now `-16`, so the next deploy
