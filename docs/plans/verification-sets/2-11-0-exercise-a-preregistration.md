@@ -60,7 +60,7 @@ through documented interfaces, with no act by a lane.
 | A pause it planned itself doesn't set the Campaign aside for the owner. Today a timer that sees the pause first does that, and its broker then refuses the resume | Not written | The same. The supervisor may lift its own pause for 15 minutes, and after that it goes to the owner |
 | A fixed command that sends §6's requests under its own clients. Only the broker's account can read their keys, so it is part of the broker | Not written | The same. It runs on a test Campaign that escalated before its first cycle |
 | A closing report with §8's nine parts | Most of them aren't produced yet | The same. It is published by itself when a Campaign closes |
-| A guided rehearsal of those four on the rehearsal copy, with lanes helping, before the attempt. One token is let lapse in it, which is what the matrix's row 21 asks a guided run for | Waits for the four | Not started. It waits for the two definitions, a window, and the role that the owner takes off the client that sends rulings (#2760). The application build at the end of batch 3 (#3940) is practice for a part of it: the launch, the check before the approval, the rulings, one pause and the report |
+| A guided rehearsal of those four on the rehearsal copy, with lanes helping, before the attempt. One token is let lapse in it, which is what the matrix's row 21 asks a guided run for | Waits for the four | Not started. It waits for the two definitions, a window, and the role that the owner takes off the client that sends rulings (#2760). The application build at the end of batch 3 (#3940) is practice for a part of it: the launch, the check before the approval, the rulings and the report. That build had no pause (§3), so the rehearsal includes the planned one |
 
 The first four change what the operator may do, or what the owner reads, so the owner approves each in the operator's
 repository first. Each lands by that repository's own review.
@@ -108,6 +108,7 @@ them since 2026-11-20, 13 of which ended in success.
 | A ruling's bound | 30 minutes |
 | Repairs and retries for the increment | 1 each |
 | Proposal revisions, and rejected proposals in a row | 2 each |
+| Retries of a failed proposal run | 1 |
 | Unaccepted increments | 1 |
 | Launch attempts | 3, five minutes apart |
 | Plan gate | `tier` |
@@ -116,9 +117,17 @@ them since 2026-11-20, 13 of which ended in success.
 **How long it takes.** The 16 successful one-increment Campaigns of this product in the same period took 15 to 43
 minutes, 35 at the median, with one to three rulings each.
 
-**One planned pause.** While the counted Campaign's first proposal waits at the gate, the operator pauses it and
-resumes its own pause, once. Nothing runs at that moment, so it costs no work, and it shows row 9 on a live Campaign.
-The proposal still waits afterwards and is then ruled on.
+**One planned pause.** Once, at a moment it chooses while the counted Campaign is live, the operator pauses it and
+resumes its own pause. It shows row 9 on a live Campaign and costs no work: the running cycle goes on, and if it ends
+during the pause, its decision waits for the resume.
+
+*Changed on 2027-01-01, before the definitions were approved.* The pause was tied to the first proposal's wait at the
+gate. On that day's practice build (#3940) the wait was 2 minutes, because the operator's review and ruling run without
+a turn of its supervising role, and no pause was made. The new form was tried that day on the deploy's commit
+(`b55bee2c8`), on the runtime's own code and not on a live Campaign: a pause while calibrating and one while building
+each return to where they were, and a calibration that ends during the pause is promoted and decided once, after the
+resume. This pause doesn't show that a waiting ruling holds during one. That was seen live on 2026-11-02 and
+2026-11-10, on earlier releases (`cmp_b498332d326e028682987379`, `cmp_056721e622e2`).
 
 ## 4. Who does what
 
@@ -191,8 +200,8 @@ attempt and is filed as a security defect.
   text is for that repository's own tests, because trying it needs the owner's signature.
 - **What was tried for the first version, on 2026-12-23, on main's code (`4c81e639b`) and not on the deploy:** tests 1
   to 3 asked of the runtime's own app under the operator's two roles; test 5's two halves (an absent worker escalates at
-  the first attempt; the resume is refused, recorded and moves nothing); and §3's planned pause. Each answered as
-  this file says.
+  the first attempt; the resume is refused, recorded and moves nothing); and §3's planned pause, which was then the one
+  at the gate. Each answered as this file says.
 
 ## 7. The readings
 
