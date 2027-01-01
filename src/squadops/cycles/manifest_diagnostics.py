@@ -153,6 +153,7 @@ def _entity_detail(manifest: Any) -> dict[str, Any]:
 def _route_detail(manifest: Any) -> dict[str, Any]:
     return {
         r.path: f"view={r.view} testids={','.join(sorted(r.testids)) or '-'}"
+        + (f" redirects_to={r.redirects_to}" if r.redirects_to else "")
         for r in manifest.frontend.routes
     }
 

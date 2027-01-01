@@ -970,6 +970,9 @@ def _contract_lines(
 
 def _page_stub(route: Any) -> str:
     view = getattr(route, "view", None) or "Page"
+    redirects_to = getattr(route, "redirects_to", "")
+    if redirects_to:
+        return _redirect_page_stub(view, redirects_to)
     testids = list(getattr(route, "testids", ()) or ())
     anchors = "\n".join(f"      {{/* required anchor: {t} */}}" for t in testids)
     return f"""// FILL SLOT. Render this route's view. Every declared testid below must appear as a
@@ -985,6 +988,27 @@ export default function {view}() {{
 {anchors}
     </main>
   )
+}}
+"""
+
+
+def _redirect_page_stub(view: str, target: str) -> str:
+    """SIP-0109 §24fw: the page of a route that ``redirects_to`` another is seeded as a working
+    redirect. It is still a fill slot. ``useRouter`` rather than ``redirect()``: it is what the
+    frontend suite's ``next/navigation`` mock carries."""
+    return f"""// FILL SLOT. The interface manifest declares that this route redirects to {target}.
+// Keep it doing so: the page is judged on what that route shows.
+'use client'
+
+import {{ useEffect }} from 'react'
+import {{ useRouter }} from 'next/navigation'
+
+export default function {view}() {{
+  const router = useRouter()
+  useEffect(() => {{
+    router.replace('{target}')
+  }}, [router])
+  return null
 }}
 """
 

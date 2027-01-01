@@ -6,6 +6,11 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- **A page declared to redirect is judged on the page it sends the reader to** (#3876). A route in the interface manifest
+  may declare `redirects_to: <path>`. It is held when its page shows the root of the route it names and broken when it
+  shows anything else, and the seeded view already redirects. Before this, an app whose home page redirected was judged
+  broken. The authoring gate refuses a target that is undeclared, the route itself, another redirect or a path with a
+  parameter, and anchors on the redirecting route. A manifest that doesn't use the field keeps its hash and its files.
 - **A build whose page links to an address no route declares is no longer accepted** (#3935). Every page and component file a
   task or a repair writes has its links read against the run's declared routes, and the refusal names the file, the address
   as written and the declared routes.

@@ -413,9 +413,18 @@ VERIFIER_BUNDLE_ARTIFACT_TYPE = "verifier_bundle"
 
 
 def declared_routes(manifest: Any) -> dict[str, tuple[str, ...]]:
-    """Each client route the manifest declares, with the test ids its page must render (§8.3)."""
+    """Each client route the manifest declares, with the test ids its page must render (§8.3).
+
+    A route that declares ``redirects_to`` renders its target's root anchor (§24fw, #3876): the one
+    place that resolves it, so every reader judges it alike. The target's other ids aren't its."""
     frontend = getattr(manifest, "frontend", None)
-    return {r.path: tuple(r.testids) for r in (getattr(frontend, "routes", None) or ())}
+    routes = tuple(getattr(frontend, "routes", None) or ())
+    declared = {r.path: tuple(r.testids) for r in routes}
+    for route in routes:
+        target = getattr(route, "redirects_to", "")
+        if target:
+            declared[route.path] = declared.get(target, ())[:1]
+    return declared
 
 
 def increment_evaluation_inputs(

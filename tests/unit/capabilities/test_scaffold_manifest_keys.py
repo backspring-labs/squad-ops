@@ -27,7 +27,13 @@ _ENDPOINT = {
     "order": {"field": "kind", "direction": "desc"},
     "query": {"page": "integer"},
 }
-_ROUTE = {"path": "/things", "view": "ThingsView", "purpose": "list things", "testids": ["things"]}
+_ROUTE = {
+    "path": "/things",
+    "view": "ThingsView",
+    "purpose": "list things",
+    "testids": ["things"],
+    "redirects_to": "/elsewhere",
+}
 _SHAPE = {"required": ["name"], "optional": ["note"], "values": {"kind": ["a", "b"]}}
 _FIELD = {"name": "kind", "type": "str", "required": False, "generated": True, "default": "a"}
 _CODE = {"http": 422, "message": "That thing is not valid."}

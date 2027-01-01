@@ -728,6 +728,8 @@ def _app_jsx(manifest: InterfaceManifest) -> str:
 
 
 def _view_stub(route: Route) -> str:
+    if route.redirects_to:
+        return _redirect_view_stub(route)
     purpose = route.purpose or route.view
     # #659: the root anchor is stamped on the stub container so it exists from
     # the bare skeleton onward; the fill inherits it in place. The full anchor
@@ -747,6 +749,22 @@ def _view_stub(route: Route) -> str:
         f"  // TODO: {purpose}\n"
         f"{anchor_comment}"
         f"  return <div{root_attr}>{route.view}</div>\n"
+        "}\n"
+    )
+
+
+def _redirect_view_stub(route: Route) -> str:
+    """SIP-0109 §24fw: the view of a route that ``redirects_to`` another is seeded as a working
+    redirect. It is still a fill slot."""
+    target = _router_path(route.redirects_to)
+    return (
+        "// Scaffold-owned slot: the default export name and file path are fixed by the\n"
+        f"// interface manifest, which declares that this route redirects to {route.redirects_to}.\n"
+        "// Keep it doing so: the page is judged on what that route shows.\n"
+        "import { Navigate } from 'react-router-dom'\n"
+        "\n"
+        f"export default function {route.view}() {{\n"
+        f'  return <Navigate to="{target}" replace />\n'
         "}\n"
     )
 
