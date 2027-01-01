@@ -450,6 +450,21 @@ class TestDuplicateProbeCode:
             "participant_already_checked_in"
         )
 
+    def test_each_word_of_the_action_is_matched_in_turn(self):
+        probes = _join_probes(["participant_already_checked_in"], path="/runs/{run_id}/check_in")
+        assert probes["vc-probe-runs-check-in-duplicate"]["expect"]["error_code"] == (
+            "participant_already_checked_in"
+        )
+
+    @pytest.mark.parametrize(
+        "code",
+        ["participant_already_checked_out", "participant_already_checked"],
+        ids=["another-second-word", "a-word-missing"],
+    )
+    def test_a_code_without_every_word_of_the_action_derives_none(self, code):
+        probes = _join_probes([code], path="/runs/{run_id}/check_in")
+        assert "vc-probe-runs-check-in-duplicate" not in probes
+
     def test_a_repeat_code_that_is_not_a_409_derives_no_duplicate_probe(self):
         raw = _raw()
         raw["api"]["error_contract"]["codes"]["duplicate_participant"]["http"] = 422

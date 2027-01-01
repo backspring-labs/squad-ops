@@ -464,12 +464,19 @@ def _says_already_done(code: str, action: str) -> bool:
     A declared error is a code, a status and a message, so the name is the only thing that marks
     the refusal of a repeated request. ``duplicate`` or ``exists`` as a word says it, and so does
     ``already`` followed by the action's own name (``participant_already_joined`` on ``/join``).
-    ``already`` alone doesn't: ``run_already_full`` refuses for another reason."""
+    ``already`` alone doesn't: ``run_already_full`` refuses for another reason.
+
+    The action's name is split on ``_`` like the code's, and the words after ``already`` must
+    start with the action's words, one for one and in order
+    (``participant_already_checked_in`` on ``/check_in``)."""
     words = code.split("_")
     if "duplicate" in words or "exists" in words:
         return True
+    action_words = action.split("_")
     return any(
-        word == "already" and "_".join(words[index + 1 :]).startswith(action)
+        word == "already"
+        and len(words[index + 1 :]) >= len(action_words)
+        and all(map(str.startswith, words[index + 1 :], action_words))
         for index, word in enumerate(words)
     )
 
