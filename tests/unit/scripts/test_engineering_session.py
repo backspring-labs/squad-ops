@@ -389,7 +389,7 @@ def host(places, monkeypatch):
     monkeypatch.setattr(root_steps, "end_processes", lambda: None)
     monkeypatch.setattr(root_steps, "the_accounts_processes", list)
     monkeypatch.setattr(root_steps, "load_network_rules", lambda: None)
-    monkeypatch.setattr(root_steps, "image_being_built", lambda: False)
+    monkeypatch.setattr(root_steps, "is_up", lambda unit: False)
     # As setup.sh installs it: these files in one folder, and nothing else of the repository.
     monkeypatch.setattr(root_steps, "PROGRAMS", places / "opt")
     (places / "opt").mkdir()
@@ -698,9 +698,9 @@ def test_no_answer_about_the_image_is_not_a_no(tmp_path, monkeypatch, systemctl,
 
     if built is None:
         with pytest.raises(root_steps.Refused, match="doesn't say"):
-            root_steps.image_being_built()
+            root_steps.is_up(layout.IMAGE_UNIT)
     else:
-        assert root_steps.image_being_built() is built
+        assert root_steps.is_up(layout.IMAGE_UNIT) is built
 
 
 @pytest.mark.parametrize("unit", [layout.UNIT, layout.IMAGE_UNIT])
@@ -710,6 +710,48 @@ def test_each_program_that_root_runs_enters_the_hosts_own_view(unit):
 
     assert steps
     assert all(step.startswith("/usr/bin/nsenter --target 1 --mount -- ") for step in steps)
+
+
+def test_a_start_that_was_refused_for_the_image_leaves_an_earlier_session_alone(host, monkeypatch):
+    """Bug caught: the host went down in a session, an open is refused beside the image's building, and the closing
+    step that follows settles the old session: it ends the account's processes and clears the folder."""
+    _request(host)
+    assert root_steps.before() == 0
+    building = host.at / "work" / "image"
+    building.mkdir(parents=True)
+    monkeypatch.setattr(root_steps, "is_up", lambda unit: unit == layout.IMAGE_UNIT)
+    _request(host)
+
+    assert (root_steps.before(), root_steps.after()) == (1, 0)
+
+    assert _refusal(host) == "the clean image is being built"
+    assert building.exists()
+    assert (host.at / "records" / "open.json").exists()  # the next session settles it
+
+
+def test_an_image_isnt_built_beside_a_session_and_settles_an_old_one(host, monkeypatch):
+    """Bug caught: the image's unit is started while somebody has a session, and clears their machine away."""
+    _request(host)
+    assert root_steps.before() == 0
+    machine = host.at / "work" / "machine"
+    machine.mkdir(parents=True)
+
+    monkeypatch.setattr(root_steps, "is_up", lambda unit: unit == layout.UNIT)
+    assert root_steps.before_image() == 1
+    assert machine.exists()
+
+    monkeypatch.setattr(root_steps, "is_up", lambda unit: False)
+    assert root_steps.before_image() == 0
+    assert not machine.exists()
+    assert not (host.at / "records" / "open.json").exists()
+
+
+def test_an_image_isnt_kept_while_something_of_its_building_runs(host, monkeypatch):
+    """Bug caught: a process that outlived the building looks through the step that copies the image."""
+    monkeypatch.setattr(root_steps, "the_accounts_processes", lambda: [4711])
+
+    assert root_steps.keep_image() == 1
+    assert not (host.at / "image" / "clean.qcow2.new").exists()
 
 
 # -- what is installed agrees with itself ----------------------------------------------------------

@@ -532,7 +532,12 @@ The owner approved the installation and its proof, and ran them. 307 of 308 atte
    second. The installation now leaves a package that is there as it is, and restarts nothing.
 3. **Root's steps had the account's view of the files.** systemd hides what the unit hides from them too, although they run with
    every right. So root couldn't ask systemd whether the clean image was being built, and took no answer as a no: a session that
-   was opened meanwhile would have deleted it. This was found by reading, while the first correction was tried. Root's programs now enter the host's
-   own view first, no answer is a refusal, and the proof opens a session beside the building of an image.
+   was opened meanwhile would have deleted it. This was found by reading, while the first correction was tried. Root's programs
+   now enter the host's own view first, and no answer is a refusal.
+4. **A session and the building of the image now keep each other out.** A reader who hadn't written the corrections found that a
+   refused `open` still cleared the folder when an earlier session wasn't settled, and that only `setup.sh` looked for a session
+   before an image was built. Each unit now asks for the other as its first step, and a refused start settles nothing. The proof
+   tries both ways. The reader also found that what was left running after the building could have looked through the step that
+   keeps the image. It is ended first.
 
 **Who ruled it:** the implementer, from the proof's record on the host. Neither changes what the owner accepted.

@@ -55,7 +55,7 @@ jobs:
           running >/tmp/before
           sudo "$SETUP" install --watchdog runner
           running >/tmp/after
-          restarted="$(join /tmp/before /tmp/after | awk '$2 != $3 {print $1}')"
+          restarted="$(join -a 1 /tmp/before /tmp/after | awk '$2 != $3 {print $1}')"
           [ -z "$restarted" ] || { echo "the installation restarted: $restarted"; exit 1; }
           sudo systemctl start ssh
           # A hosted runner is smaller than the host the settings are for.
