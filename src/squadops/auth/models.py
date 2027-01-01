@@ -64,6 +64,9 @@ class Role:
     # deploy service to be scanned, and fetches the file that was. It reads what the records are made
     # from as a viewer, and can't publish.
     RELEASE_PREPARER = "release-preparer"
+    # SIP-0120 §3.6, SIP-0109 §24fx (#3913): the host's side of an engineering session, which tells the
+    # runtime that one opens or closes, and does nothing else there.
+    ENGINEERING_HOST = "engineering-host"
 
 
 class Scope:
@@ -129,6 +132,11 @@ class Scope:
     # and record a deploy record's verification (SIP-0119 §6.2). The deploy service's; and admin's,
     # so that the owner can release a hold that nothing else will.
     BOX_DEPLOY = "box:deploy"
+    # SIP-0109 §24fx, SIP-0120 §3.6 (#3913): say that an engineering session opens and closes. The host's
+    # side alone, and not admin's: only the host knows whether its machine is gone, a session closed by
+    # anybody else lets a counted Campaign launch beside one that runs, and one that nobody closes ends
+    # by its own time.
+    BOX_ENGINEERING = "box:engineering"
     # SIP-0119 §3.2, §3.3: read the deploys; ask for one; verify one; authorize one. **No route of
     # the runtime asks for any of the four.** They are the deploy service's own, which is a process
     # of its own, and they are declared here because every role and scope of the realm is. The admin
@@ -266,6 +274,11 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
         {
             Scope.RELEASE_FILES_SUBMIT,
             Scope.RELEASE_FILES_READ,
+        }
+    ),
+    Role.ENGINEERING_HOST: frozenset(
+        {
+            Scope.BOX_ENGINEERING,
         }
     ),
 }
