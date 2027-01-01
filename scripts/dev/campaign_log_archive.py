@@ -74,7 +74,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from checkouts import main_checkout  # noqa: E402
 from deploy_secrets import (  # noqa: E402
     MIN_SECRET_LEN,
-    PATTERNS,
     Container,
     DeployUnreadable,
     Secret,
@@ -83,6 +82,7 @@ from deploy_secrets import (  # noqa: E402
     split_public,
     tracked_files_with,
 )
+from secret_patterns import PATTERNS  # noqa: E402
 
 from adapters.telemetry.langfuse.redaction import StandardRedaction  # noqa: E402
 

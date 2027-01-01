@@ -1,0 +1,21 @@
+# What the owner sets once for engineering sessions (SIP-0120 §3.5, §3.6).
+# setup.sh installs it as /etc/squadops-test-copy/config.toml, which only an administrator can write.
+
+longest_hours = 12
+
+[machine]
+memory_gib = 12      # squadops-test-session.service caps the machine and QEMU's own share together
+processors = 6
+disk_gb = 40
+
+[host]
+# `open` refuses below these. Memory: the machine's 12, the 24 under which the memory watchdog acts on
+# swap, and 4 to spare. Disk: the box's floor of 150 GB, and 60 for the machine, its logs and evidence.
+memory_available_gib = 40
+disk_free_gb = 210
+
+[runtime]
+# The box's record of an open session (SIP-0109). The client's id and secret are in runtime.json,
+# beside this file, which only root can read.
+url = "http://127.0.0.1:8001"
+token_url = "http://127.0.0.1:8180/realms/squadops-local/protocol/openid-connect/token"

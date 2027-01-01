@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""The host's side of an engineering session: a throwaway machine for one builder (SIP-0120 phase 2, #3913).
+
+``setup.sh`` installs this folder as ``/opt/squadops-test-copy``, root's own. It is started four ways:
+
+    session_host.py before        by systemd, as root: lets a session open, or refuses it
+    session_host.py run           by systemd, as squadops-test: the running session
+    session_host.py after         by systemd, as root: however it ended, keeps the record and clears up
+    session_host.py gate BUILDER  by sshd, as squadops-test: one command of one builder's
+
+Standard library only, with the host's own Python. ``docs/ops/engineering_sessions.md`` says how it is used.
+"""
+# Platform: linux
+
+import sys
+from pathlib import Path
+
+# Started with -I, which leaves this folder out.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def main(argv: list[str]) -> int:
+    match argv:
+        case ["before"]:
+            import root_steps
+
+            return root_steps.before()
+        case ["after"]:
+            import root_steps
+
+            return root_steps.after()
+        case ["run"]:
+            import session
+
+            return session.main()
+        case ["gate", builder]:
+            import gate
+
+            return gate.main(builder)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
