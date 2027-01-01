@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FILES = ROOT / "infra" / "engineering-session"
 SCRIPTS = ROOT / "scripts" / "dev"
 sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "engineering_session")]
+import build_image  # noqa: E402
 import gate  # noqa: E402
 import layout  # noqa: E402
 import root_steps  # noqa: E402
@@ -658,6 +659,25 @@ def test_a_session_doesnt_open_on_a_host_without_the_memory(
             root_steps.host_has_room(config)
     else:
         root_steps.host_has_room(config)
+
+
+def test_an_image_that_wasnt_built_names_the_step_and_not_the_shutdown_after_it():
+    """Bug caught: the console ends with pages of an orderly shutdown, and they are all that is shown."""
+    console = (
+        "Get:1 http://archive.ubuntu.com noble\r\n"
+        "\x1b[1mErr:2 http://archive.ubuntu.com noble/universe docker.io\x1b[0m\r\n"
+        f"[  300.1] {build_image.FAILED} systemctl enable docker\r\n"
+        + "[  OK  ] Stopped target\r\n"
+        * 500
+    )
+
+    said = build_image.why_not(console).splitlines()
+
+    assert said[1:] == [
+        "Err:2 http://archive.ubuntu.com noble/universe docker.io",
+        f"[  300.1] {build_image.FAILED} systemctl enable docker",
+    ]
+    assert build_image.why_not("no boot device").endswith("no boot device")
 
 
 # -- what is installed agrees with itself ----------------------------------------------------------

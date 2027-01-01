@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -36,6 +37,8 @@ PACKAGES = (
 )  # fmt: skip
 DONE, FAILED = "CLEAN-IMAGE-READY", "CLEAN-IMAGE-FAILED"
 MINUTES = 30
+#: The console's lines that say what went wrong, long before its end: the step, a package, a server.
+WRONG = re.compile(rf"{FAILED}|^(?:E|Err|W):|\b(?:[Ff]ailed|[Ee]rror|timed out)\b", re.M)
 
 #: Run once in the machine, as its root. Any step that fails is the image's failure.
 STEPS = f"""
@@ -87,6 +90,13 @@ def fetch_ubuntu(folder: Path) -> tuple[Path, str]:
     return image, seen
 
 
+def why_not(console: str) -> str:
+    """The step that failed and what was said to be wrong before it, or the console's end when nothing was."""
+    plain = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[^\n -~]", "", console)
+    wrong = [line.strip()[:300] for line in plain.splitlines() if WRONG.search(line)]
+    return "the image wasn't built:\n" + ("\n".join(wrong[:40]) or plain[-3000:])
+
+
 def install(config: Config, folder: Path, disk: Path) -> str:
     """Starts the machine once, and waits until it says that it has everything."""
     seed = machine.write_seed(
@@ -100,6 +110,8 @@ def install(config: Config, folder: Path, disk: Path) -> str:
                     "lock_passwd": True,
                 }
             ],
+            # One server that is slow for a minute isn't the image's failure.
+            "apt": {"conf": 'Acquire::Retries "5";\nAcquire::http::Timeout "30";\n'},
             "package_update": True,
             "package_upgrade": True,
             "packages": list(PACKAGES),
@@ -116,7 +128,7 @@ def install(config: Config, folder: Path, disk: Path) -> str:
     until, console = time.monotonic() + MINUTES * 60, b""
     try:
         while part := qemu.stdout.read1(4096):  # type: ignore[attr-defined]
-            console = (console + part)[-20_000:]
+            console = (console + part)[-4_000_000:]
             if time.monotonic() > until:
                 raise SystemExit(f"it wasn't ready within {MINUTES} minutes")
         qemu.wait(60)
@@ -124,7 +136,7 @@ def install(config: Config, folder: Path, disk: Path) -> str:
         qemu.kill()
     text = console.decode("ascii", "replace")
     if DONE not in text:
-        raise SystemExit("the image wasn't built. The end of its console:\n" + text[-3000:])
+        raise SystemExit(why_not(text))
     return text.split(DONE, 1)[1].splitlines()[0].strip()
 
 
