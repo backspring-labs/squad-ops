@@ -232,6 +232,7 @@ NO_SHAPE: Mapping[str, str] = {
     "run_binding_holds.sections": "a list of section names, from the memory context's assembly",
     "box_lease_log.reasons": "a list of text, from the box lease",
     "box_deploy_hold_log.reasons": "a list of text, from the deploy's hold",
+    "box_engineering_session_log.reasons": "a list of text, from the engineering session",
     "project_record_events.detail": "each operation on a Project Record, its own keys",
     "project_inherited_baselines.evidence": "the baseline's capture; nothing reads it back",
     "memory_observations.evidence": "each source the observations are projected from, its own keys",

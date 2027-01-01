@@ -30,7 +30,9 @@ from squadops.campaigns.engine_reservation import (
     LIVE_CAMPAIGN_STATES,
     has_the_engine,
     refused_beside,
+    reserves,
 )
+from squadops.campaigns.engineering_session import EngineeringSession, beside_a_session
 from squadops.campaigns.models import Campaign
 from squadops.cycles.models import RunStatus
 from squadops.ports.llm.provider import LLMCapability
@@ -108,7 +110,14 @@ class BoxReader:
     async def verdict(self, campaign_id: str | None) -> LaunchVerdict:
         """Whether a cycle of ``campaign_id`` may launch now, or one outside every campaign
         (``None``): the lease read first, then every engine, then whether another campaign has the
-        engine to itself (§24fv)."""
+        engine to itself (§24fv).
+
+        For a campaign that asks for the engine to itself, an engineering session is read before all of
+        them (§24fx), as the lease is read before the engines: what the box reads beside a session that
+        the campaign waits out anyway spends none of its attempts."""
+        session = beside_a_session(await self._session_it_waits_for(campaign_id))
+        if not session.allowed:
+            return session
         snap = await self.snapshot()
         verdict = launch_verdict(snap.lease, snap.quietness, datetime.now(UTC))
         if not verdict.allowed:
@@ -118,6 +127,17 @@ class BoxReader:
             await self._campaigns.campaigns_in_state(*LIVE_CAMPAIGN_STATES),
             await self._having_the_engine(),
         )
+
+    async def _session_it_waits_for(self, campaign_id: str | None) -> EngineeringSession | None:
+        """§24fx: the open engineering session, for a campaign that asks for the engine to itself. Its
+        state is read first, and the session under its lock (``CampaignRegistryPort.engineering_session``
+        says why that order). Nobody else's launch reads it."""
+        if campaign_id is None:
+            return None
+        live = await self._campaigns.campaigns_in_state(*LIVE_CAMPAIGN_STATES)
+        if not any(reserves(c) for c in live if c.campaign_id == campaign_id):
+            return None
+        return await self._campaigns.engineering_session()
 
     async def _having_the_engine(self) -> list[Campaign]:
         """§24fv: a campaign that was paused since its last reading doesn't have it, whether or not

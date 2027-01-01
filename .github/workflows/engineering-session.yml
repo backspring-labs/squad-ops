@@ -8,8 +8,19 @@ name: Engineering sessions
 # fork's, with no secret and a read-only token.
 
 on:
+  pull_request:
+    branches: [next]
+    paths: &shown
+      - .github/workflows/engineering-session.yml
+      - infra/engineering-session/**
+      - scripts/dev/engineering_session/**
+      - scripts/dev/prove_engineering_sessions.py
+      - scripts/dev/test_session.py
+      - scripts/dev/test_copy.py
+      - scripts/dev/ops/memory_watchdog.py
   push:
-    branches: [feature/sip-0120-sessions]
+    branches: [next]
+    paths: *shown
   workflow_dispatch: {}
 
 permissions:

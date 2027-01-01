@@ -90,7 +90,7 @@ async def pool():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE TABLE campaign_launch_intents, campaign_control_log, campaigns, "
-            "box_lease_log, box_deploy_hold_log CASCADE"
+            "box_lease_log, box_deploy_hold_log, box_engineering_session_log CASCADE"
         )
         await conn.execute("DELETE FROM cycle_registry WHERE project_id = $1", PROJECT)
     yield pool
@@ -1093,6 +1093,161 @@ async def test_the_table_refuses_a_lease_no_reader_can_read(pool, row):
                 "UPDATE box_lease SET (holder, campaign_id, expires_at, overdue_at, deploy_id) = "
                 f"({row}), held_by = 'svc'"
             )
+
+
+# --- an engineering session (SIP-0109 §24fx; #3913, migration 2007) -------------------------------
+
+_SESSIONS = "box_engineering_session_log"
+
+
+def _session(op: str, session_id: str, key: str, *, ends_at: datetime | None = None):
+    from squadops.campaigns.engineering_session import (
+        EngineeringSessionChange,
+        EngineeringSessionOperation,
+    )
+
+    opening = op == "open"
+    return EngineeringSessionChange(
+        operation=EngineeringSessionOperation(op), session_id=session_id, actor="host",
+        actor_role="engineering-host", reason="a try", idempotency_key=key,
+        holder="a builder" if opening else None, ends_at=(ends_at or OVERDUE) if opening else None,
+    )  # fmt: skip
+
+
+def _launch_verdict(pool):
+    """What the launcher asks first, over a registry of its own."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from squadops.campaigns.box_reading import BoxReader
+
+    return BoxReader(
+        campaigns=PostgresCampaignRegistry(pool=pool), engines={}, cycle_registry=None,
+        deploy_registry=SimpleNamespace(latest=AsyncMock(return_value=None)),
+    ).verdict  # fmt: skip
+
+
+async def _a_counted_campaign(reg) -> None:
+    await reg.create_campaign(
+        campaign(CID, project_id=PROJECT, policy=policy(engine_reserved=True)),
+        actor="o", actor_role="o", reason="r", idempotency_key="c",
+    )  # fmt: skip
+
+
+async def test_a_launch_that_comes_while_a_session_opens_finds_it(pool):
+    """The open has read that no counted Campaign is live, and its row isn't committed. Then one goes on
+    and launches. Bug caught: the launch's reading without the lock, which finds no session, so the
+    Campaign launches beside the one that is being let in."""
+    reg = await _squad_holds(pool)
+    await _a_counted_campaign(reg)
+    ask = _launch_verdict(pool)
+
+    async def goes_on_and_launches():
+        await reg.transition(CID, move(S.CALIBRATING, "go"))
+        return await ask(CID)
+
+    opened, verdict = await at_once(
+        pool,
+        _SESSIONS,
+        PostgresCampaignRegistry(pool=pool).change_engineering_session(
+            _session("open", "ses-1", "o1")
+        ),
+        goes_on_and_launches(),
+    )
+
+    assert opened.session.session_id == "ses-1"
+    assert str(verdict.refusal) == "engineering_session_open"
+    assert verdict.reasons[0].startswith("the engineering session ses-1 is open: a builder has it")
+
+
+async def test_a_session_that_opens_while_a_launch_reads_finds_its_campaign(pool):
+    """A launch's reading has the lock, and the open waits for it. The Campaign is committed meanwhile.
+    Bug caught: the open reading the Campaigns before it has the lock, which finds none live, so the
+    session is let in beside the one that launches next."""
+    from squadops.campaigns.engineering_session import EngineeringSessionRefused
+
+    reg = await _squad_holds(pool)
+    await _a_counted_campaign(reg)
+
+    found, refused, _ = await at_once(
+        pool,
+        _SESSIONS,
+        reg.engineering_session(),
+        PostgresCampaignRegistry(pool=pool).change_engineering_session(
+            _session("open", "ses-1", "o1")
+        ),
+        reg.transition(CID, move(S.CALIBRATING, "go")),
+        readable=False,
+    )
+
+    assert found is None
+    assert isinstance(refused, EngineeringSessionRefused), refused
+    assert (str(refused.entry.refusal), refused.entry.reasons) == (
+        "reserved_campaign_live",
+        (f"campaign {CID} is calibrating and asks for the engine to itself",),
+    )
+    assert (await _launch_verdict(pool)(CID)).allowed
+    assert await reg.engineering_session_log() == [refused.entry]
+
+
+async def test_two_sessions_that_open_at_once_leave_one_open(pool):
+    """Bugs caught: two opens that both read none open and both commit, so two machines have the box's
+    spare memory; and a refused one leaving no row."""
+    reg = await _squad_holds(pool)
+
+    opened, refused = await at_once(
+        pool,
+        _SESSIONS,
+        reg.change_engineering_session(_session("open", "ses-1", "o1")),
+        PostgresCampaignRegistry(pool=pool).change_engineering_session(
+            _session("open", "ses-2", "o2")
+        ),
+    )
+
+    assert str(refused.entry.refusal) == "session_open"
+    assert await reg.engineering_session() == opened.session
+    assert await reg.engineering_session_log() == [refused.entry, opened.entry]
+
+
+async def test_a_session_reads_back_as_it_was_written_until_its_end(pool, monkeypatch):
+    """Bugs caught: a time that comes back from the database as another, so the host's retry is refused
+    as another request; a session read from a refused row, or as open past its end; one opened twice; and
+    a deploy's hold that the memory twin alone reads."""
+    from datetime import timedelta
+
+    from squadops.campaigns.engineering_session import EngineeringSessionRefused
+
+    reg = await _squad_holds(pool)
+    ends_at = datetime.now(UTC) + timedelta(hours=3)
+    first = _session("open", "ses-1", "o1", ends_at=ends_at)
+
+    async def refused(change) -> str:
+        with pytest.raises(EngineeringSessionRefused) as told:
+            await reg.change_engineering_session(change)
+        return str(told.value.entry.refusal)
+
+    opened = await reg.change_engineering_session(first)
+    again = await reg.change_engineering_session(first)
+    another = await refused(_session("open", "ses-2", "o2", ends_at=ends_at))
+    still = await PostgresCampaignRegistry(pool=pool).engineering_session()
+    monkeypatch.setattr(postgres_campaign_registry, "_now", lambda: ends_at)
+    over = await reg.engineering_session()
+    anew = await refused(_session("open", "ses-1", "o3"))
+    returned = await reg.change_engineering_session(_session("close", "ses-1", "c1"))
+    await reg.change_deploy_hold(_hold("acquire", "deploy-7", "a"), runs_in_flight=())
+    under_a_deploy = await refused(_session("open", "ses-3", "o4"))
+
+    assert (again.replayed, again.entry, again.session) == (True, opened.entry, opened.session)
+    assert (still, still.ends_at, over) == (opened.session, ends_at, None)
+    assert [another, anew, under_a_deploy] == [
+        "session_open", "session_over", "deploy_holds_the_box",
+    ]  # fmt: skip
+    assert (returned.session, returned.entry.outcome.value) == (None, "applied")
+    log = await reg.engineering_session_log(limit=3)
+    assert [(e.seq, e.operation.value, e.session_id) for e in log] == [
+        (5, "open", "ses-3"), (4, "close", "ses-1"), (3, "open", "ses-1"),
+    ]  # fmt: skip
+    assert log[0].reasons[0].startswith("the deploy deploy-7 holds the box, since")
 
 
 async def test_the_engine_switch_reads_a_deploys_hold_as_work_on_the_box(pool, monkeypatch):

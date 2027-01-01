@@ -28,7 +28,7 @@
     "realm": [
       {
         "name": "admin",
-        "description": "The administrator's role. Scopes: all but deploys: execute, verify; operations: request; release-files: submit; workers: serve",
+        "description": "The administrator's role. Scopes: all but box: engineering; deploys: execute, verify; operations: request; release-files: submit; workers: serve",
         "composite": false,
         "clientRole": false
       },
@@ -107,6 +107,12 @@
       {
         "name": "release-preparer",
         "description": "Whoever prepares a release, and can't publish it (SIP-0119 §6.5). Scopes: release-files: read, submit",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "engineering-host",
+        "description": "The host's side of an engineering session (SIP-0120 §3.6). Scopes: box: engineering",
         "composite": false,
         "clientRole": false
       }

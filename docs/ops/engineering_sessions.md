@@ -67,11 +67,11 @@ Nothing deletes them. A session keeps at most 300 MB, and its folder may be remo
 ## 3. For the host's administrator
 
 `scripts/dev/engineering_session/setup.sh` is all that changes the host. Its head lists every change, and `remove` undoes them.
-It needs an explicit yes of the owner's (SIP-0120 §7, decision 4). From a checkout of `main`:
+It needs an explicit yes of the owner's (SIP-0120 §7, decision 4). From a checkout of the commit that is deployed:
 
 ```bash
 sudo scripts/dev/engineering_session/setup.sh install --watchdog <the account that runs the memory watchdog>
-sudo scripts/dev/engineering_session/setup.sh image                  # about ten minutes
+sudo scripts/dev/engineering_session/setup.sh image                  # two minutes and a download
 sudo scripts/dev/engineering_session/setup.sh runtime <client id> http://<the box's name>:8180/realms/<realm>
 sudo scripts/dev/engineering_session/setup.sh builder <name> <their public key's file>
 sudo python3 scripts/dev/prove_engineering_sessions.py --load --endings \

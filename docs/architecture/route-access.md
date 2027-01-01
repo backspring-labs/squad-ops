@@ -19,6 +19,7 @@ changes it. Read that change as a change of access.
 | agents:read | admin, operator, viewer |
 | agents:write | admin, agent |
 | box:deploy | admin, deploy-service |
+| box:engineering | engineering-host |
 | box:operate | admin |
 | campaigns:control | admin |
 | campaigns:manage | admin, campaign-supervisor |
@@ -63,6 +64,8 @@ changes it. Read that change as a change of access.
 | GET | `/api/v1/assignments/{assignment_id}` | agents:read |  |
 | POST | `/api/v1/box/deploy-hold` | box:deploy |  |
 | POST | `/api/v1/box/deploy-hold/release` | box:deploy |  |
+| POST | `/api/v1/box/engineering-session` | box:engineering |  |
+| POST | `/api/v1/box/engineering-session/close` | box:engineering |  |
 | GET | `/api/v1/box/lease` | campaigns:read |  |
 | POST | `/api/v1/box/lease` | box:operate |  |
 | POST | `/api/v1/box/lease/release` | box:operate |  |

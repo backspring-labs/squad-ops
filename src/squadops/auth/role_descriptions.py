@@ -29,6 +29,7 @@ ROLE_PURPOSE: dict[str, str] = {
     Role.DEPLOY_VERIFIER: "Whoever verifies a deploy, never its deployer (SIP-0119 §3.3).",
     Role.DEPLOY_SERVICE: "The deploy service's own service identity (SIP-0119 §3.5).",
     Role.RELEASE_PREPARER: "Whoever prepares a release, and can't publish it (SIP-0119 §6.5).",
+    Role.ENGINEERING_HOST: "The host's side of an engineering session (SIP-0120 §3.6).",
 }
 
 

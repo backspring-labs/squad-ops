@@ -174,6 +174,9 @@ class LaunchRefusal(StrEnum):
     #: §24fv (#3541): the inference engine is another campaign's while that one is live. A
     #: campaign's launch, and a queued run, wait for as long as it lasts.
     ENGINE_RESERVED = "engine_reserved"
+    #: §24fx (SIP-0120 §3.6; #3913): an engineering session is open beside a campaign that asked for
+    #: the engine to itself. Only such a campaign's launch, and its queued run, wait for it to end.
+    ENGINEERING_SESSION_OPEN = "engineering_session_open"
     BOX_NOT_QUIET = "box_not_quiet"
     #: §24fv: the campaign asked for the engine to itself, and the engine can't be, or isn't yet,
     #: its own. Counted as a box that isn't quiet is.
@@ -223,10 +226,10 @@ def holder_line(lease: BoxLease, now: datetime) -> str:
     it names the deploy's record, since when it holds, and whether its recovery is overdue."""
     if lease.deploy_holds():
         return (
-            f"the deploy {lease.deploy_id} holds the box, since {_moment(lease.acquired_at)} and "
+            f"the deploy {lease.deploy_id} holds the box, since {moment(lease.acquired_at)} and "
             "until the deploy service gives it back"
             + (
-                f"; its recovery is overdue since {_moment(lease.overdue_at)}"
+                f"; its recovery is overdue since {moment(lease.overdue_at)}"
                 if lease.overdue_at is not None and lease.overdue(now)
                 else ""
             )
@@ -234,7 +237,7 @@ def holder_line(lease: BoxLease, now: datetime) -> str:
     return f"the {lease.holder} ({lease.held_by}) holds the box until {lease.expires_at:%H:%M:%SZ}"
 
 
-def _moment(at: datetime) -> str:
+def moment(at: datetime) -> str:
     """The day as well as the time: a hold can last past midnight."""
     return f"{at.astimezone(UTC):%Y-%m-%d %H:%M:%SZ}"
 
