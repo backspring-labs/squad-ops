@@ -250,6 +250,7 @@ class Session:
                 await self._way_in(builder, reader, writer)
                 return
             done = {"do": what, "by": builder, "began": now().isoformat(), "ended": None}
+            done |= {k: asked[k] for k in ("commit", "to") if asked.get(k)}
             if what != "status":
                 self.last = done
             do = {

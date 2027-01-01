@@ -9,6 +9,7 @@ runtime's record of the box back.
 from __future__ import annotations
 
 import contextlib
+import getpass
 import hashlib
 import json
 import os
@@ -67,24 +68,45 @@ CONTROL_GROUP = Path("/sys/fs/cgroup/system.slice") / UNIT
 # -- the runtime's record of the box ---------------------------------------------------------------
 
 
-def ask_runtime(config: Config, path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    """The runtime's answer to ``body``, signed in as the host of engineering sessions. Its status, and
-    0 with the reason when it didn't answer."""
-    client = json.loads(RUNTIME_CLIENT.read_text())
+def sign_in(client: dict[str, str]) -> str:
     form = {
         "grant_type": "client_credentials",
         "client_id": client["client_id"],
         "client_secret": client["client_secret"],
     }
+    with urllib.request.urlopen(
+        client["token_url"], urllib.parse.urlencode(form).encode(), timeout=20
+    ) as answer:
+        return json.load(answer)["access_token"]
+
+
+def store_runtime_client(client_id: str, issuer: str) -> int:
+    """Keeps where SquadOps answers and the client's secret, once the secret has signed in."""
+    client = {
+        "url": "http://127.0.0.1:8001",
+        "token_url": issuer.rstrip("/") + "/protocol/openid-connect/token",
+        "client_id": client_id,
+        "client_secret": getpass.getpass(f"The secret of {client_id}: "),
+    }
     try:
-        with urllib.request.urlopen(
-            config.token_url, urllib.parse.urlencode(form).encode(), timeout=20
-        ) as answer:
-            token = json.load(answer)["access_token"]
+        sign_in(client)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"not stored: {client_id} can't sign in at {issuer} ({e})", file=sys.stderr)
+        return 1
+    write_json(RUNTIME_CLIENT, client, mode=0o600)
+    print(f"stored in {RUNTIME_CLIENT}, which only root can read")
+    return 0
+
+
+def ask_runtime(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The runtime's answer to ``body``, signed in as the host of engineering sessions. Its status, and
+    0 with the reason when it didn't answer."""
+    try:
+        client = json.loads(RUNTIME_CLIENT.read_text())
         request = urllib.request.Request(
-            config.runtime_url.rstrip("/") + path,
+            client["url"].rstrip("/") + path,
             json.dumps(body).encode(),
-            {"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            {"Authorization": f"Bearer {sign_in(client)}", "Content-Type": "application/json"},
         )
         with urllib.request.urlopen(request, timeout=20) as answer:
             return answer.status, json.load(answer)
@@ -102,11 +124,10 @@ def said_by(answer: dict[str, Any]) -> str:
     return str(words or "no reason given")[:600]
 
 
-def tell_open(config: Config, opened: dict[str, Any]) -> None:
+def tell_open(opened: dict[str, Any]) -> None:
     """The session in the runtime's record. Without the runtime's yes nobody knows whether a Campaign
     needs the box to itself, so a runtime that doesn't answer is a refusal too."""
     status, answer = ask_runtime(
-        config,
         "/api/v1/box/engineering-session",
         {
             "session_id": opened["session_id"],
@@ -123,11 +144,10 @@ def tell_open(config: Config, opened: dict[str, Any]) -> None:
         raise Refused(f"SquadOps refused it ({status}): {said_by(answer)}")
 
 
-def tell_closed(config: Config, session_id: str, why: str) -> str:
+def tell_closed(session_id: str, why: str) -> str:
     """Gives the record back. What can't be told now is told before the next session opens, and the
     runtime counts a session as over at its end whatever it was told."""
     status, answer = ask_runtime(
-        config,
         "/api/v1/box/engineering-session/close",
         {
             "session_id": session_id,
@@ -201,12 +221,10 @@ def before() -> int:
     try:
         config = Config.read()
         if OPEN.exists():
-            finish(config, "the host went down, or the session's own end didn't run", None)
+            finish("the host went down, or the session's own end didn't run", None)
         clear_work()
         for session_id in sorted(p.name for p in UNTOLD.glob("ses_*")):
-            tell_closed(
-                config, session_id, "told late: SquadOps didn't answer at the session's end"
-            )
+            tell_closed(session_id, "told late: SquadOps didn't answer at the session's end")
         asked = read_request(config, account)
         host_has_room(config)
         subprocess.run(["/usr/sbin/nft", "-f", NETWORK_RULES], check=True)
@@ -220,7 +238,7 @@ def before() -> int:
         }
         # Written before the runtime is asked, so whatever happens next is settled by `after`.
         write_json(OPEN, opened)
-        tell_open(config, opened)
+        tell_open(opened)
     except (Refused, OSError, subprocess.CalledProcessError, ValueError, KeyError) as e:
         why = str(e) if isinstance(e, Refused) else f"{type(e).__name__}: {e}"
         write_json(REFUSED, {"at": now().isoformat(), "why": why})
@@ -348,7 +366,7 @@ def biggest_disk(facts: list[dict[str, Any]]) -> float:
     return round(max(sizes, default=0) / 1e9, 1)
 
 
-def finish(config: Config, otherwise: str, memory_peak: float | None) -> dict[str, Any]:
+def finish(otherwise: str, memory_peak: float | None) -> dict[str, Any]:
     """Settles the session that root's record says is open, and writes its record. ``otherwise`` says why it
     ended, when the session's own process didn't get to say so."""
     opened = json.loads(OPEN.read_text())
@@ -368,7 +386,7 @@ def finish(config: Config, otherwise: str, memory_peak: float | None) -> dict[st
         "memory_peak_gib": memory_peak,
         "disk_peak_gb": disk,
         "left_behind": whats_left(),
-        "runtime": tell_closed(config, opened["session_id"], ended),
+        "runtime": tell_closed(opened["session_id"], ended),
         "evidence": kept,
         "facts": facts,
     }
@@ -390,6 +408,6 @@ def after() -> int:
     }.get(result, f"its process ended ({result})")
     if REFUSED.exists():
         because = "refused: " + json.loads(REFUSED.read_text())["why"]
-    record = finish(Config.read(), because, unit_memory_peak())
+    record = finish(because, unit_memory_peak())
     print(f"{record['session_id']} ended: {record['ended_because']}")
     return 1 if record["left_behind"] else 0

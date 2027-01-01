@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """The host's side of an engineering session: a throwaway machine for one builder (SIP-0120 phase 2, #3913).
 
-``setup.sh`` installs this folder as ``/opt/squadops-test-copy``, root's own. It is started four ways:
+``setup.sh`` installs this folder as ``/opt/squadops-test-copy``, root's own. It is started five ways:
 
     session_host.py before        by systemd, as root: lets a session open, or refuses it
     session_host.py run           by systemd, as squadops-test: the running session
     session_host.py after         by systemd, as root: however it ended, keeps the record and clears up
     session_host.py gate BUILDER  by sshd, as squadops-test: one command of one builder's
+    session_host.py runtime CLIENT_ID ISSUER  by setup.sh, as root: stores the runtime's client
 
 Standard library only, with the host's own Python. ``docs/ops/engineering_sessions.md`` says how it is used.
 """
@@ -29,6 +30,10 @@ def main(argv: list[str]) -> int:
             import root_steps
 
             return root_steps.after()
+        case ["runtime", client_id, issuer]:
+            import root_steps
+
+            return root_steps.store_runtime_client(client_id, issuer)
         case ["run"]:
             import session
 

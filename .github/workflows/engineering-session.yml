@@ -58,6 +58,31 @@ jobs:
           sudo python3 scripts/dev/prove_engineering_sessions.py --stand-in-runtime --load --endings \
             --watchdog runner --private "$HOME/private"
 
+      - name: A builder tries this commit, and goes on with a second one
+        run: |
+          set -euo pipefail
+          ssh-keygen -q -t ed25519 -N '' -f "$HOME/builder.key"
+          sudo "$SETUP" builder a-builder "$HOME/builder.key.pub"
+          export SQUADOPS_TEST_SESSION_HOST=squadops-test@127.0.0.1 SQUADOPS_TEST_SESSION_KEY="$HOME/builder.key"
+          session() { python3 scripts/dev/test_session.py "$@"; }
+          machine() { ssh -F var/test_session/ssh_config machine "$@"; }
+          # A try outlives the connection that started it, so it is started, and then asked about.
+          try_it() {
+            machine "cd squad-ops && git checkout -q $2 && systemd-run --user --quiet --unit=$1 \
+              -p WorkingDirectory=\$PWD python3 scripts/dev/test_copy.py $3"
+            while machine "systemctl --user is-active --quiet $1"; do sleep 20; done
+            machine "journalctl --user -u $1 -o cat --no-pager | tail -40; ! systemctl --user is-failed --quiet $1"
+          }
+          git config user.name builder && git config user.email builder@example.invalid
+          session open --hours 2
+          session send HEAD
+          try_it try-1 "$(git rev-parse HEAD)" "" && session status
+          # A change to what every image holds, committed here and never on GitHub.
+          echo '# a second commit' >>src/squadops/__init__.py && git commit -qam "a second commit"
+          session send HEAD
+          try_it try-2 "$(git rev-parse HEAD)" --again
+          session close
+
       - name: What the sessions wrote
         if: always()
         run: sudo journalctl -u squadops-test-session.service --no-pager | tail -150; ls -l /var/lib/squadops-test/records

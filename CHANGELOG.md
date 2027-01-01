@@ -27,6 +27,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
 
 ### Added
+- **A builder can run a throwaway SquadOps on the deploy's host, and can't reach the real one from it** (#3913, SIP-0120
+  phase 2; `docs/ops/engineering_sessions.md`). It is a small virtual machine for one builder at a time, twelve hours at most.
+  **Nothing of it is installed by an update:** an administrator runs `scripts/dev/engineering_session/setup.sh`.
+  - `scripts/dev/test_session.py` has the builder's six commands: `open`, `send`, `status`, `reset`, `hand-over` and `close`.
+    A commit needn't be on GitHub to be tried.
+  - `scripts/dev/prove_engineering_sessions.py` makes every attempt to reach the host, which has to fail, and ends a session in every
+    way, after which nothing may be left. The workflow `engineering-session.yml` does the same on a hosted runner.
+  - `scripts/dev/test_copy.py --again` goes on with the copy it made on the same machine, so a correction is tried without building
+    everything again.
+- **The memory watchdog ends an open engineering session before it stops the engine** (#3913, SIP-0120 §3.6).
 - **A pull request into `next` starts a complete, clean SquadOps on GitHub and runs one cycle on it** (#3912, SIP-0120 phase 1).
   Until now a change first ran in a real SquadOps when its whole batch was deployed.
   - `scripts/dev/test_copy.py` goes from a commit to running services and one accepted `group_run` build, with nothing prepared

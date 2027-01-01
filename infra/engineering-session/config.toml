@@ -13,9 +13,3 @@ disk_gb = 40
 # swap, and 4 to spare. Disk: the box's floor of 150 GB, and 60 for the machine, its logs and evidence.
 memory_available_gib = 40
 disk_free_gb = 210
-
-[runtime]
-# The box's record of an open session (SIP-0109). The client's id and secret are in runtime.json,
-# beside this file, which only root can read.
-url = "http://127.0.0.1:8001"
-token_url = "http://127.0.0.1:8180/realms/squadops-local/protocol/openid-connect/token"

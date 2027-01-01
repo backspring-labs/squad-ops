@@ -32,6 +32,7 @@ HOME = Path("/var/lib/squadops-test")
 RUN = Path("/run/squadops-test-copy")
 
 CONFIG = ETC / "config.toml"
+#: Where SquadOps answers, and the client that tells it of a session. Only root can read it.
 RUNTIME_CLIENT = ETC / "runtime.json"
 NETWORK_RULES = ETC / "network.nft"
 BUILDERS = ETC / "builders"  # one public key for each builder: <name>.pub
@@ -70,13 +71,11 @@ class Config:
     disk_gb: int
     memory_available_gib: float
     disk_free_gb: float
-    runtime_url: str
-    token_url: str
 
     @classmethod
     def read(cls, path: Path = CONFIG) -> Config:
         raw = tomllib.loads(path.read_text())
-        machine, host, runtime = raw["machine"], raw["host"], raw["runtime"]
+        machine, host = raw["machine"], raw["host"]
         return cls(
             longest_hours=raw["longest_hours"],
             memory_gib=machine["memory_gib"],
@@ -84,8 +83,6 @@ class Config:
             disk_gb=machine["disk_gb"],
             memory_available_gib=host["memory_available_gib"],
             disk_free_gb=host["disk_free_gb"],
-            runtime_url=runtime["url"],
-            token_url=runtime["token_url"],
         )
 
 

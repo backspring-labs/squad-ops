@@ -567,12 +567,9 @@ class StandIn:
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         port = self.server.server_address[1]
-        lines = CONFIG.read_text().splitlines()
-        CONFIG.write_text("\n".join(
-            f'url = "http://127.0.0.1:{port}"' if line.startswith("url =")
-            else f'token_url = "http://127.0.0.1:{port}/token"' if line.startswith("token_url =")
-            else line for line in lines) + "\n")  # fmt: skip
-        write_json(RUNTIME_CLIENT, {"client_id": "stand-in", "client_secret": "stand-in"}, 0o600)
+        here_at = f"http://127.0.0.1:{port}"
+        client = {"url": here_at, "token_url": f"{here_at}/token"}
+        write_json(RUNTIME_CLIENT, {**client, "client_id": "-", "client_secret": "-"}, 0o600)
 
 
 @contextlib.contextmanager

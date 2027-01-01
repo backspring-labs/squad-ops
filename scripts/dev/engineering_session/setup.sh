@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Platform: linux
+# Platform: dev-pc, local-spark
 #
 # Engineering sessions on this host (SIP-0120 phase 2, #3913): a builder may run a throwaway SquadOps in a virtual
 # machine that can't reach the real one. Read this file first: it is everything that is changed on the host.
@@ -9,7 +9,8 @@
 #   setup.sh image                         builds the clean image, and puts it in place (about ten minutes)
 #   setup.sh builder NAME KEY.pub          gives one builder the six commands
 #   setup.sh builder NAME --remove         and takes them back
-#   setup.sh runtime CLIENT_ID             stores the runtime client's secret, read from the terminal
+#   setup.sh runtime CLIENT_ID ISSUER      where SquadOps answers, and the client that tells it of a session. ISSUER is
+#                                          http://<the box's name>:8180/realms/<realm>. The secret is asked for
 #   setup.sh remove [--records]            undoes it all. The records stay unless --records is given
 #
 # What `install` changes:
@@ -121,12 +122,16 @@ authorize() {
 }
 
 builder() {
-  name="${1:?a builder\'s name}"
-  printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_-]{0,31}$' || fail "a name is small letters, digits, _ and -"
+  name="${1:-}"
+  case "$name" in
+    "" | [!a-z]* | *[!a-z0-9_-]* | ?????????????????????????????????*)
+      fail "a builder's name is small letters, digits, _ and -, 32 at most" ;;
+  esac
   if [ "${2:-}" = "--remove" ]; then
     rm -f "$ETC/builders/$name.pub"
   else
-    [ "$(grep -c . "${2:?a public key\'s file}")" = 1 ] || fail "one public key, on one line"
+    [ -f "${2:-}" ] || fail "a file with the public key of $name"
+    [ "$(grep -c . "$2")" = 1 ] || fail "one public key, on one line"
     ssh-keygen -l -f "$2" >/dev/null || fail "$2 isn't a public key"
     # The key alone: options in front of it would become the gate's.
     awk '{print $1, $2}' "$2" | grep -E '^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa) ' >"$ETC/builders/$name.pub" ||
@@ -137,16 +142,8 @@ builder() {
 }
 
 runtime_client() {
-  id="${1:?the runtime client\'s id}"
-  printf 'The secret of %s: ' "$id" >&2
-  read -rs secret
-  printf '\n' >&2
-  [ -n "$secret" ] || fail "no secret was given"
-  ( umask 077
-    CLIENT_ID="$id" CLIENT_SECRET="$secret" python3 -c \
-      'import json, os; print(json.dumps({"client_id": os.environ["CLIENT_ID"], "client_secret": os.environ["CLIENT_SECRET"]}))' \
-      >"$ETC/runtime.json" )
-  say "stored in $ETC/runtime.json, which only root can read"
+  [ -n "${2:-}" ] || fail "the client's id, and the issuer as http://<the box's name>:8180/realms/<realm>"
+  /usr/bin/python3 -I "$OPT/session_host.py" runtime "$1" "$2"
 }
 
 remove() {
