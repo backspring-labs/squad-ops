@@ -1,0 +1,108 @@
+name: Engineering sessions
+
+# SIP-0120 phase 2 (#3913): the host's side of engineering sessions, installed on a throwaway machine as an
+# administrator would, and shown there: every attempt that has to fail, every way a session ends, and one whole
+# try of this commit by a builder (docs/ops/engineering_sessions.md).
+#
+# It isn't a required check. It runs only for a change to what it shows, from a branch of this repository, never a
+# fork's, with no secret and a read-only token.
+
+on:
+  pull_request:
+    branches: [next]
+    paths: &shown
+      - .github/workflows/engineering-session.yml
+      - infra/engineering-session/**
+      - scripts/dev/engineering_session/**
+      - scripts/dev/prove_engineering_sessions.py
+      - scripts/dev/test_session.py
+      - scripts/dev/test_copy.py
+      - scripts/dev/ops/memory_watchdog.py
+  push:
+    branches: [next]
+    paths: *shown
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-session-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engineering-session:
+    name: a session reaches nothing of the host, and ends with nothing left
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      SETUP: scripts/dev/engineering_session/setup.sh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install it
+        run: |
+          set -euo pipefail
+          sudo "$SETUP" install --watchdog runner
+          sudo systemctl start ssh
+          # A hosted runner is smaller than the host the settings are for.
+          sudo sed -e 's/^memory_gib = .*/memory_gib = 9/' -e 's/^processors = .*/processors = 4/' \
+            -e 's/^memory_available_gib = .*/memory_available_gib = 10/' -e 's/^disk_free_gb = .*/disk_free_gb = 55/' \
+            -i /etc/squadops-test-copy/config.toml
+          cat /etc/squadops-test-copy/config.toml; free -h; df -h /
+
+      - name: Build the clean image
+        run: time sudo "$SETUP" image
+
+      - name: Every attempt, and every ending
+        run: |
+          set -euo pipefail
+          # The deploy's ports, with somebody listening on each, on every address.
+          for port in 5432 6379 5672 15672 8001 8180 4200 8010 8090 11434 3000 9090; do
+            python3 -m http.server "$port" --bind :: --directory /tmp >/dev/null 2>&1 &
+          done
+          mkdir -p "$HOME/private" && chmod 700 "$HOME/private" && echo secret >"$HOME/private/env"
+          sudo python3 scripts/dev/prove_engineering_sessions.py --stand-in-runtime --load --endings \
+            --watchdog runner --private "$HOME/private"
+
+      - name: A builder tries this commit, and goes on with a second one
+        run: |
+          set -euo pipefail
+          sudo python3 scripts/dev/prove_engineering_sessions.py --stand-in-runtime --serve &
+          ssh-keygen -q -t ed25519 -N '' -f "$HOME/builder.key"
+          sudo "$SETUP" builder a-builder "$HOME/builder.key.pub"
+          export SQUADOPS_TEST_SESSION_HOST=squadops-test@127.0.0.1 SQUADOPS_TEST_SESSION_KEY="$HOME/builder.key"
+          session() { python3 scripts/dev/test_session.py "$@"; }
+          machine() { ssh -F var/test_session/ssh_config machine "$@"; }
+          # A try outlives the connection that started it, so it is started, and then asked about.
+          try_it() {
+            machine "cd squad-ops && git checkout -q $2 && systemd-run --user --quiet --unit=$1 \
+              -p WorkingDirectory=\$PWD python3 scripts/dev/test_copy.py $3"
+            while machine "systemctl --user is-active --quiet $1"; do sleep 20; done
+            machine "journalctl --user -u $1 -o cat --no-pager | tail -40; ! systemctl --user is-failed --quiet $1"
+          }
+          git config user.name builder && git config user.email builder@example.invalid
+          session open --hours 2
+          session send HEAD
+          try_it try-1 "$(git rev-parse HEAD)" "" && session status
+          # A change to what every image holds, committed here and never on GitHub.
+          echo '# a second commit' >>src/squadops/__init__.py && git commit -qam "a second commit"
+          session send HEAD
+          try_it try-2 "$(git rev-parse HEAD)" --again
+          session close
+
+      - name: What the sessions wrote
+        if: always()
+        run: sudo journalctl -u squadops-test-session.service --no-pager | tail -150; ls -l /var/lib/squadops-test/records
+
+      - name: Keep the records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engineering-session-records
+          path: /var/lib/squadops-test/records
+          retention-days: 30

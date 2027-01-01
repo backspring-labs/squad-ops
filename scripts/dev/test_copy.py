@@ -16,11 +16,15 @@ deploy has ``scripts/dev/ops/rebuild_and_deploy.sh``, which this doesn't replace
 It needs Docker with compose, git and Python 3.12 with venv, and it is stdlib only, because it
 makes the environment that the CLI and the smoke run in.
 
-    python3 scripts/dev/test_copy.py [--level 1|2] [--out DIR] [--branch-commit SHA]
+    python3 scripts/dev/test_copy.py [--level 1|2] [--again] [--out DIR] [--branch-commit SHA]
 
-The evidence goes to ``--out`` (default ``var/test_copy/<commit>``): ``evidence.json``, ``summary.md``,
-the cycle's record and every container's log, with the copy's own passwords taken out. Exit 0 only
-when the level asked for passed.
+``--again`` goes on with the copy that an earlier try made on this machine, at the commit that is checked out
+now: what changed is rebuilt, and the data stays. So a correction is tried in minutes, and an upgrade is
+tried as one. The last evidence for a change still comes from a clean machine.
+
+The evidence goes to ``--out`` (default ``var/test_copy/<commit>``): ``progress.json`` after each step, then
+``evidence.json``, ``summary.md``, the cycle's record and every container's log, with the copy's own
+passwords taken out. Exit 0 only when the level asked for passed.
 """
 # Platform: linux
 
@@ -87,6 +91,10 @@ GATE = "progress_plan_review"
 ENDED = frozenset({"completed", "failed", "cancelled"})
 
 
+#: Written by the first try on a clean machine, with the machine's own id: `--again` goes on only from this.
+MADE_HERE = Path("var") / "test_copy" / "made_here.json"
+
+
 class TryFailed(Exception):
     """The try ends here: what was expected, and what was seen."""
 
@@ -99,6 +107,16 @@ def present_squadops(repo: Path, containers: Iterable[str]) -> list[str]:
     found = [f"the file {name}" for name in DEPLOY_FILES if (repo / name).exists()]
     found += [f"the container {name}" for name in containers if name.startswith(CONTAINER_PREFIX)]
     return found
+
+
+def made_here(repo: Path, machine_id: str) -> str | None:
+    """The commit that this machine's copy was last built from, when a try on this machine made it. The real
+    deploy has no such file, and one that was copied from another machine names that one's id."""
+    try:
+        made = json.loads((repo / MADE_HERE).read_text())
+    except (OSError, ValueError):
+        return None
+    return made.get("commit") if made.get("machine_id") == machine_id else None
 
 
 def with_settings(env_text: str, settings: Mapping[str, str]) -> str:
@@ -207,6 +225,8 @@ class Try:
     level: int
     branch_commit: str | None
     commit: str = ""
+    #: The commit this machine's copy was built from before, when this try goes on with it.
+    before: str | None = None
     script: str = ""
     steps: list[dict[str, Any]] = field(default_factory=list)
     seen: dict[str, Any] = field(default_factory=dict)
@@ -263,11 +283,25 @@ class Try:
             row["seconds"] = round(time.monotonic() - started)
             row["disk_free_gb"] = round(shutil.disk_usage(self.repo).free / 1e9, 1)
             row["memory_used_gb"] = memory_used_gb(Path("/proc/meminfo").read_text())
+            self.say_where_it_stands()
             print(f"== {name}: {row['seconds']} s, {row['disk_free_gb']} GB free", flush=True)
+
+    def say_where_it_stands(self) -> None:
+        """The steps so far, for whoever asks the machine, or takes the evidence before the end."""
+        done = {"commit": self.commit, "before": self.before, "steps": self.steps}
+        text = without_secrets(json.dumps(done, indent=2), self.secrets())
+        (self.out / "progress.json").write_text(text + "\n")
 
     # Level 1.
 
     def settings(self) -> None:
+        self.environ["SOURCE_HASH"] = self.commit
+        if self.before is None:
+            self.make_settings()
+        made = {"commit": self.commit, "machine_id": machine_id()}
+        (self.repo / MADE_HERE).write_text(json.dumps(made) + "\n")
+
+    def make_settings(self) -> None:
         env = self.repo / ".env"
         env.touch(mode=0o600)
         env.write_text(with_settings((self.repo / ".env.example").read_text(), SETTINGS))
@@ -278,7 +312,6 @@ class Try:
         self.run("bash", "scripts/dev/gen_console_env.sh", quiet=True)
         with env.open("a") as f:
             f.write("\n" + (self.repo / ".env.console").read_text())
-        self.environ["SOURCE_HASH"] = self.commit
 
     def tools(self) -> None:
         self.run(sys.executable, "-m", "venv", ".venv")
@@ -317,6 +350,8 @@ class Try:
         network = project["networks"]["squadnet"]["name"]
         image = f"{project['name']}-{RUNTIME}"
         script = self.repo / "scripts" / "dev" / "empty_engine.py"
+        if ENGINE in container_names():
+            self.run("docker", "rm", "-f", ENGINE, quiet=True)
         self.run(
             "docker", "run", "-d", "--name", ENGINE, "--network", network,
             "-v", f"{script}:/empty_engine.py:ro", "--entrypoint", "python",
@@ -425,6 +460,9 @@ class Try:
             if re.search(r"PASSWORD|SECRET|TOKEN|KEY|SALT", name)
         ]
 
+    def start_was(self) -> str:
+        return "clean" if self.before is None else f"went on from {self.before}"
+
     def record(self, why: str | None) -> None:
         secrets = self.secrets()
         write = lambda name, text: (self.out / name).write_text(without_secrets(text, secrets))  # noqa: E731
@@ -436,7 +474,11 @@ class Try:
             "commit": self.commit,
             "built_commit": self.run("git", "rev-parse", "HEAD", quiet=True).strip(),
             "branch_commit": self.branch_commit,
-            "machine": {"start": "clean", "processor": platform.machine(), "cpus": os.cpu_count()},
+            "machine": {
+                "start": self.start_was(),
+                "processor": platform.machine(),
+                "cpus": os.cpu_count(),
+            },
             "settings": SETTINGS,
             "scenario": {
                 "project": PROJECT,
@@ -470,10 +512,12 @@ def summary(evidence: Mapping[str, Any]) -> str:
     built = evidence["commit"]
     if evidence["branch_commit"]:
         built += f", the branch's {evidence['branch_commit'][:9]} merged with its base"
+    start = evidence["machine"]["start"]
+    where = "a clean" if start == "clean" else f"a used ({start})"
     lines = [
         f"## Test copy: level {evidence['level']} {'passed' if evidence['passed'] else 'FAILED'}",
         "",
-        f"Built from {built}, on a clean {evidence['machine']['processor']} machine. "
+        f"Built from {built}, on {where} {evidence['machine']['processor']} machine. "
         f"Answers from the recorded script {evidence['scenario']['script'] or SCRIPT}, so this says "
         "nothing about a model or a prompt.",
         "",
@@ -490,6 +534,10 @@ def summary(evidence: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def machine_id() -> str:
+    return Path("/etc/machine-id").read_text().strip()
+
+
 def container_names() -> list[str]:
     done = subprocess.run(
         ["docker", "ps", "-a", "--format", "{{.Names}}"],
@@ -501,6 +549,7 @@ def container_names() -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--level", type=int, choices=(1, 2), default=2)
+    ap.add_argument("--again", action="store_true", help="go on with this machine's own copy")
     ap.add_argument("--out", type=Path, help="where the evidence goes")
     ap.add_argument("--branch-commit", help="the branch's own commit, when a merge of it is built")
     args = ap.parse_args(argv)
@@ -508,7 +557,11 @@ def main(argv: list[str] | None = None) -> int:
     if platform.system() != "Linux":
         print("a test copy runs on a clean Linux machine", file=sys.stderr)
         return 2
-    if found := present_squadops(REPO, container_names()):
+    before = made_here(REPO, machine_id()) if args.again else None
+    if args.again and before is None:
+        print("nothing done: no earlier try made a copy on this machine", file=sys.stderr)
+        return 2
+    if before is None and (found := present_squadops(REPO, container_names())):
         print(
             "nothing done: this machine already holds a SquadOps, and a test copy starts on a clean "
             f"one ({'; '.join(found[:4])})",
@@ -523,7 +576,8 @@ def main(argv: list[str] | None = None) -> int:
     out = (args.out or REPO / "var" / "test_copy" / commit).resolve()
     # Before Docker runs: it makes the folders the compose file mounts, var/ among them, as root.
     (out / "logs").mkdir(parents=True, exist_ok=True)
-    copy = Try(REPO, out, args.level, args.branch_commit, commit=commit)
+    (REPO / MADE_HERE).parent.mkdir(parents=True, exist_ok=True)
+    copy = Try(REPO, out, args.level, args.branch_commit, commit=commit, before=before)
     steps: list[tuple[str, Callable[[], None]]] = [
         ("settings and passwords", copy.settings),
         ("the CLI and the smoke's own environment", copy.tools),

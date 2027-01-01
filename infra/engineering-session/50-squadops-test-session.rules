@@ -1,0 +1,17 @@
+// Engineering sessions (SIP-0120): who may do what to the one unit squadops-test-session.service.
+//   squadops-test  starts it, which is what a builder's `open` does
+//   __WATCHDOG__   ends it, which is what the memory watchdog does before it touches the engine
+polkit.addRule(function (action, subject) {
+    if (action.id != "org.freedesktop.systemd1.manage-units" ||
+        action.lookup("unit") != "squadops-test-session.service") {
+        return polkit.Result.NOT_HANDLED;
+    }
+    var verb = action.lookup("verb");
+    if (subject.user == "squadops-test" && verb == "start") {
+        return polkit.Result.YES;
+    }
+    if (subject.user == "__WATCHDOG__" && (verb == "stop" || verb == "kill")) {
+        return polkit.Result.YES;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

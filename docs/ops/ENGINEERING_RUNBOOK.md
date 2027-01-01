@@ -148,6 +148,9 @@ python -m pytest tests/integration
 docker rm -fv ci-postgres ci-redis ci-rabbitmq                   # -v: their data goes with them
 ```
 
+**In a throwaway SquadOps on the deploy's host,** where the owner had that installed, a builder runs this suite and a whole
+cycle on a commit before anybody else sees it: `engineering_sessions.md`. CI's result stays the one that counts.
+
 `SQUADOPS_REQUIRE_SERVICES=1` makes a missing service a failure. Without it the tests that need one skip, and a run that
 reached nothing reads as passed.
 

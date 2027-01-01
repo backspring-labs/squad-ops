@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import re
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -34,16 +33,6 @@ from squadops.bootstrap.setup.credential_inventory import (
 #: Shorter literals are named as unscanned rather than searched for: "admin" or a 4-digit pin
 #: would match every record and hide the real finding.
 MIN_SECRET_LEN = SHORTEST_SEARCHED
-PATTERNS: dict[str, re.Pattern[str]] = {
-    "langfuse key": re.compile(r"\b[ps]k-lf-[0-9A-Za-z-]{8,}"),
-    "api key (sk-)": re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}"),
-    "jwt": re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
-    "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-    # The supervisor's own token, or an app's that lasts an hour: neither is in the deploy's env.
-    "github token": re.compile(
-        r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})", re.ASCII
-    ),
-}
 
 
 @dataclass(frozen=True)

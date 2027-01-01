@@ -93,7 +93,6 @@ import heldout_text_scan  # noqa: E402
 from checkouts import main_checkout  # noqa: E402
 from deploy_secrets import (  # noqa: E402
     MIN_SECRET_LEN,
-    PATTERNS,
     Container,
     Secret,
     deploy_containers,
@@ -101,6 +100,7 @@ from deploy_secrets import (  # noqa: E402
     split_public,
     tracked_files_with,
 )
+from secret_patterns import PATTERNS  # noqa: E402
 
 RECORDS = Path("var") / "verification_sets"
 CAMPAIGNS = Path("var") / "campaigns"

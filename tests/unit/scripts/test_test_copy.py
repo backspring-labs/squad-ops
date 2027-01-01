@@ -75,6 +75,53 @@ def test_a_clean_machine_holds_no_squadops(copy, tmp_path):
 # -- its settings ----------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(
+    "made",
+    [None, "not json", '{"commit": "abc", "machine_id": "another"}', '{"commit": "abc"}'],
+    ids=["nothing", "unreadable", "another machine's", "no machine named"],
+)
+def test_going_on_needs_a_copy_that_was_made_on_this_machine(
+    copy, tmp_path, monkeypatch, capsys, made
+):
+    """Bug caught: ``--again`` as a way past the refusal above: on the deploy's host it would rebuild and
+    recreate the deploy's own containers."""
+    (tmp_path / ".env").write_text("kept")
+    if made is not None:
+        (tmp_path / copy.MADE_HERE).parent.mkdir(parents=True)
+        (tmp_path / copy.MADE_HERE).write_text(made)
+    monkeypatch.setattr(copy, "REPO", tmp_path)
+    monkeypatch.setattr(copy.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(copy, "machine_id", lambda: "this one")
+    monkeypatch.setattr(copy, "container_names", lambda: ["squadops-postgres"])
+
+    def nothing(*args, **kwargs):
+        raise AssertionError(f"it ran {args}")
+
+    monkeypatch.setattr(copy.subprocess, "run", nothing)
+
+    assert copy.main(["--again"]) == 2
+    assert "no earlier try" in capsys.readouterr().err
+
+
+def test_a_second_try_keeps_the_copys_passwords_and_says_that_it_wasnt_clean(
+    copy, tmp_path, monkeypatch
+):
+    """Bug caught: new passwords over a database that has the old ones, or evidence of a used machine that
+    reads as a clean one's."""
+    (tmp_path / ".env").write_text("DB_PASSWORD=the-first-ones\n")
+    (tmp_path / copy.MADE_HERE).parent.mkdir(parents=True)
+    (tmp_path / copy.MADE_HERE).write_text('{"commit": "abc", "machine_id": "this one"}')
+    monkeypatch.setattr(copy, "machine_id", lambda: "this one")
+    before = copy.made_here(tmp_path, "this one")
+    again = copy.Try(tmp_path, tmp_path, 2, None, commit="def", before=before)
+
+    again.settings()
+
+    assert (tmp_path / ".env").read_text() == "DB_PASSWORD=the-first-ones\n"
+    assert again.start_was() == "went on from abc"
+    assert copy.made_here(tmp_path, "this one") == "def"
+
+
 def test_the_examples_settings_are_replaced_where_they_stand(copy):
     """Bug caught: a second line for one name. Compose reads the last and another reader the first,
     so the realm a service is given and the one the CLI signs in to come apart."""

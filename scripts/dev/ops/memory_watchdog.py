@@ -11,6 +11,10 @@ It brings TensorFold back once an hour at most. A second kill within 60 minutes,
 memory that doesn't come back and a start or a check that fails each leave the engine stopped, no container
 behind, and ``left_stopped`` with the reason in the record. ``squadops doctor`` fails while it is so.
 
+**An engineering session gives way first** (SIP-0120 §3.6). Its machine's memory comes from the same pool, so while
+one is open this ends it before it touches the engine, and reads again. The engine is stopped only if that wasn't
+enough.
+
 It runs always, as the host service ``squadops-memory-watchdog`` (``infra/systemd/``, installed once per
 machine with ``scripts/dev/ops/install_host_unit.sh``), and acts only while TensorFold runs.
 
@@ -48,6 +52,9 @@ LOG = RECORDS / f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-watchdog.jsonl"
 SWITCH = Path(__file__).with_name("engine_switch.py")
 #: The restoration waits for a switch in progress (its lock), then for memory, then loads.
 RESTORE_TIMEOUT_SECONDS = LOCK_WAIT_SECONDS + RESTORE_SECONDS + 300
+#: A builder's throwaway machine, one at a time. ``setup.sh`` installs it and lets this service's account end it.
+SESSION_UNIT = "squadops-test-session.service"
+SESSION_GONE_SECONDS = 15
 #: The longest the kill is held while the running container's recipe is read.
 RECIPE_READ_SECONDS = 5
 #: A second kill this soon after the last leaves the engine stopped: TensorFold's own memory may
@@ -84,6 +91,52 @@ def tensorfold_running() -> bool:
         text=True,
     )
     return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def session_open() -> bool:
+    """Does a builder's machine run, start or end? An answer that doesn't come in time is no."""
+    try:
+        proc = subprocess.run(
+            ["systemctl", "show", SESSION_UNIT, "-p", "ActiveState", "--value"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return proc.stdout.strip() in ("active", "activating", "deactivating")
+
+
+def end_session(reason: str) -> bool:
+    """Ends the builder's machine at once: its memory is wanted now, so nothing asks it for its evidence. Its
+    own service then clears up and writes its record. Returns whether the machine is gone."""
+    log("ending_session", reason=reason)
+    said = ""
+    try:
+        proc = subprocess.run(
+            [
+                "systemctl",
+                "--no-ask-password",
+                "kill",
+                "--kill-whom=main",
+                "--signal=SIGKILL",
+                SESSION_UNIT,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        said = proc.stderr.strip()[-300:]
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        said = str(exc)[:300]
+    until = time.monotonic() + SESSION_GONE_SECONDS
+    while session_open():
+        if time.monotonic() > until:
+            log("session_not_ended", said=said)
+            return False
+        time.sleep(0.5)
+    log("ended_session")
+    return True
 
 
 def serving_recipe() -> Path | None:
@@ -201,13 +254,22 @@ def main() -> None:
 def watch_once(
     low: int, swap_base: int, floor: float, climb: float, swap_low: float
 ) -> tuple[int, int]:
-    """One reading: TensorFold killed and brought back (``act``) when MemAvailable has stayed under the
-    floor for two readings, or swap has climbed with MemAvailable under ``swap_low``, while
-    TensorFold runs. Returns the next readings' count of low ones and swap baseline."""
+    """One reading: when MemAvailable has stayed under the floor for two readings, or swap has climbed with
+    MemAvailable under ``swap_low``, an open engineering session is ended and the next reading decides
+    again. With none open, TensorFold is killed and brought back (``act``) while it runs. Returns the next
+    readings' count of low ones and swap baseline."""
     available, swap = meminfo()
     low = low + 1 if available < floor else 0
     climbed = swap - swap_base > climb
-    if (low >= 2 or (climbed and available < swap_low)) and tensorfold_running():
+    short = low >= 2 or (climbed and available < swap_low)
+    if short and session_open():
+        if end_session("memory floor" if low >= 2 else "swap climb"):
+            # One more reading under the floor is enough for the engine: the host has waited once already.
+            return 1, meminfo()[1]
+        # Its service still clears up, and the machine's memory may be back all the same.
+        available = meminfo()[0]
+        short = available < floor or (climbed and available < swap_low)
+    if short and tensorfold_running():
         act("memory floor" if low >= 2 else "swap climb")
         time.sleep(10)
         return 0, meminfo()[1]

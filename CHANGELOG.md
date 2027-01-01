@@ -27,6 +27,16 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
 
 ### Added
+- **A builder can run a throwaway SquadOps on the deploy's host, and can't reach the real one from it** (#3913, SIP-0120
+  phase 2; `docs/ops/engineering_sessions.md`). It is a small virtual machine for one builder at a time, twelve hours at most.
+  **Nothing of it is installed by an update:** an administrator runs `scripts/dev/engineering_session/setup.sh`.
+  - `scripts/dev/test_session.py` has the builder's six commands: `open`, `send`, `status`, `reset`, `hand-over` and `close`.
+    A commit needn't be on GitHub to be tried.
+  - `scripts/dev/prove_engineering_sessions.py` makes every attempt to reach the host, which has to fail, and ends a session in every
+    way, after which nothing may be left. The workflow `engineering-session.yml` does the same on a hosted runner.
+  - `scripts/dev/test_copy.py --again` goes on with the copy it made on the same machine, so a correction is tried without building
+    everything again.
+- **The memory watchdog ends an open engineering session before it stops the engine** (#3913, SIP-0120 §3.6).
 - **The runtime records an engineering session, and keeps it apart from a Campaign that asks for the engine to itself** (#3913,
   SIP-0120 §3.6, SIP-0109 §24fx). A session is an operator's builder's throwaway virtual machine on the deploy's host. Nothing
   opens one until an administrator has installed the host's side.

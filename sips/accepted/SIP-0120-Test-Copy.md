@@ -469,3 +469,52 @@ copy's own worth, so far, is in what they don't build: a clean database and the 
 
 **Who ruled it:** neither changes what the owner accepted, a complete copy that shows a scripted cycle. Both are recorded by the
 implementer from the runs above.
+
+### 10b. What building phase 2 settled, and where it differs (2027-01-01, #3913)
+
+Phase 2 is built and shown on a throwaway machine of GitHub's, where the whole setup was installed as an administrator would.
+**Nothing is installed on a deploy's host.** That waits for §7's fourth decision.
+
+**What the design left open, and how it was settled:**
+
+| §  | settled |
+|---|---|
+| 3.4 | **The account holds no credential, so root tells the runtime.** The session's service has two steps of root's. One comes before it: the host's room, the network rules, the runtime's record and the end. One comes after it, however it ended: the record, the deletion and the look at what is left. The running session is the account's |
+| 3.4 | **The network rules go by the account's user id.** Docker's published ports are refused as the containers that they lead to |
+| 3.4 | **No socket of the host's is in the account's view.** Many answer any account there. The Tailscale daemon's makes connections for whoever asks, which a rule on the account's traffic never sees |
+| 3.5 | **Root follows nothing in the account's folder.** The account hands its evidence out under a time limit, and root checks each name and size again. Each step of the clean-up has a limit, and one that fails is written down and doesn't stop the next |
+| 3.5 | **A builder's connection to the machine is carried by the session's own process,** and only the account may open the machine's port. So a hand-over ends the earlier builder's connections at once, and no list of keys inside the machine matters |
+| 3.5 | **The end is root's,** in a file that the account can't write. A hung session stops its sign of life, and systemd ends it within about a minute |
+| 3.5 | **A builder needs a key and nothing else.** `scripts/dev/test_session.py` has the six commands, and runs on another computer too |
+
+**What differs from §3, and why:**
+
+1. **IPv6 is refused whole,** and not only towards the host and private networks (§3.4). Another computer on the local network may
+   have a public IPv6 address, which no list of private ranges names. Nothing a try needs is on IPv6 alone.
+2. **A reset takes the evidence out first** (§3.5 said so of `close` only). Otherwise a builder who starts clean after a failure
+   loses the record of it.
+3. **The memory watchdog doesn't wait for the evidence** (§3.6). It acts when memory is nearly gone, and two minutes are too long.
+   The record says why the session ended.
+4. **Two accounts, and not one** (§3.4, and §7's fourth decision). Builders sign in to one, and the machine belongs to the other, which
+   nobody signs in to. What breaks out of a machine is then an account that runs nothing once the session is over, and can't wait
+   for an administrator's next command.
+5. **The host doesn't say whether a machine was upgraded** from an earlier commit (§3.8). It records each commit that was sent,
+   each machine, each reset and each hand-over. What was built in the machine, and from what, is the machine's own word.
+   `test_copy.py --again` writes it into the evidence.
+
+**How it was tried:** on GitHub's throwaway runner, as an administrator would install it, and the machine with a complete SquadOps on
+the deploy's own processor, in a container that was thrown away. Before it was merged, a reader who hadn't written it looked
+for ways out, twice. They found twenty-four faults, nine of them serious: among them a crafted file that kept root's search busy for
+hours and with it every later session, evidence that grew with each reset, links that root followed, Tailscale's socket, and an
+answer that would have put a command into the builder's own SSH settings. What could be closed is, and the proof or a unit
+test makes the attempt for each serious one. The same reader then read the corrections, and found nothing that they opened.
+
+**What is still open, by choice.** A builder's key can open so many connections that ask for nothing that no other builder can sign in.
+It reaches nothing of the host, the session still ends at its time, and an administrator can take the key back. The rest needs code
+that broke out of the machine first:
+- It could fill the host's disk, because the account's folder has no quota. `open` asks for 60 GB above the box's floor, and what is
+  there goes at the session's end.
+- It sees the host's sockets that have no file (`ss -xl` shows them with an `@`), which no setting of systemd's hides. The proof lists them.
+  Each of those programs checks who asks by itself.
+
+**Who ruled it:** none of these changes what the owner accepted. The implementer settled them, from the runs in the pull request.

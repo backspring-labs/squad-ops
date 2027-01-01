@@ -1,0 +1,14 @@
+# Builds the clean image that every engineering session starts from (SIP-0120 §3.1). Only `setup.sh image`
+# starts it. `the-account.conf` has its account and its limits. The steps marked + run as root. The last one puts
+# the image in its place, and the unit still counts as starting until then, so no session opens beside it.
+[Unit]
+Description=SquadOps engineering sessions: the clean image
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=+/usr/sbin/nft -f /etc/squadops-test-copy/network.nft
+ExecStartPre=+/usr/bin/rm -rf /var/lib/squadops-test/work/image
+ExecStart=/usr/bin/python3 -I /opt/squadops-test-copy/build_image.py
+ExecStartPost=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py keep-image
+TimeoutStartSec=45min

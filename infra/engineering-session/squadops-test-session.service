@@ -1,0 +1,37 @@
+# One engineering session (SIP-0120 §3.5): a throwaway machine for a builder, from `open` to its end.
+#
+# It isn't enabled: nothing runs between sessions. `open` starts it, as the account squadops-test, which a
+# polkit rule allows for this unit alone. `the-account.conf` has the machine's account and its limits. The steps
+# marked + run as root, outside the machine and its account:
+#   before  settles what an earlier session left, checks the host, loads the network rules, writes the
+#           session in the runtime's record of the box, and sets its end
+#   after   runs however the session ended. It keeps the record and the evidence, deletes the machine, looks
+#           whether anything is left, and gives the runtime's record back
+[Unit]
+Description=SquadOps engineering session: a throwaway virtual machine for one builder
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+# The group is the account that builders sign in to: it may use the session's socket, and nothing else here.
+Group=squadops-test
+RuntimeDirectory=squadops-test-copy
+RuntimeDirectoryMode=0750
+BindPaths=/run/squadops-test-copy
+BindReadOnlyPaths=/run/systemd/notify
+ExecStartPre=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py before
+ExecStart=/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py run
+ExecStopPost=+/usr/bin/python3 -I /opt/squadops-test-copy/session_host.py after
+# A session that ended, however it ended, stays ended.
+Restart=no
+TimeoutStartSec=15min
+# The evidence has two minutes, and each step that follows has a limit of its own, less than three together.
+TimeoutStopSec=4min
+# The session's own process sets the end. If it hangs, it stops saying that it is alive, and systemd
+# ends it. It also stops saying so once its end and the evidence's two minutes have passed. Ten minutes after
+# the longest session systemd ends it anyway, unless the process itself asks for more time, which ours never does.
+WatchdogSec=60s
+RuntimeMaxSec=730min
+TimeoutAbortSec=10s
+KillMode=mixed

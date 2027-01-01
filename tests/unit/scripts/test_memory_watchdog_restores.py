@@ -37,6 +37,8 @@ class _Box:
         self.restores: list[list[str]] = []
         self.restore = restore or _exits(0, '{"step": "done", "command": "restore"}')
         self.records = tmp_path
+        #: An engineering session on the host, and whether this service may end it.
+        self.session, self.may_end = "inactive", True
         monkeypatch.setattr(watchdog, "resident_recipe", recipe)
         monkeypatch.setattr(watchdog, "meminfo", lambda: (10 * GIB, 0))
         monkeypatch.setattr(watchdog, "tensorfold_running", lambda: True)
@@ -49,6 +51,12 @@ class _Box:
         monkeypatch.setattr(watchdog, "LOG", self.records / f"{at}-watchdog.jsonl")
 
     def _run(self, cmd, **kw):
+        if cmd[0] == "systemctl":
+            if "kill" in cmd:
+                self.calls.append("end session")
+                if self.may_end:
+                    self.session = "inactive"
+            return subprocess.CompletedProcess(cmd, 0, f"{self.session}\n", "")
         if cmd[0] == sys.executable:
             self.calls.append("restore")
             self.restores.append(cmd[1:])
@@ -56,10 +64,10 @@ class _Box:
         self.calls.append(" ".join(cmd[:2]))
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
-    def pressure(self) -> None:
+    def pressure(self, readings: int = 2) -> None:
         """Two readings under the floor, through ``watch_once``: one kill."""
         low, base = 0, 0
-        for _ in range(2):
+        for _ in range(readings):
             low, base = watchdog.watch_once(low, base, 12 * GIB, 2 * GIB, 24 * GIB)
 
     def lines(self) -> list[dict]:
@@ -158,6 +166,51 @@ def test_a_kill_more_than_an_hour_after_the_last_is_restored(monkeypatch, tmp_pa
     assert box.calls == ["docker kill", "restore"]
 
 
+@pytest.mark.parametrize(
+    ("readings", "calls"),
+    [(2, ["end session"]), (3, ["end session", "docker kill", "restore"])],
+    ids=["it was enough", "it wasn't"],
+)
+def test_an_engineering_session_gives_way_before_the_engine(monkeypatch, tmp_path, readings, calls):
+    """Bug caught: a builder's machine fills the memory, and the watchdog stops the engine for it."""
+    box = _Box(monkeypatch, tmp_path)
+    box.session = "active"
+
+    box.pressure(readings)
+
+    assert box.calls == calls
+    assert [x["event"] for x in box.lines()][:2] == ["ending_session", "ended_session"]
+
+
+def test_a_session_that_cant_be_ended_doesnt_hold_the_kill(monkeypatch, tmp_path):
+    """Bug caught: the host runs out of memory while the watchdog waits for a session it may not end."""
+    monkeypatch.setattr(watchdog, "SESSION_GONE_SECONDS", 0)
+    box = _Box(monkeypatch, tmp_path)
+    box.session, box.may_end = "active", False
+
+    box.pressure()
+
+    assert box.calls == ["end session", "docker kill", "restore"]
+    assert "session_not_ended" in [x["event"] for x in box.lines()]
+
+
+def test_the_engine_stays_when_the_memory_is_back_before_the_session_has_cleared_up(
+    monkeypatch, tmp_path
+):
+    """Bug caught: the machine is gone, its service takes longer than the watchdog waits, and the engine is
+    stopped for memory that is free again."""
+    monkeypatch.setattr(watchdog, "SESSION_GONE_SECONDS", 0)
+    box = _Box(monkeypatch, tmp_path)
+    box.session, box.may_end = "active", False
+    monkeypatch.setattr(
+        watchdog, "meminfo", lambda: ((60 if "end session" in box.calls else 10) * GIB, 0)
+    )
+
+    box.pressure(3)
+
+    assert box.calls == ["end session"]
+
+
 def _raises():
     raise OSError("docker: cannot connect")
 
@@ -222,6 +275,7 @@ def test_the_watch_acts_only_on_a_held_floor_or_a_climb_while_low_and_tensorfold
     monkeypatch.setattr(watchdog, "meminfo", lambda: now[0])
     monkeypatch.setattr(watchdog, "LOG", tmp_path / "watchdog.jsonl")
     monkeypatch.setattr(watchdog, "tensorfold_running", lambda: tensorfold)
+    monkeypatch.setattr(watchdog, "session_open", lambda: False)
     monkeypatch.setattr(watchdog.time, "sleep", lambda s: None)
     seen = []
     monkeypatch.setattr(watchdog, "act", seen.append)
@@ -240,6 +294,7 @@ def test_a_climb_with_memory_free_is_written_down_once(monkeypatch, tmp_path):
     monkeypatch.setattr(watchdog, "LOG", tmp_path / "watchdog.jsonl")
     monkeypatch.setattr(watchdog, "meminfo", lambda: (int(77.1 * GIB), int(2.51 * GIB)))
     monkeypatch.setattr(watchdog, "tensorfold_running", lambda: True)
+    monkeypatch.setattr(watchdog, "session_open", lambda: False)
 
     low, base = 0, int(0.19 * GIB)
     for _ in range(3):
