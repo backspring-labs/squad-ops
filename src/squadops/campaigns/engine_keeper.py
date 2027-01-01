@@ -24,6 +24,7 @@ from datetime import datetime
 from squadops.campaigns import engine_reservation as rules
 from squadops.campaigns.box import LaunchVerdict
 from squadops.campaigns.engine_reservation import ReadingAt, Served
+from squadops.campaigns.engineering_session import beside_a_session
 from squadops.campaigns.models import Campaign, CampaignState, ControlLogEntry
 from squadops.ports.cycles.campaign_registry import CampaignRegistryPort
 from squadops.ports.llm.engine_clients import EngineClientsError, EngineClientsPort
@@ -165,6 +166,11 @@ class EngineKeeper:
         if owner is not None and not held:
             return rules.refused_beside(campaign.campaign_id, (), (owner,))
         log = await self._campaigns.control_log(campaign.campaign_id)
+        # §24fx: after the log is read, and before the check that ends this. A session that was let in
+        # while the campaign was stopped is found here, and a stop from here on is found there.
+        session = beside_a_session(await self._campaigns.engineering_session())
+        if not session.allowed:
+            return session
         try:
             reasons = rules.unready(await self._clients.clients(), self._supervisor)
             reasons += rules.busy_beside(

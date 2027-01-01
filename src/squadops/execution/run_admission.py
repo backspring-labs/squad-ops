@@ -33,9 +33,15 @@ logger = logging.getLogger("squadops.execution.dispatched_flow_executor")
 #: How often a run waiting for the box reads the lease again (SIP-0109 §9.3; #1802).
 BOX_POLL_S = 15.0
 
-#: What a queued run waits out for as long as it lasts (§24fu, §24fv): neither has an expiry, and
-#: it is the deploy or the other campaign that has to be finished, not the run.
-_NO_CEILING = frozenset({LaunchRefusal.DEPLOY_HOLDS_THE_BOX, LaunchRefusal.ENGINE_RESERVED})
+#: What a queued run waits out for as long as it lasts (§24fu, §24fv, §24fx): it is the deploy, the other
+#: campaign or the engineering session that has to end, not the run.
+_NO_CEILING = frozenset(
+    {
+        LaunchRefusal.DEPLOY_HOLDS_THE_BOX,
+        LaunchRefusal.ENGINE_RESERVED,
+        LaunchRefusal.ENGINEERING_SESSION_OPEN,
+    }
+)
 
 
 class RunAdmission:
@@ -82,6 +88,9 @@ class RunAdmission:
         the hold's end: a run that waited a day behind a deploy has waited none of its own time.
         **So is it while another campaign has the engine to itself** (§24fv): a run whose gate was
         approved meanwhile isn't launched beside it, and isn't lost for having been approved then.
+        **And while an engineering session is open** (§24fx), for a run of a campaign that asks for the
+        engine to itself and for no other: one that went on after a pause can meet a session that was
+        opened meanwhile.
         """
         if self._box_verdict is None:
             return

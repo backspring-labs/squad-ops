@@ -1,5 +1,6 @@
 """``/api/v1/box``: who has the box. The operator's lease on it, outside every campaign (SIP-0109
-§24dw; #2287), and a deploy's hold on it (§24fu, SIP-0119 §3.5; #3532).
+§24dw; #2287), a deploy's hold on it (§24fu, SIP-0119 §3.5; #3532), and the engineering sessions beside
+it (§24fx, SIP-0120 §3.6; #3913).
 
 §9.3 records one owner of the box at a time. Inside a campaign the supervisor takes it at an
 increment gate (``/api/v1/campaigns/{id}/lease``). Between campaigns the operator takes it here,
@@ -17,6 +18,10 @@ also names each agent held now and the run or duty that holds it (#3536).
 **A deploy's hold** (``/deploy-hold``, scope ``box:deploy``) is the same one lease with the deploy
 service as its holder. It has no expiry: it ends when the deploy that holds it gives it back. Its
 rows are in a log of its own, refusals included, and go to the security audit too.
+
+**An engineering session** (``/engineering-session``, scope ``box:engineering``) is no lease: the squad
+keeps the box. The host's side of it says when one opens and when it closes, and the runtime keeps it
+apart from a Campaign that asks for the engine to itself. Its rows are a log of their own, as above.
 """
 
 from __future__ import annotations
@@ -31,6 +36,11 @@ from squadops.api.box_schemas import (
     DeployHoldReleaseRequest,
     DeployHoldRequest,
     DeployHoldResultResponse,
+    EngineeringSessionCloseRequest,
+    EngineeringSessionEntryResponse,
+    EngineeringSessionOpenRequest,
+    EngineeringSessionResponse,
+    EngineeringSessionResultResponse,
     FocusLeaseResponse,
     HoldingRunResponse,
     OperatorLeaseEntryResponse,
@@ -62,6 +72,12 @@ from squadops.campaigns.deploy_hold import (
     DeployHoldOperation,
     DeployHoldRefused,
 )
+from squadops.campaigns.engineering_session import (
+    EngineeringSessionChange,
+    EngineeringSessionEntry,
+    EngineeringSessionOperation,
+    EngineeringSessionRefused,
+)
 from squadops.cycles.models import RunNotFoundError, RunStatus
 
 router = APIRouter(prefix="/api/v1/box", tags=["box"])
@@ -76,15 +92,19 @@ async def get_box_lease(
     identity: Identity | None = Depends(require_scopes(Scope.CAMPAIGNS_READ)),
 ) -> BoxLeaseResponse:
     """The box's lease, whoever holds it, the latest rows of the operator lease's log and of the
-    deploy hold's, and the agents held now."""
+    deploy hold's, the engineering session open beside it with its log's, and the agents held now."""
     registry = get_campaign_registry(request)
     lease = await registry.box_lease()
     log = await registry.operator_lease_log(limit=LOG_ROWS_SHOWN)
     holds = await registry.deploy_hold_log(limit=LOG_ROWS_SHOWN)
+    session = await registry.engineering_session()
+    sessions = await registry.engineering_session_log(limit=LOG_ROWS_SHOWN)
     return BoxLeaseResponse(
         lease=LeaseResponse.of(lease, datetime.now(UTC)) if lease is not None else None,
         log=[OperatorLeaseEntryResponse.of(e) for e in log],
         deploy_hold_log=[DeployHoldEntryResponse.of(e) for e in holds],
+        engineering_session=EngineeringSessionResponse.of(session) if session else None,
+        engineering_session_log=[EngineeringSessionEntryResponse.of(e) for e in sessions],
         focus_leases=await _agents_held(request),
     )
 
@@ -230,6 +250,80 @@ async def release_deploy_hold(
     return await _change_deploy_hold(request, change, identity, ())
 
 
+@router.post("/engineering-session")
+async def open_engineering_session(
+    request: Request,
+    body: EngineeringSessionOpenRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.BOX_ENGINEERING)),
+) -> EngineeringSessionResultResponse:
+    """An engineering session opens beside the squad's work. Refused, and recorded, while a live
+    Campaign asks for the engine to itself (``reserved_campaign_live``, one that waits to launch
+    included), a deploy holds the box (``deploy_holds_the_box``) or another session is open
+    (``session_open``). Nothing else refuses it.
+
+    The session that is open, asked for again as it was opened, is answered with the row that opened it.
+    With another end, or for somebody else, it is ``session_open``: a session's end never moves. One that
+    has ended isn't opened again (``session_over``)."""
+    actor, role = actor_from(identity)
+    change = EngineeringSessionChange(
+        operation=EngineeringSessionOperation.OPEN,
+        session_id=body.session_id,
+        actor=actor,
+        actor_role=role,
+        reason=body.reason,
+        idempotency_key=body.idempotency_key,
+        holder=body.holder,
+        ends_at=body.ends_at,
+    )
+    return await _change_engineering_session(request, change, identity)
+
+
+@router.post("/engineering-session/close")
+async def close_engineering_session(
+    request: Request,
+    body: EngineeringSessionCloseRequest,
+    identity: Identity | None = Depends(require_scopes(Scope.BOX_ENGINEERING)),
+) -> EngineeringSessionResultResponse:
+    """The session is over, and a Campaign that waited for it launches by itself. Refused while another
+    session is the open one (``not_session_holder``). Closing one that has already ended by its time
+    records its return."""
+    actor, role = actor_from(identity)
+    change = EngineeringSessionChange(
+        operation=EngineeringSessionOperation.CLOSE,
+        session_id=body.session_id,
+        actor=actor,
+        actor_role=role,
+        reason=body.reason,
+        idempotency_key=body.idempotency_key,
+    )
+    return await _change_engineering_session(request, change, identity)
+
+
+async def _change_engineering_session(
+    request: Request, change: EngineeringSessionChange, identity: Identity | None
+) -> EngineeringSessionResultResponse:
+    registry = get_campaign_registry(request)
+    try:
+        result = await registry.change_engineering_session(change)
+    except EngineeringSessionRefused as refused:
+        _audit(request, identity, refused.entry)
+        entry = refused.entry
+        raise http_error(
+            409,
+            "ENGINEERING_SESSION_REFUSED",
+            f"the engineering session can't {change.operation.value}: {entry.refusal}"
+            + (f" ({'; '.join(entry.reasons)})" if entry.reasons else ""),
+            {"seq": entry.seq, "refusal": str(entry.refusal), "reasons": list(entry.reasons)},
+        ) from refused
+    if not result.replayed:
+        _audit(request, identity, result.entry)
+    return EngineeringSessionResultResponse(
+        entry=EngineeringSessionEntryResponse.of(result.entry),
+        replayed=result.replayed,
+        session=EngineeringSessionResponse.of(result.session) if result.session else None,
+    )
+
+
 async def _change_deploy_hold(
     request: Request,
     change: DeployHoldChange,
@@ -290,10 +384,12 @@ async def _change(
 
 
 def _audit(
-    request: Request, identity: Identity | None, entry: OperatorLeaseEntry | DeployHoldEntry
+    request: Request,
+    identity: Identity | None,
+    entry: OperatorLeaseEntry | DeployHoldEntry | EngineeringSessionEntry,
 ) -> None:
-    """A change of the operator's lease or of a deploy's hold, to the security audit. Fail-open:
-    the row is the record, and it stands whether or not the audit takes it."""
+    """A change of the operator's lease, of a deploy's hold or of an engineering session, to the
+    security audit. Fail-open: the row is the record, and it stands whether or not the audit takes it."""
     audit = get_audit_port(request)
     if audit is None:
         return
@@ -301,6 +397,8 @@ def _audit(
     named: tuple[tuple[str, str], ...] = ()
     if isinstance(entry, DeployHoldEntry):
         change, named = "deploy_hold", (("deploy_id", entry.deploy_id),)
+    elif isinstance(entry, EngineeringSessionEntry):
+        change, named = "engineering_session", (("session_id", entry.session_id),)
     try:
         audit.record(
             AuditEvent(

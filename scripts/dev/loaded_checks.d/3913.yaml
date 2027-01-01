@@ -1,0 +1,52 @@
+# #3913: the box's record of an engineering session (SIP-0120 §3.6, SIP-0109 §24fx).
+checks:
+  - id: "3913-a-counted-campaign-waits-out-an-engineering-session"
+    what: an open engineering session refuses a launch that asks for the engine to itself, names its holder and its end, is over at that end, and spends none of the launch's attempts (SIP-0109 §24fx)
+    container: squadops-runtime-api
+    code: |
+      from datetime import UTC, datetime, timedelta
+      from squadops.campaigns.engineering_session import (
+          LONGEST_SESSION, EngineeringSessionChange, EngineeringSessionOperation, beside_a_session,
+          open_session, session_entry,
+      )
+      from squadops.campaigns.launch_blocking import _WAITED_OUT
+      from squadops.execution.run_admission import _NO_CEILING
+      then = datetime(2026, 1, 1, tzinfo=UTC)
+      change = EngineeringSessionChange(
+          operation=EngineeringSessionOperation.OPEN, session_id="ses-1", actor="host",
+          actor_role="engineering-host", reason="r", idempotency_key="k", holder="a builder",
+          ends_at=then + LONGEST_SESSION,
+      )
+      row = session_entry(change, 1, then)
+      verdict = beside_a_session(open_session(row, then))
+      print(
+          verdict.refusal, "a builder has it" in verdict.reasons[0], "until 2026-01-01 12:00:00Z" in verdict.reasons[0],
+          beside_a_session(open_session(row, change.ends_at)).allowed,
+          verdict.refusal in _WAITED_OUT, verdict.refusal in _NO_CEILING,
+      )
+    expect: "engineering_session_open True True True True True"
+
+  - id: "3913-the-session-is-served-to-the-hosts-side-alone"
+    what: the runtime serves the two routes of an engineering session, and no role but the host's side holds their scope, admin included
+    container: squadops-runtime-api
+    code: |
+      import inspect
+      from squadops.api.routes import box
+      from squadops.auth.models import ROLE_SCOPES
+      print(
+          sorted(r.path for r in box.router.routes if "engineering" in r.path),
+          [
+              "Scope.BOX_ENGINEERING" in inspect.getsource(route)
+              for route in (box.open_engineering_session, box.close_engineering_session)
+          ],
+          [role for role, held in ROLE_SCOPES.items() if "box:engineering" in held],
+      )
+    expect: "['/api/v1/box/engineering-session', '/api/v1/box/engineering-session/close'] [True, True] ['engineering-host']"
+
+  - id: "3913-the-migration-is-in-the-image"
+    what: the runtime's image has the migration that keeps the sessions' log, and it says how a rollback treats it (SIP-0119 §3.7)
+    container: squadops-runtime-api
+    code: |
+      from pathlib import Path
+      print(Path("infra/migrations/2007_box_engineering_session.sql").read_text().splitlines()[1])
+    expect: "-- rollback: compatible"

@@ -143,6 +143,9 @@ _ALLOWLIST: set[tuple[str, str]] = {
     # #3040: a KEY of the harness's observe program's JSON answer, which the executor maps to
     # AssertionOutcome.WRONG_CONTEXT itself; not an outcome compared as a string.
     ("adapters/remote_execution/game_dev_roblox_studio/play.py", "wrong_context"),
+    # #3913 made "open" an EngineeringSessionOperation value. This is a pull request's state, as
+    # GitHub's API names it.
+    ("adapters/tools/github_review_request.py", "open"),
 }
 
 # Enum values this short/common that they produce coincidental matches are not

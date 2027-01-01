@@ -2,8 +2,8 @@
 §24dw; #2287), over ``/api/v1/box/lease``.
 
 ``show`` reads who holds the box, the latest rows of the operator lease's log and of the deploy
-hold's (§24fu), and the agents held now, so an operator checks it is free before starting, and reads
-why a run waits. ``acquire`` takes it for at most an hour (``--for 30m``), refused while the
+hold's (§24fu), the engineering session open beside it (§24fx), and the agents held now, so an operator
+checks it is free before starting, and reads why a run waits. ``acquire`` takes it for at most an hour (``--for 30m``), refused while the
 supervisor, another operator or a deploy holds it, a run is running or queued, or a campaign is
 live. ``release`` gives it back, after the last request served on the box has finished. Each change
 sends an idempotency key, minted and printed when none is given, so a retry replays.
@@ -80,6 +80,15 @@ def _holder_line(lease: dict | None) -> str:
     return f"{who} holds the box: {lease['held_by']}, until {lease['expires_at']}"
 
 
+def _session_line(session: dict) -> str:
+    """An engineering session holds no lease, so it is said beside whoever does (§24fx)."""
+    return (
+        f"the engineering session {session['session_id']} is open: {session['holder']} since "
+        f"{session['opened_at']}, until {session['ends_at']} at the latest. A campaign that asks for "
+        "the engine to itself waits for it, and nothing else does"
+    )
+
+
 def _agents_line(held: list[dict] | None) -> str:
     if held is None:
         return "this runtime doesn't say which agents are held"
@@ -112,13 +121,17 @@ def _change_row(entry: dict) -> list[str]:
 
 @lease_app.command("show")
 def show(ctx: typer.Context):
-    """Who holds the box now, the latest changes of the operator's lease and of a deploy's hold, and
-    which agents are held."""
+    """Who holds the box now, the engineering session open beside it, the latest changes of the
+    operator's lease, of a deploy's hold and of the sessions, and which agents are held."""
     data = _call(ctx, "get", "/api/v1/box/lease")
     if _json(ctx):
         print_json(data)
         return
     print_success(_holder_line(data["lease"]))
+    # A runtime from before §24fx has neither field.
+    session = data.get("engineering_session")
+    if session:
+        print_success(_session_line(session))
     if data["log"]:
         print_table(
             ["Seq", "Change", "Outcome", "By", "At", "Why"], [_change_row(e) for e in data["log"]]
@@ -129,6 +142,12 @@ def show(ctx: typer.Context):
         print_table(
             ["Seq", "Deploy", "Change", "Outcome", "By", "At", "Why"],
             [[row[0], e["deploy_id"], *row[1:]] for e in holds for row in [_change_row(e)]],
+        )
+    sessions = data.get("engineering_session_log")
+    if sessions:
+        print_table(
+            ["Seq", "Session", "Change", "Outcome", "By", "At", "Why"],
+            [[row[0], e["session_id"], *row[1:]] for e in sessions for row in [_change_row(e)]],
         )
     # A runtime from before #3536 has no such field.
     held = data.get("focus_leases")

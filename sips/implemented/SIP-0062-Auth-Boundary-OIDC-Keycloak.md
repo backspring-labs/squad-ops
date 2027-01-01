@@ -675,3 +675,19 @@ account holds one role.
 
 **Who ruled it.** The owner accepted the roles with SIP-0119 (2026-12-25). `admin`'s `deploys:read` and the role's name
 `deploy-service` are the implementer's, for the owner's review.
+
+## 14.4 The engineering session's role and scope (2027-01-01; #3913; SIP-0120 §3.6, SIP-0109 §24fx)
+
+**What is new.** The role `engineering-host` and the scope `box:engineering`. The role holds that scope and no other, and no
+other role holds it. With it the host's side of an engineering session tells the runtime that one opens or closes.
+
+- **Admin doesn't hold it.** Only the host's side can see whether its machine is gone. A session closed by anybody else would
+  let a counted Campaign launch beside a machine that still runs. One that nobody closes ends by its own time, 12 hours at
+  most, so no person has to release it, as the owner may release a deploy's hold (§14.3).
+- **No export gives the role to anyone, and there is no client for it yet.** Whoever holds it is provisioned with the host's
+  side.
+
+**Tests.** `test_realm_parity.py`, over the four exports: who holds the scope, and that no seeded account has the role.
+
+**Who ruled it.** The owner accepted SIP-0120 §3.6 (2026-12-29). That admin lacks the scope is the implementer's, for the
+owner's review.

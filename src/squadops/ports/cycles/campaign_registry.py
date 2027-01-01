@@ -18,6 +18,12 @@ from squadops.campaigns.box import (
     OperatorLeaseResult,
 )
 from squadops.campaigns.deploy_hold import DeployHoldChange, DeployHoldEntry, DeployHoldResult
+from squadops.campaigns.engineering_session import (
+    EngineeringSession,
+    EngineeringSessionChange,
+    EngineeringSessionEntry,
+    EngineeringSessionResult,
+)
 from squadops.campaigns.models import (
     Campaign,
     CampaignDefinition,
@@ -181,6 +187,33 @@ class CampaignRegistryPort(ABC):
     @abstractmethod
     async def deploy_hold_log(self, *, limit: int = 50) -> list[DeployHoldEntry]:
         """The deploy hold's log, newest first (§24fu)."""
+
+    @abstractmethod
+    async def change_engineering_session(
+        self, change: EngineeringSessionChange
+    ) -> EngineeringSessionResult:
+        """Open or close an engineering session, with its row in the sessions' log, in one transaction
+        that holds the lease's lock (§24fx; SIP-0120 §3.6). The Campaigns, the lease and the log are
+        read inside it. The rules are ``engineering_session.session_refusal``'s. A change that was made
+        before replays its row (``engineering_session.replayed``).
+
+        Raises:
+            EngineeringSessionRefused: If the change is refused, recorded as a row first; or its key
+                was used before for something that can't be answered again, with no row.
+        """
+
+    @abstractmethod
+    async def engineering_session(self) -> EngineeringSession | None:
+        """The engineering session open on the box now, or ``None`` (§24fx).
+
+        It is read under the same lock as a change of it, so a session that is being opened is waited
+        for and never missed. **A launch that asks reads its Campaign's committed state first**, and
+        this after it. The open reads the Campaigns once it has the lock. So of a launch and an open
+        that come together, whichever has the lock second finds the other."""
+
+    @abstractmethod
+    async def engineering_session_log(self, *, limit: int = 50) -> list[EngineeringSessionEntry]:
+        """The engineering sessions' log, newest first (§24fx)."""
 
     @abstractmethod
     async def control_log(self, campaign_id: str) -> list[ControlLogEntry]:

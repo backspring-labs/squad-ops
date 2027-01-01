@@ -32,6 +32,8 @@ MODULES = (
     "squadops.campaigns.box",
     # SIP-0109 §24fu: a deploy's hold on it.
     "squadops.campaigns.deploy_hold",
+    # SIP-0109 §24fx: an engineering session beside it, and who waits for one.
+    "squadops.campaigns.engineering_session",
     # #1802: a refused launch, its retries and its escalation; the launcher reads the box.
     "squadops.campaigns.launch_blocking",
 )

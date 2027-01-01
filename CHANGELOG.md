@@ -27,6 +27,15 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
 
 ### Added
+- **The runtime records an engineering session, and keeps it apart from a Campaign that asks for the engine to itself** (#3913,
+  SIP-0120 §3.6, SIP-0109 §24fx). A session is an operator's builder's throwaway virtual machine on the deploy's host. Nothing
+  opens one until an administrator has installed the host's side.
+  - The host's side says that one opens or closes at `/api/v1/box/engineering-session` and `…/close`. An open is refused while
+    such a Campaign is live, a deploy holds the box or another session is open. A session ends 12 hours after it opens at most.
+  - Such a Campaign waits in `launch_blocked` while a session is open, spends no attempt on it, and goes on by itself when it is
+    over. An ordinary Campaign, a cycle and a deploy don't wait for one.
+  - `squadops box lease show` prints the open session: who has it, since when and until when.
+  - The realm has one role more, `engineering-host`, with a scope of its own, `box:engineering`, that no other role holds.
 - **A pull request into `next` starts a complete, clean SquadOps on GitHub and runs one cycle on it** (#3912, SIP-0120 phase 1).
   Until now a change first ran in a real SquadOps when its whole batch was deployed.
   - `scripts/dev/test_copy.py` goes from a commit to running services and one accepted `group_run` build, with nothing prepared

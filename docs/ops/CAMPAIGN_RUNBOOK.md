@@ -118,7 +118,7 @@ A campaign needs a human only in these states. Everything else is the campaign w
 | an open plan gate (`progress_plan_review` with no decision) | the framing asked a design question the manifest left `unresolved` | answer it (§4). Past its ruling bound it is recorded as `ruling_overdue`, and the digest asks for it; it is never answered for you |
 | `escalated` | the decision named an action it could not launch, or a row that needs the owner | read why, fix if it is the framework, resume with an action (§5) |
 | `paused` | a limit held the next action (§9.5), or the supervisor paused it | the owner's resume executes the held action |
-| `launch_blocked` | the box refused a launch (§9.3): the supervisor holds it, or a model the deploy did not load is resident | it retries every `launch_blocked_interval_s`, then escalates; after the escalation, `resume` with no `--action` retries it once the box is free |
+| `launch_blocked` | the box refused a launch (§9.3): the supervisor holds it, or a model the deploy did not load is resident | it retries every `launch_blocked_interval_s`, then escalates; after the escalation, `resume` with no `--action` retries it once the box is free. It waits out the operator's lease, a deploy, another campaign's engine and an engineering session without escalating (§3) |
 | `completed` | the campaign ended by its own rules | read the digest (§8) |
 
 ```bash
@@ -183,6 +183,19 @@ back once the revision is verified. This hold has no expiry, so nothing launches
 no login. **An overdue one is the owner's to know of:** the deploy failed, or nobody has verified it. Don't take a refusal
 for a fault of the box, and don't release the hold to get a launch through. A deploy is refused while a campaign is live, a
 paused or an escalated one included, so finish or abort it first.
+
+**An engineering session keeps a counted campaign waiting, and nothing else** (§24fx, SIP-0120 §3.6). It is an operator's
+builder's throwaway machine on the same host. `squadops box lease show` says whether one is open, who has it, since when and
+until when:
+- **A campaign that asks for the engine to itself** (`policy.engine_reserved`) doesn't launch beside one. It waits in
+  `launch_blocked` (`engineering_session_open`) without spending its attempts, and a run of its that is queued waits too. It goes on
+  within one sweep of the session's close or its end, whichever comes first. The end is 12 hours after the opening at most and
+  never moves.
+- **While it waits it still counts as live and asking for the engine.** So a cycle outside every campaign is refused
+  (`engine_reserved`), the engine's other clients are off, and a deploy is refused. Pause the campaign if they should go first.
+- **No session opens while such a campaign is live,** one that waits included. An ordinary campaign, a cycle and a deploy go on
+  beside a session.
+- **You can't close a session here.** The host's side does, and only it can see whether the machine is gone.
 
 **A run starts only when a launch could** (§24an, #1928). If the lease comes back, released or expired,
 with a model the deploy does not declare still resident, the next run keeps waiting, queued, until the

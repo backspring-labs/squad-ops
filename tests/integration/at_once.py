@@ -17,17 +17,21 @@ _WAITING = (
 )
 
 
-async def at_once(pool: Any, tables: str, *calls: Awaitable[Any]) -> list[Any]:
+async def at_once(
+    pool: Any, tables: str, *calls: Awaitable[Any], readable: bool = True
+) -> list[Any]:
     """What each call returned or raised, when each had begun before any could write.
 
     ``tables`` can be read and not written until every call waits: for a table, or for what an
     earlier call holds. A call that waits for neither has ended by then. The calls reach their
-    write in the order given.
+    write in the order given. With ``readable=False`` they can't be read either, so a call that only
+    reads is stopped at its reading, with what it had locked.
     """
     asked: list[asyncio.Task] = []
     async with asyncio.timeout(30), pool.acquire() as looks:
         async with pool.acquire() as holds, holds.transaction():
-            await holds.execute(f"LOCK TABLE {tables} IN SHARE MODE")
+            mode = "SHARE" if readable else "ACCESS EXCLUSIVE"
+            await holds.execute(f"LOCK TABLE {tables} IN {mode} MODE")
             for call in calls:
                 asked.append(asyncio.ensure_future(call))
                 while await looks.fetchval(_WAITING) < sum(not a.done() for a in asked):

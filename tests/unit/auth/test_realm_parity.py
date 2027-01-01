@@ -215,6 +215,23 @@ class TestDeployRoleScopes:
         )  # fmt: skip
 
 
+class TestEngineeringHostRoleScopes:
+    def test_the_hosts_side_alone_opens_and_closes_a_session_and_does_nothing_else(self):
+        """SIP-0120 §3.6 (#3913). Bugs caught: the scope given to a role that acts on Campaigns, the
+        admin's included, which could then say that a machine is gone that still runs; and the host's
+        identity, which whoever runs the host's side holds, able to read or start anything."""
+        holders = {role for role, scopes in ROLE_SCOPES.items() if Scope.BOX_ENGINEERING in scopes}
+        assert holders == {Role.ENGINEERING_HOST}
+        assert scopes_for_roles((Role.ENGINEERING_HOST,)) == {"box:engineering"}
+
+    @pytest.mark.parametrize("fname", _REALM_FILES)
+    def test_no_export_gives_the_hosts_role_to_anyone(self, fname):
+        """Its one holder is provisioned apart. Bug caught: an export handing the role to a seeded user
+        or a service account on every deploy's realm sync."""
+        users = _load(fname).get("users", [])
+        assert [u["username"] for u in users if "engineering-host" in u.get("realmRoles", [])] == []
+
+
 class TestReviewerRoleScopes:
     def test_held_out_material_is_read_by_the_reviewer_and_the_owner_alone(self):
         """SIP-0113 §10ah. Bug caught: the scope given to a role that builds or rules, which could
@@ -280,11 +297,11 @@ def test_a_description_names_a_roles_scopes_or_the_ones_it_lacks():
     assert compact_scopes(frozenset({"cycles:read", "campaigns:read", "campaigns:manage"})) == (
         "campaigns: manage, read; cycles: read"
     )
-    # A role holding few scopes names them; the admin, holding nearly all, names what it lacks,
-    # which are the two service-only scopes.
+    # A role holding few scopes names them; the admin, holding nearly all, names what it lacks.
     assert role_description(Role.WORKER).endswith("Scopes: workers: serve")
     assert role_description(Role.ADMIN).endswith(
-        "Scopes: all but deploys: execute, verify; operations: request; release-files: submit; workers: serve"
+        "Scopes: all but box: engineering; deploys: execute, verify; operations: request; "
+        "release-files: submit; workers: serve"
     )
     assert "campaigns: manage, read, supervise" in role_description(Role.CAMPAIGN_SUPERVISOR)
 

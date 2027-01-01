@@ -2482,6 +2482,59 @@ class TestARunStartsOnlyWhenALaunchCould:
         assert asked == [campaign_id] * 21
         assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
 
+    @pytest.mark.parametrize("reserved", [True, False], ids=["a counted one", "an ordinary one"])
+    async def test_a_resumed_campaigns_queued_run_waits_out_an_engineering_session(
+        self, executor, mock_registry, mock_queue, cycle, reserved
+    ):
+        """§24fx (#3913), through the box's own reader. A session was opened while the campaign was
+        paused, and the campaign went on with a run queued. Bugs caught: the run of a campaign that asks
+        for the engine to itself started beside a builder's machine, or failed by its 60 s bound while
+        the session lasts; and an ordinary campaign's run that waits for one."""
+        from types import SimpleNamespace
+
+        from adapters.cycles.memory_campaign_registry import MemoryCampaignRegistry
+        from squadops.campaigns.box_reading import BoxReader
+        from squadops.campaigns.models import CampaignState
+        from tests.unit.campaigns.builders import campaign, move, policy
+        from tests.unit.campaigns.test_engineering_session import closing, opening
+
+        reg = MemoryCampaignRegistry()
+        await reg.create_campaign(
+            campaign("cmp_c", policy=policy(lease_expiry_s=60, engine_reserved=reserved)),
+            actor="o", actor_role="o", reason="r", idempotency_key="c",
+        )  # fmt: skip
+        await reg.change_engineering_session(
+            opening(ends_at=datetime.now(UTC) + timedelta(hours=12))
+        )
+        await reg.transition("cmp_c", move(CampaignState.CALIBRATING, "on"))
+        executor._campaign_registry = reg
+        executor._box_verdict = BoxReader(
+            campaigns=reg, engines={}, cycle_registry=None,
+            deploy_registry=SimpleNamespace(latest=AsyncMock(return_value=None)),
+        ).verdict  # fmt: skip
+        self._in_campaign(mock_registry, cycle, "cmp_c")
+        self._enforcing_transitions(mock_registry)
+        TestSequentialHappyPath._wire_canned_replies(mock_queue)
+        polls: list[list] = []
+
+        async def sleep(_seconds):
+            statuses = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
+            if statuses or await reg.engineering_session() is None:
+                return  # another sleeper
+            polls.append(statuses)
+            if len(polls) == 20:  # 15 minutes of the clock below, past a 60 s lease
+                await reg.change_engineering_session(closing())
+
+        with (
+            patch("squadops.execution.run_admission.datetime", self._clock()),
+            patch("squadops.execution.run_admission.asyncio.sleep", side_effect=sleep),
+        ):
+            await executor.execute_run(cycle_id="cyc_001", run_id="run_001")
+
+        statuses = [c.args[1] for c in mock_registry.update_run_status.call_args_list]
+        assert polls == [[]] * (20 if reserved else 0)
+        assert (statuses[0], statuses[-1]) == (RunStatus.RUNNING, RunStatus.COMPLETED)
+
     async def test_a_run_outside_every_campaign_is_refused_at_once_on_a_box_not_quiet(
         self, executor, mock_registry, cycle
     ):

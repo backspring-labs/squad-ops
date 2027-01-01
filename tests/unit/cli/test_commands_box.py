@@ -119,6 +119,59 @@ def test_every_reading_of_the_lease_says_that_a_deploy_holds_it(command, lease, 
         assert shown == [command[0] == "box"] * 3
 
 
+@pytest.mark.parametrize(
+    ("answer", "said", "not_said"),
+    [
+        (
+            {
+                "engineering_session": {
+                    "session_id": "ses-7", "holder": "a builder",
+                    "opened_at": "2026-12-29T09:00:00Z", "ends_at": "2026-12-29T12:00:00Z",
+                },
+                "engineering_session_log": [
+                    {
+                        "seq": 3, "operation": "open", "outcome": "refused", "session_id": "ses-8",
+                        "refusal": "session_open", "actor": "host", "reason": "a second try",
+                        "committed_at": "2026-12-29T10:00:00Z",
+                    }
+                ],
+            },
+            [
+                "the squad holds the box",
+                "the engineering session ses-7 is open: a builder since 2026-12-29T09:00:00Z, until "
+                "2026-12-29T12:00:00Z at the latest",
+                "ses-8", "refused (session_open)", "a second try",
+            ],
+            [],
+        ),
+        (
+            {"engineering_session": None, "engineering_session_log": []},
+            ["the squad holds the box"],
+            ["engineering session"],
+        ),
+        ({}, ["the squad holds the box"], ["engineering session"]),
+    ],
+    ids=["one open", "none open", "a runtime from before the field"],
+)  # fmt: skip
+@patch("squadops.cli.commands.box._get_client")
+def test_show_says_which_engineering_session_is_open_and_until_when(
+    get_client, answer, said, not_said
+):
+    """§24fx (#3913). Bugs caught: an operator who can't see why a counted Campaign waits; a session
+    told as a holder of the box, which ordinary work would then seem to wait for; and a traceback
+    against a runtime that keeps none."""
+    get_client.return_value = MagicMock(
+        get=MagicMock(return_value={"lease": FREE, "log": [], "focus_leases": [], **answer})
+    )
+
+    result = CliRunner(env={"COLUMNS": "300"}).invoke(app, ["box", "lease", "show"])
+
+    assert result.exit_code == 0, result.output
+    printed = " ".join(result.output.split())
+    assert [x for x in said if x not in printed] == []
+    assert [x for x in not_said if x in printed] == []
+
+
 @patch("squadops.cli.commands.box._get_client")
 def test_the_owner_releases_a_deploys_hold_by_naming_the_deploy(get_client):
     """SIP-0119 §3.5. Bug caught: a release sent to the operator's lease, which a deploy's hold isn't."""
