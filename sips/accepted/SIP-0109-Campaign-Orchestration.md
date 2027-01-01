@@ -9614,3 +9614,26 @@ with invented keys: 33,362 switches while the squad asked 11,565 times, and the 
 
 **Who ruled it.** The owner approved the design, its one mount and an outside review of its pull request (2026-12-25). The
 three changes above, the names and the 30 seconds are the implementer's, for the owner's review.
+
+### 24fw. A route that declares a redirect is held on its target's root (2026-12-31, §8.3, §24p, §24bd; #3876)
+
+**Why.** A route renders when its own view's root anchor does (§24p). A page whose declared purpose is to send the visitor
+on shows another view's root when it works, so the better it worked, the more surely it read as broken.
+
+**What changes.**
+1. **A route that declares `redirects_to`** (SIP-0103's amendment of 2026-12-31) is held when its page shows the root
+   anchor of the route it names. It is broken when it shows anything else, its own view included.
+2. **The target's root is resolved where the declared routes are read,** once. The judgement itself doesn't change, so a
+   Campaign's acceptance and the boot audit give the same answer.
+3. **Two routes that have the same root because one redirects to the other** aren't a clash of anchors.
+
+**What stays.** A route that doesn't declare a redirect and shows another view's root is broken, as before: that is how a
+fallback, or a redirect nobody asked for, is seen. A page that was never read is still blocked, never held.
+
+**Evidence.** The second test cycle on the deploy of `45b53d9a2`, `cyc_a44ea6d81988`, was accepted with 22 of 22 criteria,
+and its boot audit failed: `route-render /: rendered without its view's root ('root-redirect',)`. Read again, `/` showed
+`runs-list-view`, as its manifest asked. That a Campaign would read such a route as broken on every increment is from
+reading the code, not from a run.
+
+**Who ruled it.** The owner approved #3876's scope with batch 3 (#3940, 2026-12-31): held on the target view's root, and
+broken on anything else, itself included. The design is the technical lead's, on the issue.
