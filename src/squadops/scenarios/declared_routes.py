@@ -96,21 +96,27 @@ def product_start(configuration: Any) -> tuple[DeclaredStart | None, str | None]
         return None, f"{NO_RUNNER}: {e}"
 
 
-def _shared_roots(anchors: dict[str, tuple[str, ...]]) -> dict[str, str]:
+def _shared_roots(
+    anchors: dict[str, tuple[str, ...]], redirects: Mapping[str, str]
+) -> dict[str, str]:
     """Each route whose view's root anchor another route's view shares, with one of those
     routes (§24co item 13). A fallback page or a redirect renders another view, and is read broken
     only because that view's root anchor isn't the requested one. Two views with one root anchor
-    can't be told apart, so neither route can hold (fail-closed)."""
+    can't be told apart, so neither route can hold (fail-closed). A route that ``redirects``
+    to another is meant to show its view (§24fw), so the two, or two routes redirecting to one
+    target, share its root without a clash."""
     by_root: dict[str, list[str]] = {}
     for route, ids in anchors.items():
         if ids:
             by_root.setdefault(ids[0], []).append(route)
-    return {
-        route: next(o for o in sorted(routes) if o != route)
-        for routes in by_root.values()
-        if len(routes) > 1
-        for route in routes
-    }
+    shared: dict[str, str] = {}
+    for routes in by_root.values():
+        for route in routes:
+            view = redirects.get(route, route)
+            others = sorted(o for o in routes if redirects.get(o, o) != view)
+            if others:
+                shared[route] = others[0]
+    return shared
 
 
 def _reused(
@@ -186,6 +192,11 @@ class DeclaredStartRoutes:
         # hold (§8.3's evidence is the anchor).
         anchors.update({r: (requested_routes[r],) if requested_routes[r] else () for r in added})
         seeds = {r: s for r, s in route_seeds(manifest).items() if r in pinned} if manifest else {}
+        redirects = (
+            {r.path: r.redirects_to for r in manifest.frontend.routes if r.redirects_to}
+            if manifest
+            else {}
+        )
         start, unstartable = product_start(configuration)
         if unstartable is not None or start is None:
             return routes_blocked(named, unstartable or NO_START_DECLARATION, sources=sources)
@@ -252,7 +263,7 @@ class DeclaredStartRoutes:
             )
         }
         results = []
-        shared = _shared_roots(anchors)
+        shared = _shared_roots(anchors, redirects)
         for route in sorted(named):
             if not anchors[route] or route in reused:
                 why = (

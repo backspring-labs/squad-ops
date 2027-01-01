@@ -120,6 +120,24 @@
     "severity": "error",
     "status": "passed",
     "task_index": null
+   },
+   {
+    "actual": {
+     "file": "src/App.jsx"
+    },
+    "check": "acceptance:page_links_declared",
+    "check_index": 3,
+    "criterion_id": null,
+    "description": "",
+    "evidence_gap": false,
+    "params": {
+     "file": "src/App.jsx"
+    },
+    "passed": true,
+    "reason": "no_declared_routes",
+    "severity": "error",
+    "status": "skipped",
+    "task_index": null
    }
   ],
   "log": [
@@ -137,6 +155,11 @@
     "level": "DEBUG",
     "logger": "squadops.capabilities.handlers.cycle.base",
     "message": "typed_acceptance_check subtask=None check=unterminated_source severity=error status=passed blocking=False reason=ok"
+   },
+   {
+    "level": "DEBUG",
+    "logger": "squadops.capabilities.handlers.cycle.base",
+    "message": "typed_acceptance_check subtask=None check=page_links_declared severity=error status=skipped blocking=False reason=no_declared_routes"
    }
   ],
   "missing": [
@@ -1113,6 +1136,24 @@
     "severity": "error",
     "status": "passed",
     "task_index": null
+   },
+   {
+    "actual": {
+     "file": "src/App.jsx"
+    },
+    "check": "acceptance:page_links_declared",
+    "check_index": 3,
+    "criterion_id": null,
+    "description": "",
+    "evidence_gap": false,
+    "params": {
+     "file": "src/App.jsx"
+    },
+    "passed": true,
+    "reason": "no_declared_routes",
+    "severity": "error",
+    "status": "skipped",
+    "task_index": null
    }
   ],
   "log": [
@@ -1130,6 +1171,11 @@
     "level": "DEBUG",
     "logger": "squadops.capabilities.handlers.cycle.base",
     "message": "typed_acceptance_check subtask=None check=unterminated_source severity=error status=passed blocking=False reason=ok"
+   },
+   {
+    "level": "DEBUG",
+    "logger": "squadops.capabilities.handlers.cycle.base",
+    "message": "typed_acceptance_check subtask=None check=page_links_declared severity=error status=skipped blocking=False reason=no_declared_routes"
    }
   ],
   "missing": [

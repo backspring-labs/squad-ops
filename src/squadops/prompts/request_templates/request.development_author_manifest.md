@@ -1,6 +1,6 @@
 ---
 template_id: request.development_author_manifest
-version: "5"
+version: "6"
 required_variables:
   - prd
   - stack
@@ -98,6 +98,24 @@ decisions:                         # judgments the schema cannot express mechani
 entry is invalid YAML — the `[` opens a flow sequence and the document fails to parse
 before any gate can read it. Write `type: "list[Tag]"`. This is the single most
 common reason a first manifest attempt is rejected.
+
+**A route that only sends the visitor on declares `redirects_to`.** Use it when the PRD
+says that opening an address takes the visitor to another one, and the address has no page
+of its own:
+
+```yaml
+    - path: /
+      view: RootRedirect
+      purpose: send the visitor to the runs list
+      redirects_to: /runs
+```
+
+Such a route declares no `testids`: it is held when its page shows the first anchor of the
+route it names. That route is declared in this manifest, is not the route itself, does not
+redirect in turn, and has no parameter in its path. Without `redirects_to`, a page that
+sends the visitor away is judged to show the wrong view. It is **not** for navigation that
+follows something the visitor does: a form that goes to `/runs` after a save doesn't
+redirect, and its route keeps its own `testids`.
 
 The example is illustrative. Replace it with THIS build's real entities, endpoints,
 routes, anchors and decisions, drawn from the PRD and the framing documents above.

@@ -585,8 +585,4 @@ agent outside that set.
 The check doesn't compare an entry's role with the roster's. It doesn't cover the seed and refresh at a start (§5.2,
 §11b), and activating a stored profile doesn't check it again.
 
-**Known gap.** §5.3 says "deployed agents only", and that isn't fully true yet. The repository's roster enables four
-agents that no supported Compose topology can deploy: `creative-agent`, `finance-agent`, `curator-agent` and
-`audit-agent`. A profile that enables one of them still passes. #3897 closes that.
-
 **Who ruled.** The operator's lead, on #3693 (2026-12-28), after an independent challenge.

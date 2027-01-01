@@ -298,6 +298,31 @@ async def test_a_page_the_browser_never_read_is_blocked_with_the_runners_reason(
     assert _held(routes)["/add"] == ("blocked_unverified", "the browser read no page")
 
 
+@pytest.mark.parametrize(
+    ("page", "held"),
+    [(_dom("add-shelf-view"), Held.HELD), (_dom("not-found-view"), Held.BROKEN)],
+    ids=["landed-on-its-target", "landed-elsewhere"],
+)
+async def test_a_declared_redirect_shares_its_targets_root_without_blocking_either(
+    tmp_path, page, held
+):
+    """#3876, §24fw: the redirect is meant to show the target's view, so the shared root is no
+    clash (§24co item 13). Bug caught: both routes blocked as indistinguishable."""
+    manifest = INITIALIZATION.manifest + (
+        '    - { path: "/new", view: NewRedirect, redirects_to: "/add" }\n'
+    )
+
+    routes = await _render(
+        tmp_path,
+        pages={**PAGES, f"http://{APP_IP}:5173/new": page},
+        profile=_profile(client_routes=[*ROUTES, "/new"]),
+        initialization=dataclasses.replace(INITIALIZATION, manifest=manifest),
+    )
+
+    by_path = {r.path: r.held for r in routes.results}
+    assert (by_path["/new"], by_path["/add"]) == (held, Held.HELD)
+
+
 def _with(start, **kw):
     return dataclasses.replace(start, **kw)
 

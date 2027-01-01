@@ -11,6 +11,7 @@ determinism (same manifest → same contract → same frozen hash).
 from __future__ import annotations
 
 import hashlib
+import itertools
 from pathlib import Path
 
 import pytest
@@ -384,6 +385,91 @@ class TestChainedActionProbes:
             probe.pop("capture", None)  # orphan the {run_id} placeholders
         errors = VerificationContract.from_dict(raw).lint()
         assert any("no earlier probe capturing it" in e for e in errors)
+
+
+def _join_probes(errors: list[str], *, path: str = "/runs/{run_id}/join") -> dict[str, dict]:
+    """The probes derived when the join declares ``errors``, every ``http: 409`` code among them
+    added to the error contract."""
+    raw = _raw()
+    join = next(e for e in raw["api"]["endpoints"] if e["path"].endswith("/join"))
+    join["path"] = path
+    join["errors"] = errors
+    codes = raw["api"]["error_contract"]["codes"]
+    for code in errors:
+        codes.setdefault(code, {"http": 409})
+    contract = emit_contract_dict(InterfaceManifest.from_dict(raw))
+    return {p["id"]: p for p in contract["behavioral"]["probes"]}
+
+
+class TestDuplicateProbeCode:
+    """#3934: the probe that repeats a join pinned the first 409 code the manifest listed, so an
+    increment that added ``capacity_reached`` ahead of ``duplicate_participant`` was told to
+    answer "the run is full" to someone joining twice. The code's name decides, never its place."""
+
+    def test_no_ordering_of_the_declared_errors_changes_the_probe(self):
+        # cmp_06cfd6b80d82's join, in every order it could have been written.
+        declared = ["run_not_found", "capacity_reached", "duplicate_participant"]
+        derived = [
+            _join_probes([*order, "validation_error"])["vc-probe-runs-join-duplicate"]
+            for order in itertools.permutations(declared)
+        ]
+        assert derived == [derived[0]] * 6
+        assert derived[0]["expect"] == {"status": 409, "error_code": "duplicate_participant"}
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "duplicate_name",
+            "participant_already_exists",
+            "participant_already_joined",
+            "already_joined",
+        ],
+    )
+    def test_a_name_that_says_already_done_is_expected(self, code):
+        probes = _join_probes(["run_already_full", code])
+        assert probes["vc-probe-runs-join-duplicate"]["expect"]["error_code"] == code
+
+    @pytest.mark.parametrize(
+        "errors",
+        [
+            ["capacity_reached"],
+            ["run_already_started"],
+            ["run_already_full"],
+            ["duplicate_participant", "participant_already_joined"],
+        ],
+        ids=["one-other-409", "already-started", "already-full", "two-repeats"],
+    )
+    def test_no_single_repeat_code_derives_no_duplicate_probe(self, errors):
+        probes = _join_probes(errors)
+        assert "vc-probe-runs-join-duplicate" not in probes
+        assert probes["vc-probe-runs-join"]["expect"]["status"] == 200
+
+    def test_an_action_of_two_words_is_matched_whole(self):
+        probes = _join_probes(["participant_already_checked_in"], path="/runs/{run_id}/checked_in")
+        assert probes["vc-probe-runs-checked-in-duplicate"]["expect"]["error_code"] == (
+            "participant_already_checked_in"
+        )
+
+    def test_each_word_of_the_action_is_matched_in_turn(self):
+        probes = _join_probes(["participant_already_checked_in"], path="/runs/{run_id}/check_in")
+        assert probes["vc-probe-runs-check-in-duplicate"]["expect"]["error_code"] == (
+            "participant_already_checked_in"
+        )
+
+    @pytest.mark.parametrize(
+        "code",
+        ["participant_already_checked_out", "participant_already_checked"],
+        ids=["another-second-word", "a-word-missing"],
+    )
+    def test_a_code_without_every_word_of_the_action_derives_none(self, code):
+        probes = _join_probes([code], path="/runs/{run_id}/check_in")
+        assert "vc-probe-runs-check-in-duplicate" not in probes
+
+    def test_a_repeat_code_that_is_not_a_409_derives_no_duplicate_probe(self):
+        raw = _raw()
+        raw["api"]["error_contract"]["codes"]["duplicate_participant"]["http"] = 422
+        contract = emit_contract_dict(InterfaceManifest.from_dict(raw))
+        assert not [p for p in contract["behavioral"]["probes"] if p["id"].endswith("-duplicate")]
 
 
 class TestBodyDiscriminatedActionProbes:

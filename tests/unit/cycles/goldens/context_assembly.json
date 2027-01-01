@@ -58,6 +58,22 @@
    "art_routes",
    "art_config"
   ],
+  "declared_page_routes": {
+   "endpoints": [
+    "/runs",
+    "/runs/{run_id}",
+    "/runs/{run_id}/join",
+    "/runs/{run_id}/leave"
+   ],
+   "routes": [
+    "/",
+    "/create",
+    "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
+   ]
+  },
   "error_contract": [
    "on failure raise `ApiError(code, message)` (`from .errors import ApiError`): the FIRST argument is the error-code STRING, the second a human-readable string \u2014 never `ApiError(status_code=..., detail=...)` and never `HTTPException` for contract errors; the frozen `errors.py` maps the code to the HTTP status and renders the pinned envelope",
    "valid error codes (code \u2192 HTTP status, mapped by frozen `errors.py`): `validation_error` \u2192 422, `run_not_found` \u2192 404, `duplicate_participant` \u2192 409, `participant_not_found` \u2192 404"
@@ -127,6 +143,22 @@
    "art_routes",
    "art_config"
   ],
+  "declared_page_routes": {
+   "endpoints": [
+    "/runs",
+    "/runs/{run_id}",
+    "/runs/{run_id}/join",
+    "/runs/{run_id}/leave"
+   ],
+   "routes": [
+    "/",
+    "/create",
+    "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
+   ]
+  },
   "error_contract": [
    "on failure raise `ApiError(code, message)` (`from .errors import ApiError`): the FIRST argument is the error-code STRING, the second a human-readable string \u2014 never `ApiError(status_code=..., detail=...)` and never `HTTPException` for contract errors; the frozen `errors.py` maps the code to the HTTP status and renders the pinned envelope",
    "valid error codes (code \u2192 HTTP status, mapped by frozen `errors.py`): `validation_error` \u2192 422, `run_not_found` \u2192 404, `duplicate_participant` \u2192 409, `participant_not_found` \u2192 404"
@@ -255,6 +287,22 @@
    "art_routes",
    "art_config"
   ],
+  "declared_page_routes": {
+   "endpoints": [
+    "/runs",
+    "/runs/{run_id}",
+    "/runs/{run_id}/join",
+    "/runs/{run_id}/leave"
+   ],
+   "routes": [
+    "/",
+    "/create",
+    "/runs/:id"
+   ],
+   "served": [
+    "frontend/public/"
+   ]
+  },
   "frozen_surface": [
    "- `backend/__init__.py` \u2014 import as `backend`",
    "- `backend/main.py` \u2014 import as `backend.main`; functions health(); its own imports `.errors`, `.routes`, `fastapi`, `fastapi.middleware.cors`, `os`",

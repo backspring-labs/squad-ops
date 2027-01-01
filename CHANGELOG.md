@@ -5,7 +5,24 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A page declared to redirect is judged on the page it sends the reader to** (#3876). A route in the interface manifest
+  may declare `redirects_to: <path>`. It is held when its page shows the root of the route it names and broken when it
+  shows anything else, and the seeded view already redirects. Before this, an app whose home page redirected was judged
+  broken. The authoring gate refuses a target that is undeclared, the route itself, another redirect or a path with a
+  parameter, and anchors on the redirecting route. A manifest that doesn't use the field keeps its hash and its files.
+- **A build whose page links to an address no route declares is no longer accepted** (#3935). Every page and component file a
+  task or a repair writes has its links read against the run's declared routes, and the refusal names the file, the address
+  as written and the declared routes.
+  - A part of an address that is written out in the code can't fill a route's parameter: `/runs/latest` isn't `/runs/:id`.
+  - An `<a href>` may also name a declared API endpoint, or a file that is present where the app serves files from.
+  - An address built from data, another site, `mailto:` and a fragment alone aren't judged. A file that can't be read is
+    reported as unread, never as passed.
+
 ### Security
+- **The evaluator image's `ws` moves from 7.5.14 to 7.5.16 and from 8.23.1 to 8.23.4** (#3938, GHSA-rx28-c24h-x234,
+  GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w). The evaluator's tag is now `-16`, so the next deploy
+  builds the image. On one fixture page the page and route readings are the same under both versions.
 - **The evaluator image's `minimatch` moves from 11.0.10 to 11.0.25** (#3928, GHSA-p9q2-3w37-w9wr). The evaluator's tag is
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
 
@@ -456,6 +473,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The probe that repeats a join expects the code whose name says it is a repeat** (#3934). It expected the first 409 code the
+  manifest listed, so a correct app with two such codes could be refused. The name says so with `duplicate`, `exists`, or
+  `already` followed by the action's name, word for word (`already_checked_in` on `/check_in`). Where no code of an action says so, or more than one does, the contract derives no
+  duplicate probe.
 - **The verification-set driver answers `None` where `docker` isn't installed** (#3903).
   `runtime_api_started_at()`'s read of the container's start time raised `FileNotFoundError`
   on a box without docker instead of answering `None` as it says it would, so the launch

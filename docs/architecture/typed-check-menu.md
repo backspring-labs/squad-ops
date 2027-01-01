@@ -27,6 +27,7 @@ Regenerate: `UPDATE_CHECK_MENU=1 pytest tests/unit/cycles/test_check_governance.
 | `import_present` | authored | product | yes | yes | yes | yes | error |
 | `luau_compiles` | injected | product | yes | yes | yes | yes | error |
 | `module_imports` | authored | product | yes | yes | yes | yes | error |
+| `page_links_declared` | injected | product | yes | yes | yes | yes | error |
 | `regex_match` | authored | product | yes | yes | yes | yes | error |
 | `undefined_names` | injected | product | yes | yes | yes | yes | error |
 | `unterminated_source` | injected | product | yes | yes | yes | yes | error |
@@ -48,6 +49,7 @@ where a reader finds out. An undeclared gap fails
 | `luau_compiles` | `.py` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
 | `luau_compiles` | `.ts` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
 | `luau_compiles` | `.tsx` | It compiles Luau, with Luau's own compiler, and reads Luau's requires. Each of these languages has its own gates for the same faults: undefined_names and unterminated_source on all five, module_imports on Python and frontend_compiles on the frontend's four. No emission in them is checked less for this check's not reading it. |
+| `page_links_declared` | `.py` | A Python file draws no page and holds no link a browser follows; the pages of both stacks are .jsx, .tsx, .js or .ts. |
 
 ## Tooling each check needs, and where it is declared absent
 

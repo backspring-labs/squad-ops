@@ -295,7 +295,15 @@ def _interface(packet: _Packet, manifest: _Read) -> None:
         "- none declared",
     )
     packet.lines += ["", f"**Pages ({len(m.frontend.routes)}):**"]
-    _bullets(packet, [f"`{r.path}`: {r.view}" for r in m.frontend.routes], "- none declared")
+    _bullets(
+        packet,
+        [
+            f"`{r.path}`: {r.view}"
+            + (f", redirects to `{r.redirects_to}`" if r.redirects_to else "")
+            for r in m.frontend.routes
+        ],
+        "- none declared",
+    )
 
 
 def _coverage(packet: _Packet, manifest: _Read) -> None:

@@ -38,14 +38,16 @@ helper. `check_services.py --verbose` says which services answer.
 
 ## How CI runs them
 
-The `integration` job in `.github/workflows/ci.yml`:
+Three jobs, `integration part 1` to `3` in `.github/workflows/ci.yml`, each run a part of the suite on a
+machine of their own (`--part K/3`, `tests/suite_parts.py`). Each:
 1. **Starts** Postgres, Redis and RabbitMQ with `scripts/dev/ci_integration_services.sh`, which pulls each
    image from a mirror, with Docker Hub as the fallback (#2560).
 2. **Provisions the test role** with `scripts/dev/ops/ensure_test_database.sh` (#1180). The suite then runs
    as `squadops_test`, which the deployment database refuses.
-3. **Runs** `python -m pytest tests/integration -v --no-header -p no:cacheprovider`.
-4. **Checks the count:** it fails when fewer tests ran than its floor, so a suite that executed nothing
-   can't read green (#242).
+3. **Runs** `python -m pytest tests/integration -v --no-header -p no:cacheprovider --part K/3`.
+
+The `integration` job then passes only when all three did. It also **checks the count:** it fails when
+fewer tests ran than its floor, so a suite that executed nothing can't read green (#242).
 
 It's a required check, except on a prose-only change (CLAUDE.md, "Required checks").
 

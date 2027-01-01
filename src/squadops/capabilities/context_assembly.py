@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
+from squadops.cycles.page_links import DECLARED_PAGE_ROUTES_KEY, declared_page_paths
 from squadops.cycles.scaffold_evidence import CLASS_FILL, CLASS_INFRASTRUCTURE
 from squadops.cycles.write_authorization import normalize_ws_path
 from squadops.memory.authoring_envelope import AuthoringSeam
@@ -910,6 +911,9 @@ REPAIR_PRESENCE_KEYS: tuple[str, ...] = (
     # #3486: the plan's own sources for the failed task. A qa repair is shown the one its task
     # names, as the suite's first author was (``repair_prompt_contents.imported_files``).
     "implementation_artifacts",
+    # #3935: the run's declared pages, which every page file a repair writes is judged
+    # against. Without them the row skips.
+    DECLARED_PAGE_ROUTES_KEY,
 )
 
 #: #1264: the failed task's own emitted files, forwarded to its repair from the failed
@@ -1116,4 +1120,20 @@ def manifest_surface_fragments(
         lines = derivations[surface](interface_manifest)
         if lines:
             fragments[surface] = lines
+    return fragments
+
+
+def envelope_surface_fragments(
+    contract: ContextAssemblyContract, interface_manifest: Any
+) -> dict[str, Any]:
+    """What the manifest gives a dispatched task: its contract's surfaces, and the declared pages.
+
+    #3935: the pages go to every task, whatever its contract requests, since whoever writes a
+    page file has its links judged against them. A repair inherits them from the task that
+    failed (``REPAIR_PRESENCE_KEYS``).
+    """
+    fragments: dict[str, Any] = dict(manifest_surface_fragments(contract, interface_manifest))
+    page_routes = declared_page_paths(interface_manifest)
+    if page_routes:
+        fragments[DECLARED_PAGE_ROUTES_KEY] = page_routes
     return fragments
