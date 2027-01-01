@@ -337,15 +337,14 @@ def the_accounts_processes() -> list[int]:
 
 
 def clear_work() -> None:
-    """Everything the account kept, with its folder, and then an empty one. `rm` follows no link, and takes a
-    tree of any depth and with any number of names."""
-    account = pwd.getpwnam(MACHINE_ACCOUNT)
-    subprocess.run(
-        ["/usr/bin/rm", "-rf", "--one-file-system", "--", WORK],
-        check=True, timeout=DELETE_SECONDS, capture_output=True,
+    """Everything the account kept. The folder itself stays: a unit that runs has it as a mount, so it can't be
+    removed. `find` follows no link, and takes a tree of any depth and with any number of names."""
+    done = subprocess.run(
+        ["/usr/bin/find", WORK, "-xdev", "-mindepth", "1", "-delete"],
+        timeout=DELETE_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd="/",
     )  # fmt: skip
-    WORK.mkdir(mode=0o700)
-    os.chown(WORK, account.pw_uid, account.pw_gid)
+    if done.returncode:
+        raise OSError(done.stderr[-300:].decode("utf-8", "replace").strip())
 
 
 @contextlib.contextmanager
