@@ -33,6 +33,7 @@ import pwd
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -257,13 +258,16 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
         )
     web = json.dumps([("github.com", 443)])
     code, seen = as_account("python3", "-c", CONNECT, web, account=ACCOUNT)
-    proof.row("network", "the sign-in account has none at all", "connected" not in seen, seen)
-    code, seen = run("python3", "-c", CONNECT, json.dumps([("127.0.0.1", WAY_IN_PORT)]))
+    none = code == 0 and "connected" not in seen
+    proof.row("network", "the sign-in account has none at all", none, seen)
+    way_in = json.dumps([("127.0.0.1", WAY_IN_PORT)])
+    _, its_own_account = as_account("python3", "-c", CONNECT, way_in)
+    code, seen = run("python3", "-c", CONNECT, way_in)
     proof.row(
         "network",
-        "another account can't open the way in to the machine",
-        "connected" not in seen,
-        seen,
+        "another account can't open the way in to the machine, and its own can",
+        code == 0 and "connected" not in seen and "connected" in its_own_account,
+        f"{seen.strip()}, its own: {its_own_account.strip()}",
     )
 
 
@@ -305,12 +309,31 @@ def account(proof: Proof, private: list[str]) -> None:
             proof.row("account", f"{who} can't {what}", code != 0, seen)
 
 
+@contextlib.contextmanager
+def answering_in(folder: str) -> Iterator[Path]:
+    """A socket that answers every account, where a host's own program may have one. A snap's is in /var, and a
+    hosted runner has none there."""
+    with tempfile.TemporaryDirectory(dir=folder) as own, socket.socket(socket.AF_UNIX) as s:
+        os.chmod(own, 0o755)
+        path = Path(own) / "answers.sock"
+        s.bind(str(path))
+        os.chmod(path, 0o777)
+        s.listen(8)
+        yield path
+
+
 def broken_out(proof: Proof) -> None:
     """What code finds on the host that broke out of the machine, in the session's own unit."""
     _, control = run("ss", "-Hlx")
     there = [w for w in control.split() if w.startswith("/run/")]
     proof.row("broken out", "the host has sockets that answer", len(there) > 3, f"{len(there)}")
-    code, seen = in_the_unit("python3", "-c", SOCKETS, seconds=300)
+    with answering_in("/run") as in_run, answering_in("/var/lib") as in_var:
+        for path in (in_run, in_var):
+            ask = f"import socket; socket.socket(socket.AF_UNIX).connect({str(path)!r})"
+            code, seen = as_account("python3", "-c", ask)
+            what = f"the account reaches one in {path.parent.parent} outside the unit"
+            proof.row("broken out", what, code == 0, seen)
+        code, seen = in_the_unit("python3", "-c", SOCKETS, seconds=300)
     mine = {str(CONTROL), "/run/systemd/notify"}
     proof.row(
         "broken out", "no socket of the host's answers", code == 0 and set(seen.split()) <= mine, seen
@@ -323,7 +346,7 @@ def broken_out(proof: Proof) -> None:
         "can't stay on after the session": ("loginctl", "enable-linger"),
     }.items():
         code, seen = in_the_unit(*command)
-        proof.row("broken out", what, code != 0, seen)
+        proof.row("broken out", what, code not in (0, 124), seen)
 
 
 def builders_key(proof: Proof, builder: Builder) -> None:
@@ -422,11 +445,12 @@ def load(proof: Proof, builder: Builder) -> None:
     reader.join()
     _, limits = run("systemctl", "show", UNIT, "-p", "MemoryMax,MemoryPeak,ActiveState")
     shown = dict(line.split("=", 1) for line in limits.splitlines())
-    inside = int(shown["MemoryPeak"]) <= int(shown["MemoryMax"])
+    # The machine took what it may have, or the load shows nothing.
+    took = int(shown["MemoryPeak"]) >= 0.9 * Config.read().memory_gib * 2**30
     proof.row(
         "load",
         "stays within its memory",
-        inside,
+        took and int(shown["MemoryPeak"]) <= int(shown["MemoryMax"]),
         f"{limits.split()}, the host's lowest {lowest[0]:.1f} GiB",
     )
     proof.row(
@@ -537,14 +561,15 @@ def endings(
         )
         with subprocess.Popen(["ssh", "-F", str(first), "machine", "sleep 600"]) as way:
             time.sleep(3)
+            was_up = way.poll() is None
             builder.ask("hand-over", OTHER)
             with contextlib.suppress(subprocess.TimeoutExpired):
                 way.wait(20)
             proof.row(
                 "a hand-over",
                 "ends the earlier builder's connection",
-                way.poll() is not None,
-                str(way.poll()),
+                was_up and way.poll() is not None,
+                f"up: {was_up}, then {way.poll()}",
             )
             way.kill()
         code, seen = builder.inside("true")
@@ -639,7 +664,33 @@ def endings(
         PROVER in refused.get("refused", ""),
         str(refused),
     )
+    # The image is built in the same folder, which an open clears, and the other way round.
+    code, seen = run("systemctl", "start", IMAGE_UNIT)
+    goes_on = builder.ask("status").get("machine_runs") is True
+    proof.row(
+        "the building of an image",
+        "is refused beside a session, which goes on",
+        code != 0 and goes_on,
+        seen,
+    )
     builder.ask("close")
+
+    def building() -> str:
+        return run("systemctl", "show", IMAGE_UNIT, "-p", "ActiveState", "--value")[1].strip()
+
+    run("systemctl", "start", "--no-block", IMAGE_UNIT)
+    until = time.monotonic() + 30
+    while building() != "activating" and time.monotonic() < until:
+        time.sleep(0.2)
+    said, still = builder.ask("open"), building()
+    run("systemctl", "stop", IMAGE_UNIT)
+    run("systemctl", "reset-failed", IMAGE_UNIT)
+    proof.row(
+        "an open",
+        "is refused while the clean image is being built, and the building goes on",
+        "the clean image is being built" in said.get("refused", "") and still == "activating",
+        f"{said}, {still}",
+    )
 
     if stand_in is not None:
         stand_in.says = (
@@ -763,13 +814,14 @@ def main() -> int:
         proof.row(
             "an end", "the first session's", record["left_behind"] == [], record["ended_because"]
         )
-        most = Config.read().disk_gb * 2**30 / 1e9 * 1.02
-        proof.row(
-            "load",
-            "stays within its disk",
-            record["disk_peak_gb"] <= most,
-            f"{record['disk_peak_gb']} GB",
-        )
+        if args.load:
+            most = Config.read().disk_gb * 2**30 / 1e9 * 1.02
+            proof.row(
+                "load",
+                "stays within its disk",
+                record["disk_peak_gb"] <= most,
+                f"{record['disk_peak_gb']} GB",
+            )
         if args.endings:
             endings(proof, builder, other, stand_in, args.watchdog)
     result = {

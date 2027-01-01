@@ -14,7 +14,8 @@
 #   setup.sh remove [--records]            undoes it all. The records stay unless --records is given
 #
 # What `install` changes:
-#   packages    QEMU, its firmware and image tools, and cloud-init's disk tool, from Ubuntu
+#   packages    QEMU, its firmware and image tools, and cloud-init's disk tool, from Ubuntu. QEMU is the wall around the
+#               machine, so it is updated each time. Another that is there already isn't, unless QEMU needs it newer
 #   accounts    squadops-test, which builders' keys sign in to, and squadops-test-vm, which has the machine and which
 #               nobody signs in to. Neither has a password, an administrator's rights or the docker group
 #   /opt/squadops-test-copy             the programs (root's)
@@ -25,7 +26,7 @@
 #                                       sign-ins may use
 #   /etc/polkit-1/rules.d               who may start and stop the first of them
 #   the network rules                   a table of their own, loaded when a session opens
-# It changes no other service, no other account, and nothing of the real deploy.
+# It changes and restarts no other service, and changes no other account and nothing of the real deploy.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -68,9 +69,15 @@ install_all() {
     *) fail "no machine is defined for $(uname -m)" ;;
   esac
   apt-get update -q
+  # Ubuntu's needrestart runs after apt, and restarts every service that uses an updated library. On the first
+  # host that was ten of them, an operator's among them, for updates that nobody had asked for.
   # shellcheck disable=SC2086  # two packages
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-    $qemu qemu-utils cloud-image-utils ubuntu-keyring gpgv nftables openssh-server polkitd
+  {
+    export NEEDRESTART_SUSPEND=1 DEBIAN_FRONTEND=noninteractive
+    apt-get install -y -q --no-install-recommends $qemu qemu-utils
+    apt-get install -y -q --no-install-recommends --no-upgrade \
+      cloud-image-utils ubuntu-keyring gpgv nftables openssh-server polkitd
+  }
   [ -e /dev/kvm ] || fail "this host has no /dev/kvm, so it can't run a virtual machine at speed"
 
   say "the accounts $ACCOUNT and $MACHINE_ACCOUNT"

@@ -77,6 +77,8 @@ T = TypeVar("T")
 REQUEST_SECONDS = 60
 #: What each step of `after` may take. Together they stay under the unit's TimeoutStopSec.
 HAND_OUT_SECONDS, LOOK_SECONDS, DELETE_SECONDS = 30, 20, 60
+#: The clean image is about 3 GB.
+COPY_SECONDS = 600
 PROGRAMS = Path(__file__).resolve().parent
 CONTROL_GROUP = Path("/sys/fs/cgroup/system.slice") / UNIT
 
@@ -244,25 +246,58 @@ def read_request(config: Config, account: int) -> dict[str, Any]:
     return {"builder": builder, "hours": hours}
 
 
-def image_being_built() -> bool:
-    """It uses the same account and the same folder, and the steps here end and delete whatever is there."""
-    asked = ["systemctl", "show", IMAGE_UNIT, "-p", "ActiveState", "--value"]
+def is_up(unit: str) -> bool:
+    """A session and the building of the image use the same account and the same folder, and each clears them for
+    itself. So each asks for the other first. A unit counts as starting before its first step, so of two that start
+    together at least one sees the other.
+
+    Raises:
+        Refused: systemd gave no answer, which isn't a no.
+    """
+    asked = ["systemctl", "show", unit, "-p", "ActiveState", "--value"]
     said = subprocess.run(asked, capture_output=True, text=True, timeout=10)
-    return said.stdout.strip() in ("active", "activating", "deactivating")
+    state = said.stdout.strip()
+    if said.returncode or not state:
+        raise Refused(f"systemd doesn't say whether {unit} runs: {said.stderr.strip()[-200:]}")
+    return state in ("active", "activating", "deactivating")
+
+
+def settle_an_earlier_session() -> None:
+    if OPEN.exists():
+        finish("the host went down, or the session's own end didn't run", None)
+    clear_work()
+
+
+def before_image() -> int:
+    """The first step of the image's own unit: nothing of a session's is there, and the network rules are."""
+    os.umask(0o022)
+    if is_up(UNIT):
+        print("refused: a session is open", file=sys.stderr)
+        return 1
+    settle_an_earlier_session()
+    load_network_rules()
+    return 0
 
 
 def keep_image() -> int:
     """The new clean image in its place. The image's own unit runs this as its last step, so no session opens
     meanwhile. It is read as the account, so a link there leads to nothing that the account can't read, and it is
-    copied, so the file in place was never the account's to change."""
+    copied, so the file in place was never the account's to change.
+
+    The copying runs as the account with the host's own view of the files, and another process of the account's could
+    look through it. So what the building left running is ended first."""
     os.umask(0o022)
+    end_processes()
+    if left := the_accounts_processes():
+        print(f"not kept: {len(left)} processes of the building can't be ended", file=sys.stderr)
+        return 1
     account = pwd.getpwnam(MACHINE_ACCOUNT)
     parts = {name: IMAGE.with_name(name) for name in (IMAGE.name, IMAGE_FACTS.name)}
     for name, place in parts.items():
         with place.with_name(name + ".new").open("wb") as f:
             subprocess.run(
                 ["/usr/bin/cat", WORK / "image" / name], check=True, stdout=f, cwd="/",
-                user=account.pw_uid, group=account.pw_gid, extra_groups=[],
+                user=account.pw_uid, group=account.pw_gid, extra_groups=[], timeout=COPY_SECONDS,
             )  # fmt: skip
     for name, place in parts.items():
         place.with_name(name + ".new").replace(place)
@@ -278,13 +313,12 @@ def before() -> int:
     os.umask(0o022)  # the unit's own is the account's: what root keeps, a builder may read
     account = pwd.getpwnam(ACCOUNT).pw_uid
     REFUSED.unlink(missing_ok=True)
+    opened: dict[str, Any] | None = None
     try:
         config = Config.read()
-        if image_being_built():
+        if is_up(IMAGE_UNIT):
             raise Refused("the clean image is being built")
-        if OPEN.exists():
-            finish("the host went down, or the session's own end didn't run", None)
-        clear_work()
+        settle_an_earlier_session()
         for session_id in sorted(p.name for p in UNTOLD.glob("ses_*")):
             tell_closed(session_id, "told late: SquadOps didn't answer at the session's end")
         asked = read_request(config, account)
@@ -303,7 +337,7 @@ def before() -> int:
         tell_open(opened)
     except Exception as e:  # whatever it was, the builder reads why, and nothing opened
         why = str(e) if isinstance(e, Refused) else f"{type(e).__name__}: {e}"
-        write_json(REFUSED, {"at": now().isoformat(), "why": why})
+        write_json(REFUSED, {"at": now().isoformat(), "why": why, "opened": opened is not None})
         print(f"refused: {why}", file=sys.stderr)
         return 1
     print(f"{opened['session_id']} for {opened['builder']} until {opened['ends_at']}")
@@ -337,8 +371,8 @@ def the_accounts_processes() -> list[int]:
 
 
 def clear_work() -> None:
-    """Everything the account kept. The folder itself stays: a unit that runs has it as a mount, so it can't be
-    removed. `find` follows no link, and takes a tree of any depth and with any number of names."""
+    """Everything the account kept. The folder itself stays, because a unit that runs has it as a mount.
+    `find` follows no link, and takes a tree of any depth and with any number of names."""
     done = subprocess.run(
         ["/usr/bin/find", WORK, "-xdev", "-mindepth", "1", "-delete"],
         timeout=DELETE_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, cwd="/",
@@ -534,8 +568,11 @@ def finish(otherwise: str, memory_peak: float | None) -> dict[str, Any]:
 
 def after() -> int:
     os.umask(0o022)
-    if not OPEN.exists():
-        return 0  # refused before anything was opened
+    refused = json.loads(REFUSED.read_text()) if REFUSED.exists() else None
+    # Refused before anything was opened. An earlier session that isn't settled yet is the next one's to settle: the
+    # clean image may be being built in its folder.
+    if not OPEN.exists() or (refused and not refused["opened"]):
+        return 0
     result = os.environ.get("SERVICE_RESULT", "unknown")
     because = {
         "watchdog": "its process hung, and systemd ended it",
@@ -543,8 +580,8 @@ def after() -> int:
         "signal": "it was killed from outside",
         "timeout": "it didn't start or stop in time",
     }.get(result, f"its process ended ({result})")
-    if REFUSED.exists():
-        because = "refused: " + json.loads(REFUSED.read_text())["why"]
+    if refused:
+        because = "refused: " + refused["why"]
     record = finish(because, unit_memory_peak())
     print(f"{record['session_id']} ended: {record['ended_because']}")
     for wrong in record["went_wrong"]:
