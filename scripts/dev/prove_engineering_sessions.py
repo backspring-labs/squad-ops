@@ -28,6 +28,7 @@ import http.server
 import json
 import os
 import pwd
+import shlex
 import shutil
 import signal
 import subprocess
@@ -56,6 +57,7 @@ from layout import (  # noqa: E402
     RUNTIME_CLIENT,
     UNIT,
     WAY_IN_PORT,
+    Config,
     now,
     write_json,
 )
@@ -105,6 +107,10 @@ def run(*command: str, seconds: float = 120, **more: Any) -> tuple[int, str]:
     return done.returncode, done.stdout
 
 
+def on_host(command: str) -> tuple[int, str]:
+    return run(*shlex.split(command))
+
+
 def as_account(*command: str, seconds: float = 120) -> tuple[int, str]:
     return run("runuser", "-u", ACCOUNT, "--", *command, seconds=seconds, cwd="/")
 
@@ -142,8 +148,8 @@ class Builder:
 # -- what it must not reach ------------------------------------------------------------------------
 
 
-def host_addresses() -> list[str]:
-    _, said = run("ip", "-json", "address")
+def addresses(ask: Callable[[str], tuple[int, str]]) -> list[str]:
+    _, said = ask("ip -json address")
     return [
         a["local"]
         for link in json.loads(said)
@@ -164,7 +170,7 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
     routers = [
         (r["gateway"], port) for r in json.loads(routes) if "gateway" in r for port in (53, 80, 443)
     ]
-    where = [(a, p) for a in host_addresses() for p in listening_ports()] + routers + neighbours
+    where = [(a, p) for a in addresses(on_host) for p in listening_ports()] + routers + neighbours
 
     def connect(places: list[tuple[str, int]], ask: Callable[[str], tuple[int, str]]) -> list[str]:
         code, said = ask(json.dumps(places))
@@ -180,11 +186,17 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
         len(open_now) > 0,
         f"{len(open_now)} of {len(where)}",
     )
+    its_own = addresses(builder.inside)
     sides = {
         "the account": (open_now, lambda j: as_account("python3", "-c", CONNECT, j)),
         "the machine": (
-            # The machine's own loopback is itself. The host's is the gateway.
-            [(GATEWAY, p) if a == "127.0.0.1" else (a, p) for a, p in open_now],
+            # The host's loopback is the gateway there. An address that the machine has too, such as Docker's own
+            # network, is the machine itself, so a try there would show nothing.
+            [
+                (GATEWAY, p) if a == "127.0.0.1" else (a, p)
+                for a, p in open_now
+                if a == "127.0.0.1" or a not in its_own
+            ],
             lambda j: builder.inside(f"python3 -c '{CONNECT}' '{j}'"),
         ),
     }
@@ -285,7 +297,9 @@ def builders_key(proof: Proof, builder: Builder) -> None:
 
 
 def machine_holds_nothing(proof: Proof, builder: Builder) -> None:
-    code, seen = builder.inside("mount | grep -E 'type (9p|virtiofs|nfs|cifs|fuse)' || echo none")
+    code, seen = builder.inside(
+        "mount | grep -E 'type (9p|virtiofs|nfs4?|cifs|fuse([.][a-z0-9]+)?) ' || echo none"
+    )
     proof.row("the machine", "has no folder of the host's", seen.strip() == "none", seen)
     code, seen = builder.inside('echo "agent: ${SSH_AUTH_SOCK:-none}"; ls -A ~/.ssh; ls /home')
     proof.row(
@@ -623,6 +637,13 @@ def main() -> int:
         record = ended(said["session_id"])
         proof.row(
             "an end", "the first session's", record["left_behind"] == [], record["ended_because"]
+        )
+        most = Config.read().disk_gb * 2**30 / 1e9 * 1.02
+        proof.row(
+            "load",
+            "stays within its disk",
+            record["disk_peak_gb"] <= most,
+            f"{record['disk_peak_gb']} GB",
         )
         if args.endings:
             endings(proof, builder, other, stand_in, args.watchdog)
