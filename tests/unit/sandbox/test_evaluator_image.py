@@ -79,6 +79,10 @@ _CUT = {
     # yauzl's entries, which -14 already left out of the image. Lighthouse, axe, ruff, ESLint, the
     # driver, the base and the Chromium pin are -14's.
     "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-15": "ff0c5759f004cbc8",
+    # #3938, GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w:
+    # ws 7.5.14 to 7.5.16 and puppeteer-core's ws 8.23.1 to 8.23.4. Lighthouse, axe, ruff, ESLint,
+    # the driver, the base and the Chromium pin are -15's.
+    "squadops-evaluator:lighthouse13.5-axe4.14-ruff0.17-eslint10.12-16": "f8ce89193a0d1b32",
 }
 
 
