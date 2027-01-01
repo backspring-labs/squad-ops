@@ -266,7 +266,9 @@ error codes. Which one is now decided by the code's name, never by its place in 
   so, or more than one does, no duplicate probe is derived.
 - **A name says so,** read as words split on `_`, when it has:
   - the word `duplicate` or `exists`; or
-  - `already`, followed by a word that starts with the action's own name (`participant_already_joined` on `/join`).
+  - `already`, followed by the action's own name, word by word. The action is split on `_` too, and the words after
+    `already` must start with the action's words, one for one and in order: `participant_already_joined` on `/join`,
+    `participant_already_checked_in` on `/check_in`.
 
   `already` alone isn't enough: `run_already_full` refuses for another reason.
 - **It holds for an action with a single 409 code too.** A join whose only 409 is `capacity_reached` gets no duplicate
