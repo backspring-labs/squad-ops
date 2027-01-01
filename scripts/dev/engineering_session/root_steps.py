@@ -16,6 +16,7 @@ from __future__ import annotations
 import contextlib
 import getpass
 import hashlib
+import itertools
 import json
 import os
 import pwd
@@ -45,6 +46,7 @@ from layout import (
     FACTS,
     FILES,
     HOME,
+    IMAGE,
     IMAGE_FACTS,
     IMAGE_UNIT,
     KEPT,
@@ -249,6 +251,25 @@ def image_being_built() -> bool:
     return said.stdout.strip() in ("active", "activating", "deactivating")
 
 
+def keep_image() -> int:
+    """The new clean image in its place. The image's own unit runs this as its last step, so no session opens
+    meanwhile. It is read as the account, so a link there leads to nothing that the account can't read, and it is
+    copied, so the file in place was never the account's to change."""
+    os.umask(0o022)
+    account = pwd.getpwnam(MACHINE_ACCOUNT)
+    parts = {name: IMAGE.with_name(name) for name in (IMAGE.name, IMAGE_FACTS.name)}
+    for name, place in parts.items():
+        with place.with_name(name + ".new").open("wb") as f:
+            subprocess.run(
+                ["/usr/bin/cat", WORK / "image" / name], check=True, stdout=f, cwd="/",
+                user=account.pw_uid, group=account.pw_gid, extra_groups=[],
+            )  # fmt: skip
+    for name, place in parts.items():
+        place.with_name(name + ".new").replace(place)
+    clear_work()
+    return 0
+
+
 def load_network_rules() -> None:
     subprocess.run(["/usr/sbin/nft", "-f", NETWORK_RULES], check=True)
 
@@ -316,12 +337,15 @@ def the_accounts_processes() -> list[int]:
 
 
 def clear_work() -> None:
-    """Everything the account kept. The folder itself stays, and stays the account's. `rm` follows no link, and
-    takes a tree of any depth."""
+    """Everything the account kept, with its folder, and then an empty one. `rm` follows no link, and takes a
+    tree of any depth and with any number of names."""
+    account = pwd.getpwnam(MACHINE_ACCOUNT)
     subprocess.run(
-        ["/usr/bin/rm", "-rf", "--one-file-system", "--", *WORK.iterdir()],
+        ["/usr/bin/rm", "-rf", "--one-file-system", "--", WORK],
         check=True, timeout=DELETE_SECONDS, capture_output=True,
     )  # fmt: skip
+    WORK.mkdir(mode=0o700)
+    os.chown(WORK, account.pw_uid, account.pw_gid)
 
 
 @contextlib.contextmanager
@@ -401,7 +425,7 @@ def facts_said() -> list[dict[str, Any]]:
     if not os.path.lexists(FACTS):
         return []  # its process never ran
     said = []
-    for line in read_plain(FACTS, 5 * 2**20).decode("utf-8", "replace").splitlines():
+    for line in read_plain(FACTS, 20 * 2**20).decode("utf-8", "replace").splitlines():
         # The last line is cut short when the process was killed.
         with contextlib.suppress(ValueError, RecursionError):
             fact = json.loads(line)
@@ -418,8 +442,8 @@ def _plain(value: Any) -> bool:
 
 def whats_left() -> list[str]:
     """Whatever of the session still exists. It should be nothing."""
-    left = [f"the account's process {pid}" for pid in the_accounts_processes()]
-    left += [f"{p}" for p in WORK.iterdir()]
+    left = [f"the account's process {pid}" for pid in the_accounts_processes()[:20]]
+    left += [ascii(str(p))[:300] for p in itertools.islice(WORK.iterdir(), 20)]
     if CONTROL.exists() and answers(CONTROL):
         left.append("the session's socket answers")
     with contextlib.suppress(OSError), socket.socket() as s:

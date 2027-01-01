@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -35,6 +36,8 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 FOLDER = REPO / "var" / "test_session"
 HOST, KEY = "SQUADOPS_TEST_SESSION_HOST", "SQUADOPS_TEST_SESSION_KEY"
+#: The machine's own user, and how its key looks.
+USER, MACHINES_KEY = "builder", re.compile(r"ssh-ed25519 [A-Za-z0-9+/=]{1,200}")
 
 
 def to_host(host: str, key: str) -> list[str]:
@@ -45,9 +48,12 @@ def to_host(host: str, key: str) -> list[str]:
     ]  # fmt: skip
 
 
-def write_way_in(folder: Path, host: str, key: str, user: str, host_key: str) -> Path:
+def write_way_in(folder: Path, host: str, key: str, host_key: str) -> Path:
     """The SSH settings that lead to the machine, through the host's side. The machine's own key was told by the
-    host, so it is known from the first connection."""
+    host, so it is known from the first connection. It is the one thing in here that somebody else says, and the
+    session's account may have been taken over: SSH runs commands that its settings name."""
+    if not MACHINES_KEY.fullmatch(host_key):
+        raise SystemExit(f"the host's side gave no key of a machine's: {ascii(host_key)[:200]}")
     folder.mkdir(parents=True, exist_ok=True)
     known = folder / "known_hosts"
     known.write_text(f"test-copy {host_key}\n")
@@ -56,7 +62,7 @@ def write_way_in(folder: Path, host: str, key: str, user: str, host_key: str) ->
         "Host machine\n"
         "  HostName test-copy\n"
         "  HostKeyAlias test-copy\n"
-        f"  User {user}\n"
+        f"  User {USER}\n"
         f'  IdentityFile "{key}"\n'
         "  IdentitiesOnly yes\n"
         "  BatchMode yes\n"
@@ -130,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         said = ask(host, key, args.do)
     if "host_key" in said:
-        config = write_way_in(FOLDER, host, key, said.pop("user"), said.pop("host_key"))
+        config = write_way_in(FOLDER, host, key, said.pop("host_key"))
         said["way_in"] = f"ssh -F {shlex.quote(str(config))} machine"
     print(json.dumps(said, indent=2))
     return 1 if "refused" in said else 0

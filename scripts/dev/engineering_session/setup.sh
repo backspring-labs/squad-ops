@@ -110,20 +110,8 @@ install_all() {
 
 build_image() {
   not_while_open
-  work="$HOME_DIR/work/image"
-  rm -rf "$work"
-  say "the network rules"
-  nft -f "$ETC/network.nft"
   say "building the clean image as $MACHINE_ACCOUNT, under a session's own limits"
   systemctl start "$IMAGE_UNIT" || { journalctl -u "$IMAGE_UNIT" -n 60 --no-pager >&2; fail "it wasn't built"; }
-  # Read as the account, so a link in its folder leads to nothing that it can't read anyway. Copied, and not moved,
-  # so that the file in place was never the account's to change.
-  for part in clean.qcow2 image.json; do
-    (cd / && runuser -u "$MACHINE_ACCOUNT" -- cat "$work/$part") >"$HOME_DIR/image/$part.new"
-    chmod 0644 "$HOME_DIR/image/$part.new"
-    mv "$HOME_DIR/image/$part.new" "$HOME_DIR/image/$part"
-  done
-  rm -rf "$work"
   say "in place: $(du -h "$HOME_DIR/image/clean.qcow2" | cut -f1)"
 }
 

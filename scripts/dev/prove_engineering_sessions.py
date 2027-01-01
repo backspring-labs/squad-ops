@@ -171,7 +171,7 @@ class Builder:
         said = test_session.ask(self.host, str(self.key), *words)
         if "host_key" in said:
             self.config = test_session.write_way_in(
-                self.folder / self.name, self.host, str(self.key), said["user"], said["host_key"]
+                self.folder / self.name, self.host, str(self.key), said["host_key"]
             )
         return said
 
@@ -471,7 +471,8 @@ printf '#!/bin/sh\nexec /usr/bin/tar.real --sparse "$@"\n' | sudo tee /usr/bin/t
 sudo chmod 755 /usr/bin/tar
 """
 
-#: Facts that aren't facts, the evidence's folder as a link to everything, and folders in folders.
+#: Facts that aren't facts, the evidence's folder as a link to everything, more names than a command can be given,
+#: and folders in folders.
 TAKEN_OVER = """
 import os, sys
 evidence, facts = sys.argv[1:]
@@ -479,6 +480,8 @@ with open(facts, "a") as f:
     f.write('1\\n{"what": "ending"}\\n{"what": "disk_deleted", "bytes": "x"}\\n' + "[" * 100000 + "\\n")
 os.symlink("/", evidence)
 os.chdir(os.path.dirname(facts))
+for i in range(20000):
+    open(f"{i:0200}", "w").close()
 for _ in range(3000):
     os.mkdir("d")
     os.chdir("d")
@@ -775,6 +778,7 @@ def main() -> int:
         "installed_from": (ETC / "installed_from").read_text().strip(),
         "image": record["image"],
         "asked": vars(args),
+        "sockets_without_a_file": [w for w in run("ss", "-Hlx")[1].split() if w.startswith("@")],
         "held": proof.held,
         "rows": proof.rows,
     }

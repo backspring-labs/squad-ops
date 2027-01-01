@@ -125,6 +125,18 @@ def test_a_file_with_holes_is_left(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_size_below_nothing_gives_no_room(tmp_path):
+    """Bug caught: a size that the machine made up is taken off what was used, and the limit is gone."""
+    info = tarfile.TarInfo("abc/summary.md")
+    info.pax_headers = {"GNU.sparse.realsize": str(-(2**40))}
+    members = [(info, b"x" * 3000), _file("abc/cycle.json", b"y" * 3000)]
+
+    seen = session.take_out(_tar(*members), tmp_path, 9, 2000)
+
+    assert (seen["files"], seen["bytes"]) == (0, 0)
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
 async def test_many_resets_share_one_limit_and_the_last_try_still_has_room(places, monkeypatch):
     """Bug caught: each reset adds its evidence to the host's disk, without an end."""
     monkeypatch.setattr(session, "ALL_BYTES", 40_000)
@@ -270,6 +282,35 @@ async def test_a_hand_over_shuts_the_earlier_builder_out_and_moves_no_end(runnin
         ("reset", "builder-a", None, False),
         ("reset", "builder-b", None, True),
     ]
+
+
+async def test_one_commit_is_sent_at_a_time(running):
+    """Bug caught: each of many uploads holds half a gigabyte on the host's disk, and none is counted."""
+    _, at = running
+    reader, writer = await asyncio.open_unix_connection(at)
+    writer.write(
+        json.dumps({"builder": "builder-a", "do": "send", "commit": COMMIT}).encode() + b"\n"
+    )
+    assert json.loads(await reader.readline()) == {}  # now the bundle may follow
+
+    assert "another commit" in (await _ask(at, "builder-a", "send", commit=COMMIT))["refused"]
+
+    writer.write_eof()
+    assert "isn't a git bundle" in json.loads(await reader.readline())["refused"]
+    assert "another commit" not in (await _ask(at, "builder-a", "send", commit="x"))["refused"]
+
+
+async def test_a_refused_sender_doesnt_wait_for_its_own_input(running, monkeypatch):
+    """Bug caught: a builder without the session starts `send`, sends nothing, and its process stays until no other
+    builder can sign in."""
+    read, write = os.pipe()
+    with os.fdopen(read, "rb") as nothing_comes:
+        monkeypatch.setattr(gate.sys, "stdin", io.TextIOWrapper(nothing_comes))
+        asked = {"builder": "builder-b", "do": "send", "commit": COMMIT}
+        said = await asyncio.wait_for(asyncio.to_thread(gate.ask, asked, True), 10)
+        os.close(write)
+
+    assert said["refused"].startswith("builder-a has this session")
 
 
 async def test_commands_without_end_dont_push_the_rest_out_of_the_record(running, monkeypatch):
@@ -500,10 +541,11 @@ def _deep(work: Path) -> None:
         lambda work: (work / "evidence").symlink_to("/"),
         lambda work: (work / "evidence").write_text("no folder"),
         lambda work: os.mkfifo(work / "evidence"),
+        lambda work: [(work / f"{i:0240}").touch() for i in range(9000)],
         _deep,
     ],
     ids=["a number", "no reason", "nested", "no number", "a link", "a folder", "evidence is a link",
-         "evidence is a file", "evidence is a pipe", "deep folders"],
+         "evidence is a file", "evidence is a pipe", "many names", "deep folders"],
 )  # fmt: skip
 def test_nothing_that_was_left_stops_the_end_or_the_next_session(host, trap):
     """Bug caught: code that broke out leaves one bad line, root's step fails on it, and so does each `open`
@@ -535,7 +577,7 @@ def test_a_step_that_goes_wrong_is_written_down_and_the_rest_runs(host, monkeypa
 
     (record,) = [json.loads(p.read_text()) for p in (host.at / "records").glob("ses_*/record.json")]
     assert record["went_wrong"] == ["deleting it: OSError: the disk says no"]
-    assert record["left_behind"] == [str(host.at / "work" / "machine")]
+    assert record["left_behind"] == [repr(str(host.at / "work" / "machine"))]
     assert host.asked[-1][0] == "close"
 
 
@@ -649,6 +691,34 @@ def test_the_network_rules_guard_the_port_the_machine_listens_on():
 
 
 # -- the builder's side ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ssh-ed25519 AAAA\n  ProxyCommand id",
+        "ssh-ed25519 AAAA\n* ssh-ed25519 BBBB",
+        "ssh-rsa AAAA",
+        "",
+    ],
+)
+def test_nothing_the_host_says_becomes_a_setting_of_the_builders(tmp_path, said):
+    """Bug caught: code that broke out answers for the session, and SSH runs its command as the builder."""
+    with pytest.raises(SystemExit, match="no key of a machine's"):
+        client.write_way_in(tmp_path, "host", "/key", said)
+
+    assert not (tmp_path / "ssh_config").exists()
+
+
+def test_the_way_in_leads_through_the_host_and_forwards_nothing(tmp_path):
+    config = client.write_way_in(tmp_path, "squadops-test@host", "/my key", "ssh-ed25519 AAAA+/=")
+    read = subprocess.run(
+        ["ssh", "-G", "-F", str(config), "machine"], check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+
+    assert {"user builder", "forwardagent no", "identitiesonly yes"} <= set(read)
+    (way,) = [line for line in read if line.startswith("proxycommand")]
+    assert "'/my key'" in way and way.endswith("squadops-test@host connect")
 
 
 def _git(at: Path, *words: str) -> str:

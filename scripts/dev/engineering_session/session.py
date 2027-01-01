@@ -54,6 +54,10 @@ BUNDLE_BYTES = 512 * 2**20
 SAID_BYTES = 4000
 #: Commands that are written down one by one. Later ones are counted, so the record can't be filled up.
 COMMANDS = 2000
+#: For a commit on its way. A second one is refused meanwhile, so that what is on the disk is known.
+SEND_SECONDS = 600
+#: Connections to the machine at a time. Builders share what the host gives to all who sign in.
+WAYS_IN = 32
 
 #: In the machine: what it says of itself. Its tries' steps, and what runs there by the builder's hand.
 ASK_MACHINE = (
@@ -91,15 +95,15 @@ def take_out(stream: IO[bytes], into: Path, files: int, size: int) -> dict[str, 
                 fits = (
                     member.isreg()
                     and member.sparse is None
-                    and member.size <= min(FILE_BYTES, size - written)
+                    and 0 <= member.size <= min(FILE_BYTES, size - written)
                     and taken < files
                 )
                 source = (
                     tar.extractfile(member) if fits and EXPECTED.fullmatch(member.name) else None
                 )
                 if source is None:
-                    if len(left) < 20:
-                        left.append(ascii(member.name[:120]))
+                    if len(left) < 10:
+                        left.append(ascii(member.name[:120])[:120])
                     continue
                 target = into / member.name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -127,6 +131,7 @@ class Session:
         self.tell_systemd = tell_systemd
         self.machines = 0
         self.commands = 0
+        self.sending = False
         self.evidence_room = (FILES, ALL_BYTES)
         self.machine_is = "clean"
         self.sent: list[dict[str, str]] = []
@@ -271,14 +276,10 @@ class Session:
             done |= {k: asked[k] for k in ("commit", "to") if asked.get(k)}
             if what != "status":
                 self.last = done
-            do = {
-                "status": self.status,
-                "send": self.send,
-                "reset": self.reset,
-                "hand-over": self.hand_over,
-                "close": self.close,
-            }[what]
-            said = await do(builder, asked, reader)
+            if what == "send":
+                said = await self.send(builder, asked["commit"], reader, writer)
+            else:
+                said = await self._do(what, builder, asked)
         except Refused as e:
             said = {"refused": str(e)}
         except (ValueError, KeyError, ConnectionError, OSError) as e:
@@ -295,12 +296,23 @@ class Session:
             await writer.drain()
         writer.close()
 
+    async def _do(self, what: str, builder: str, asked: dict) -> dict:
+        do = {
+            "status": self.status,
+            "reset": self.reset,
+            "hand-over": self.hand_over,
+            "close": self.close,
+        }[what]
+        return await do(builder, asked)
+
     async def _way_in(
         self, builder: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         """A builder's connection to the machine, carried here so that a hand-over can end it."""
         try:
             self._holds(builder)
+            if len(self.ways_in) >= WAYS_IN:
+                raise Refused(f"{WAYS_IN} connections to the machine are open already")
             guest_reader, guest_writer = await asyncio.open_connection("127.0.0.1", WAY_IN_PORT)
         except (Refused, OSError) as e:
             writer.write(json.dumps({"refused": str(e)}).encode() + b"\n")
@@ -327,7 +339,7 @@ class Session:
             way.cancel()
         await asyncio.gather(*gone, return_exceptions=True)
 
-    async def status(self, builder: str, asked: dict, reader: asyncio.StreamReader) -> dict:
+    async def status(self, builder: str, asked: dict) -> dict:
         said = {
             "session_id": self.id,
             "machine_runs": self.qemu is not None and self.qemu.returncode is None,
@@ -348,23 +360,39 @@ class Session:
 
     def way_in(self) -> dict[str, str]:
         public = self.host_key.with_name(self.host_key.name + ".pub").read_text().split()
-        return {"user": machine.GUEST, "host_key": " ".join(public[:2])}
+        return {"host_key": " ".join(public[:2])}
 
-    async def send(self, builder: str, asked: dict, reader: asyncio.StreamReader) -> dict:
-        """A commit, as a git bundle that follows the request. The host reads the bundle's own list of what it
-        holds, so the record of what was sent is the host's."""
+    async def send(
+        self, builder: str, commit: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> dict:
+        """A commit, as a git bundle that follows once this has said yes. The host reads the bundle's own list of
+        what it holds, so the record of what was sent is the host's."""
         self._holds(builder)
-        commit = asked["commit"]
         if not COMMIT.fullmatch(commit):
             raise Refused("a commit is named by its 40 characters")
+        if self.sending:
+            raise Refused("another commit is being sent")
+        self.sending = True
+        try:
+            writer.write(b"{}\n")
+            return await self._take_commit(builder, commit, reader)
+        finally:
+            self.sending = False
+
+    async def _take_commit(self, builder: str, commit: str, reader: asyncio.StreamReader) -> dict:
         bundle, size = MACHINE / "sent.bundle", 0
         try:
             with bundle.open("wb") as f:
-                while part := await reader.read(2**16):
-                    size += len(part)
-                    if size > BUNDLE_BYTES:
-                        raise Refused(f"the bundle is over {BUNDLE_BYTES // 2**20} MB")
-                    f.write(part)
+                try:
+                    async with asyncio.timeout(SEND_SECONDS):
+                        while part := await reader.read(2**16):
+                            size += len(part)
+                            if size > BUNDLE_BYTES:
+                                raise Refused(f"the bundle is over {BUNDLE_BYTES // 2**20} MB")
+                            f.write(part)
+                except TimeoutError:
+                    raise Refused(f"it didn't arrive within {SEND_SECONDS} seconds") from None
+            self._holds(builder)  # it may have been handed over meanwhile
             ref = f"refs/test-session/{commit}"
             if f"{commit} {ref}" not in bundle_refs(bundle):
                 raise Refused(f"the bundle doesn't hold {commit}")
@@ -381,7 +409,7 @@ class Session:
         self.sent.append({"commit": commit, "by": builder, "at": now().isoformat()})
         return {"sent": commit, "branch": f"sent/{commit[:12]}", "bytes": size}
 
-    async def reset(self, builder: str, asked: dict, reader: asyncio.StreamReader) -> dict:
+    async def reset(self, builder: str, asked: dict) -> dict:
         self._holds(builder)
         if self.changing.locked():
             raise Refused("a reset is under way")
@@ -397,7 +425,7 @@ class Session:
                 raise
         return {"machine": self.machines, "ends_at": self.ends_at.isoformat(), **self.way_in()}
 
-    async def hand_over(self, builder: str, asked: dict, reader: asyncio.StreamReader) -> dict:
+    async def hand_over(self, builder: str, asked: dict) -> dict:
         self._holds(builder)
         if asked["to"] not in builders(BUILDERS):
             raise Refused(f"no builder is called {asked['to']}")
@@ -406,7 +434,7 @@ class Session:
         await self._shut_out()
         return {"held_by": self.holder}
 
-    async def close(self, builder: str, asked: dict, reader: asyncio.StreamReader) -> dict:
+    async def close(self, builder: str, asked: dict) -> dict:
         self._holds(builder)
         self.end(f"closed by {builder}")
         return {"closing": self.id}

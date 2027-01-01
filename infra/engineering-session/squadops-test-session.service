@@ -29,8 +29,8 @@ TimeoutStartSec=15min
 # The evidence has two minutes, and each step that follows has a limit of its own, less than three together.
 TimeoutStopSec=4min
 # The session's own process sets the end. If it hangs, it stops saying that it is alive, and systemd
-# ends it. It also stops saying so once its end and the evidence's two minutes have passed. Whatever it says,
-# it is over ten minutes after the longest session.
+# ends it. It also stops saying so once its end and the evidence's two minutes have passed. Ten minutes after
+# the longest session systemd ends it anyway, unless the process itself asks for more time, which ours never does.
 WatchdogSec=60s
 RuntimeMaxSec=730min
 TimeoutAbortSec=10s

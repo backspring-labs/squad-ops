@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The clean image that every engineering session starts from: Ubuntu, Docker, and a clone of SquadOps
 (SIP-0120 §3.1). ``setup.sh image`` runs it, as the account ``squadops-test-vm`` under the session's own limits
-and network rules, because what it fetches is from the internet. Root then puts the result in its place.
+and network rules, because what it fetches is from the internet. Root's step then puts the result in its place.
 
 It takes Ubuntu's own cloud image, checked against Canonical's signature, starts it once to install what is
 listed here, and switches it off. Building it again is how the machine's Ubuntu is kept current.

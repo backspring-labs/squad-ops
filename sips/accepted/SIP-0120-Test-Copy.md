@@ -503,12 +503,16 @@ Phase 2 is built and shown on a throwaway machine of GitHub's, where the whole s
    `test_copy.py --again` writes it into the evidence.
 
 **How it was tried:** on GitHub's throwaway runner, as an administrator would install it, and the machine with a complete SquadOps on
-the deploy's own processor, in a container that was thrown away. Before the pull request, a reader who hadn't written it looked
-for ways out. They found fifteen, seven of them serious: a crafted file that kept root's search busy for hours and with it every
-later session, evidence that grew with each reset, links that root followed, and Tailscale's socket. Each is closed, and
-the proof or a unit test now makes the attempt.
+the deploy's own processor, in a container that was thrown away. Before it was merged, a reader who hadn't written it looked
+for ways out, twice. They found twenty-four faults, nine of them serious: among them a crafted file that kept root's search busy for
+hours and with it every later session, evidence that grew with each reset, links that root followed, Tailscale's socket, and an
+answer that would have put a command into the builder's own SSH settings. What could be closed is, and the proof or a unit
+test makes the attempt for each serious one.
 
-**What is still open, by choice:** code that breaks out of the machine could fill the host's disk, because the account's folder has no
-quota. `open` asks for 60 GB above the box's floor, and what is there goes at the session's end.
+**What is still open, by choice,** and needs code that broke out of the machine first:
+- It could fill the host's disk, because the account's folder has no quota. `open` asks for 60 GB above the box's floor, and what is
+  there goes at the session's end.
+- It sees the host's sockets that have no file (`ss -xl` shows them with an `@`), which no setting of systemd's hides. The proof lists them.
+  Each of those programs checks who asks by itself.
 
 **Who ruled it:** none of these changes what the owner accepted. The implementer settled them, from the runs in the pull request.

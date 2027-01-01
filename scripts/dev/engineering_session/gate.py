@@ -15,6 +15,7 @@ import json
 import os
 import selectors
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -40,6 +41,8 @@ USAGE = "open [HOURS] | send COMMIT | status | reset | hand-over BUILDER | close
 DEFAULT_HOURS = "4"
 #: How long `close` waits for the evidence, the deletion and the record.
 CLOSE_SECONDS = 360
+#: The most that a command takes, but for `connect`, which lasts as long as the builder's connection.
+SECONDS = {"open": 1200, "send": 1000, "close": 400, "reset": 1000, "hand-over": 60, "status": 60}
 
 
 class NoSession(Refused):
@@ -69,10 +72,12 @@ def parse(words: str) -> tuple[str, str | None]:
 
 
 def ask(request: dict[str, Any], stream: bool = False) -> dict[str, Any]:
-    """The running session's answer. With ``stream`` this program's input follows the request."""
+    """The running session's answer. With ``stream`` this program's input follows, once the session said yes."""
     with _session() as s:
         s.sendall(json.dumps(request).encode() + b"\n")
         if stream:
+            if "refused" in (first := _first_line(s)):
+                return first
             with contextlib.suppress(BrokenPipeError, ConnectionResetError):
                 while part := sys.stdin.buffer.read1(2**16):
                     s.sendall(part)
@@ -82,6 +87,16 @@ def ask(request: dict[str, Any], stream: bool = False) -> dict[str, Any]:
     if not answer:
         raise Refused("the session ended meanwhile")
     return json.loads(answer)
+
+
+def _first_line(s: socket.socket) -> dict[str, Any]:
+    said = b""
+    while not said.endswith(b"\n"):
+        part = s.recv(1)
+        if not part:
+            raise Refused("the session ended meanwhile")
+        said += part
+    return json.loads(said)
 
 
 def _session() -> socket.socket:
@@ -130,11 +145,16 @@ def _why_not(said: str) -> str:
 
 
 def close_session(builder: str) -> dict[str, Any]:
+    try:
+        session_id = json.loads(OPEN.read_text())["session_id"]
+    except FileNotFoundError:
+        raise NoSession("no session is open") from None
     said = ask({"builder": builder, "do": "close"})
     if "refused" in said:
         return said
-    record, until = RECORDS / said["closing"] / "record.json", time.monotonic() + CLOSE_SECONDS
-    while not record.exists() or OPEN.exists():
+    # Root's record says which session it is. The running one's answer doesn't choose what is read here.
+    record, until = RECORDS / session_id / "record.json", time.monotonic() + CLOSE_SECONDS
+    while not record.exists():
         if time.monotonic() > until:
             raise Refused("it is still closing. Its record will be in " + str(record.parent))
         time.sleep(1)
@@ -151,13 +171,7 @@ def connect(builder: str) -> int:
     """This program's input and output, carried to the machine and back."""
     with _session() as s:
         s.sendall(json.dumps({"builder": builder, "do": "connect"}).encode() + b"\n")
-        said = b""
-        while not said.endswith(b"\n"):
-            part = s.recv(1)
-            if not part:
-                raise Refused("the session ended meanwhile")
-            said += part
-        if refused := json.loads(said).get("refused"):
+        if refused := _first_line(s).get("refused"):
             raise Refused(refused)
         with selectors.DefaultSelector() as either:
             either.register(0, selectors.EVENT_READ)
@@ -177,12 +191,18 @@ def connect(builder: str) -> int:
                         sys.stdout.buffer.flush()
 
 
+def _too_long(*_: Any) -> None:
+    raise Refused("it took too long, so this stopped waiting. `status` says where it is")
+
+
 def main(builder: str) -> int:
     what = ""
     try:
         what, argument = parse(os.environ.get("SSH_ORIGINAL_COMMAND", ""))
         if what == "connect":
             return connect(builder)
+        signal.signal(signal.SIGALRM, _too_long)
+        signal.alarm(SECONDS[what])
         if what == "open":
             said = open_session(builder, argument)
         elif what == "close":
