@@ -10,6 +10,7 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   task or a repair writes has its links read against the run's declared routes, and the refusal names the file, the address
   as written and the declared routes.
   - A part of an address that is written out in the code can't fill a route's parameter: `/runs/latest` isn't `/runs/:id`.
+  - An `<a href>` may also name a declared API endpoint, or a file that is present where the app serves files from.
   - An address built from data, another site, `mailto:` and a fragment alone aren't judged. A file that can't be read is
     reported as unread, never as passed.
 
