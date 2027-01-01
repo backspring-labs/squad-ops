@@ -33,6 +33,7 @@ import pwd
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -305,12 +306,31 @@ def account(proof: Proof, private: list[str]) -> None:
             proof.row("account", f"{who} can't {what}", code != 0, seen)
 
 
+@contextlib.contextmanager
+def answering_in(folder: str) -> Iterator[Path]:
+    """A socket that answers every account, where a host's own program may have one. A snap's is in /var, and a
+    hosted runner has none there."""
+    with tempfile.TemporaryDirectory(dir=folder) as own, socket.socket(socket.AF_UNIX) as s:
+        os.chmod(own, 0o755)
+        path = Path(own) / "answers.sock"
+        s.bind(str(path))
+        os.chmod(path, 0o777)
+        s.listen(8)
+        yield path
+
+
 def broken_out(proof: Proof) -> None:
     """What code finds on the host that broke out of the machine, in the session's own unit."""
     _, control = run("ss", "-Hlx")
     there = [w for w in control.split() if w.startswith("/run/")]
     proof.row("broken out", "the host has sockets that answer", len(there) > 3, f"{len(there)}")
-    code, seen = in_the_unit("python3", "-c", SOCKETS, seconds=300)
+    with answering_in("/run") as in_run, answering_in("/var/lib") as in_var:
+        for path in (in_run, in_var):
+            ask = f"import socket; socket.socket(socket.AF_UNIX).connect({str(path)!r})"
+            code, seen = as_account("python3", "-c", ask)
+            what = f"the account reaches one in {path.parent.parent} outside the unit"
+            proof.row("broken out", what, code == 0, seen)
+        code, seen = in_the_unit("python3", "-c", SOCKETS, seconds=300)
     mine = {str(CONTROL), "/run/systemd/notify"}
     proof.row(
         "broken out", "no socket of the host's answers", code == 0 and set(seen.split()) <= mine, seen
