@@ -1,0 +1,11 @@
+-- 2006_interface_manifest_redirects_to.sql
+-- rollback: compatible
+-- document: file:interface_manifest.yaml ignores-60e4be819f61
+-- document: project_initializations.manifest ignores-60e4be819f61
+-- SIP-0109 §24fw (#3876): a manifest's route may declare `redirects_to`. The key is in the canonical
+-- form only when a route declares it, so a manifest without one keeps its hash and its generated files.
+--
+-- Compatible: the revision before this one reads a manifest that declares it and ignores the key. It
+-- holds such a route to nothing, as it did before. It also computes another content hash for that
+-- manifest, so a contract bound to it since the deploy is rejected there as a stale binding.
+SELECT 1;

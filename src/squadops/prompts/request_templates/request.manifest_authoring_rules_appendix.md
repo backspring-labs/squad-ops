@@ -1,6 +1,6 @@
 ---
 template_id: request.manifest_authoring_rules_appendix
-version: "6"
+version: "7"
 required_variables: []
 ---
 ## MANIFEST RULES (authoritative — a manifest that breaks one is rejected)
@@ -132,7 +132,8 @@ body field. Its type is one of string, integer, number or boolean.
 `data-testid` values the view exposes, root container first. These are the only handles the
 test suite is permitted to query, so a view with none is a view nothing can verify — and
 the suite will otherwise invent selectors from roles and visible text that the
-implementation never promised.
+implementation never promised. The one exception is a route that declares `redirects_to`:
+it has no page of its own, so it declares none.
 
 **one-name-per-entity** — A collection's path parameter is named the same way on every
 endpoint that addresses a member of it: `/runs/{run_id}` and `/runs/{run_id}/participants`,

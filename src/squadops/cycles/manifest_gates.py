@@ -496,7 +496,8 @@ def _testid_findings(manifest) -> list[WinnabilityFinding]:
     A view with no declared testid gives qa nothing stable to query, so any test
     written against it is guessing at markup the dev was free to change.
     """
-    missing = [r.path for r in manifest.frontend.routes if not r.testids]
+    # A redirecting route (§24fw) has no page of its own to anchor.
+    missing = [r.path for r in manifest.frontend.routes if not (r.testids or r.redirects_to)]
     if not missing:
         return []
     return [

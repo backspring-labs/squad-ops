@@ -268,6 +268,9 @@ class Route:
     # both prompt sides receive (dev: attach/preserve; qa: query only these).
     # First entry is the ROOT anchor, stamped on the expanded stub's container.
     testids: tuple[str, ...] = ()
+    # §24fw (#3876): the declared route this one sends the visitor to. Such a route has no page of
+    # its own, so no ``testids``: it is held when its page shows that route's root anchor.
+    redirects_to: str = ""
 
 
 @dataclass(frozen=True)
@@ -595,6 +598,7 @@ class InterfaceManifest:
                         "view": r.view,
                         "purpose": r.purpose,
                         **({"testids": list(r.testids)} if r.testids else {}),
+                        **({"redirects_to": r.redirects_to} if r.redirects_to else {}),
                     }
                     for r in self.frontend.routes
                 ],
@@ -657,7 +661,41 @@ class InterfaceManifest:
         for route in self.frontend.routes:
             if not route.view:
                 errors.append(f"frontend route {route.path!r}: view is required")
+        errors.extend(self._redirect_errors())
 
+        return errors
+
+    def _redirect_errors(self) -> list[str]:
+        """Why a route's declared redirect can't be judged, if it can't (§24fw, #3876)."""
+        routes = {r.path: r for r in self.frontend.routes}
+        errors: list[str] = []
+        for route in self.frontend.routes:
+            target = route.redirects_to
+            if not target:
+                continue
+            label = f"frontend route {route.path!r}: redirects_to {target!r}"
+            if target == route.path:
+                errors.append(f"{label} is the route itself; name the page it sends visitors to")
+            elif target not in routes:
+                errors.append(
+                    f"{label} is not a declared route; name the `path` of one of "
+                    f"{sorted(p for p in routes if p != route.path)}"
+                )
+            elif routes[target].redirects_to:
+                errors.append(
+                    f"{label} redirects in turn; name the route it ends at, "
+                    f"{routes[target].redirects_to!r}"
+                )
+            elif "{" in target or any(s.startswith((":", "[", "*")) for s in target.split("/")):
+                errors.append(
+                    f"{label} has a path parameter, which nothing would fill; redirect to a "
+                    "route without one"
+                )
+            if route.testids:
+                errors.append(
+                    f"{label}: a redirecting route has no page of its own to anchor; remove its "
+                    "`testids`"
+                )
         return errors
 
     def _query_errors(self, ep: Endpoint) -> list[str]:
@@ -910,6 +948,7 @@ def _parse_frontend(raw: dict[str, Any]) -> Frontend:
             view=str(r["view"]),
             purpose=str(r.get("purpose", "")),
             testids=tuple(str(t) for t in r.get("testids", [])),
+            redirects_to=str(r.get("redirects_to") or ""),
         )
         for r in raw.get("routes", [])
     )
