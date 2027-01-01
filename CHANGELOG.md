@@ -473,6 +473,10 @@ All notable changes to SquadOps are recorded here. Format loosely follows
   cycle's assessment and summed in the Campaign's digest under "Output budgets".
 
 ### Fixed
+- **The probe that repeats a join expects the code whose name says it is a repeat** (#3934). It expected the first 409 code the
+  manifest listed, so a correct app with two such codes could be refused. The name says so with `duplicate`, `exists`, or
+  `already` followed by the action's name, word for word (`already_checked_in` on `/check_in`). Where no code of an action says so, or more than one does, the contract derives no
+  duplicate probe.
 - **The verification-set driver answers `None` where `docker` isn't installed** (#3903).
   `runtime_api_started_at()`'s read of the container's start time raised `FileNotFoundError`
   on a box without docker instead of answering `None` as it says it would, so the launch

@@ -458,6 +458,29 @@ def _success_expect(
     return expect
 
 
+def _says_already_done(code: str, action: str) -> bool:
+    """Whether an error code's name says the action was already done (#3934).
+
+    A declared error is a code, a status and a message, so the name is the only thing that marks
+    the refusal of a repeated request. ``duplicate`` or ``exists`` as a word says it, and so does
+    ``already`` followed by the action's own name (``participant_already_joined`` on ``/join``).
+    ``already`` alone doesn't: ``run_already_full`` refuses for another reason.
+
+    The action's name is split on ``_`` like the code's, and the words after ``already`` must
+    start with the action's words, one for one and in order
+    (``participant_already_checked_in`` on ``/check_in``)."""
+    words = code.split("_")
+    if "duplicate" in words or "exists" in words:
+        return True
+    action_words = action.split("_")
+    return any(
+        word == "already"
+        and len(words[index + 1 :]) >= len(action_words)
+        and all(map(str.startswith, words[index + 1 :], action_words))
+        for index, word in enumerate(words)
+    )
+
+
 def _probes(manifest: InterfaceManifest, pack: CriteriaPack) -> list[dict[str, Any]]:
     """POST-create probes plus their sequenced child-action probes (#651, v8).
 
@@ -465,10 +488,11 @@ def _probes(manifest: InterfaceManifest, pack: CriteriaPack) -> list[dict[str, A
     rejection only, so the functional bar never touched the app's core
     interactions. Child POST actions (``/runs/{run_id}/join``) are now probed
     in sequence — the create probe captures the created resource's ``id`` into
-    the child path's parameter, a declared-conflict action (an error code the
-    manifest maps to HTTP 409) gets an immediate duplicate probe expecting the
-    envelope, and every expectation is read from the manifest (success status,
-    error contract), never guessed. Winnability is the reference fill's proof,
+    the child path's parameter, an action that declares exactly one HTTP 409 code
+    whose name says it was already done (:func:`_says_already_done`) gets an
+    immediate duplicate probe expecting that code, and every expectation is read
+    from the manifest (success status, error contract), never guessed. No such
+    code, or more than one, derives no duplicate probe (#3934). Winnability is the reference fill's proof,
     as ever; on the bare skeleton the create fails, nothing is captured, and
     each dependent probe fails on its unresolved placeholder — fill-behavior
     gate semantics by construction."""
@@ -551,9 +575,10 @@ def _probes(manifest: InterfaceManifest, pack: CriteriaPack) -> list[dict[str, A
         # (``/runs/{run_id}/join``). The chain is manifest-derived end to end:
         # the create's response entity must declare an ``id`` field (that is
         # what gets captured into the parameter), the child's success status
-        # is its declared one (FastAPI-default 200 otherwise), and a declared
-        # error code the error contract maps to HTTP 409 yields an immediate
-        # duplicate probe pinning the envelope. Children emit in manifest
+        # is its declared one (FastAPI-default 200 otherwise), and the one declared
+        # 409 code whose name says "already done" yields an immediate duplicate
+        # probe pinning the envelope. The order of the declared errors decides
+        # nothing (#3934). Children emit in manifest
         # declaration order — the winnability gate (reference fill) is the
         # proof the resulting sequence is satisfiable.
         response_fields = entity_field_names.get(ep.response or "", set())
@@ -583,8 +608,12 @@ def _probes(manifest: InterfaceManifest, pack: CriteriaPack) -> list[dict[str, A
                         ),
                     }
                 )
-                conflict_codes = [c for c in child.errors if error_http.get(c) == 409]
-                if conflict_codes:
+                repeat_codes = {
+                    c
+                    for c in child.errors
+                    if error_http.get(c) == 409 and _says_already_done(c, action)
+                }
+                if len(repeat_codes) == 1:
                     probes.append(
                         {
                             "id": f"vc-probe-{create_slug}-{_slug(action)}-duplicate",
@@ -594,7 +623,7 @@ def _probes(manifest: InterfaceManifest, pack: CriteriaPack) -> list[dict[str, A
                                 "path": child.path,
                                 "json": child_body,
                             },
-                            "expect": _error_expect(manifest, 409, conflict_codes[0]),
+                            "expect": _error_expect(manifest, 409, repeat_codes.pop()),
                         }
                     )
 

@@ -257,3 +257,36 @@ derived before it is byte for byte what it was. The Next.js test shells don't as
 
 **Who ruled it.** The owner's ruling on #2205's gap 3 (2026-10-14) put the message in the contract. That a contract
 element is probed follows from §6.4, so the implementer applied it.
+
+## 15. Post-implementation amendment (2026-12-31): a repeated request expects the code that names a repeat (#3934)
+
+**What changed.** The derived duplicate probe sends an action's request twice and expects a 409 with one of the action's
+error codes. Which one is now decided by the code's name, never by its place in the manifest's list.
+- **The rule:** the probe expects the action's one 409 code whose name says that this was already done. If no code says
+  so, or more than one does, no duplicate probe is derived.
+- **A name says so,** read as words split on `_`, when it has:
+  - the word `duplicate` or `exists`; or
+  - `already`, followed by the action's own name, word by word. The action is split on `_` too, and the words after
+    `already` must start with the action's words, one for one and in order: `participant_already_joined` on `/join`,
+    `participant_already_checked_in` on `/check_in`.
+
+  `already` alone isn't enough: `run_already_full` refuses for another reason.
+- **It holds for an action with a single 409 code too.** A join whose only 409 is `capacity_reached` gets no duplicate
+  probe, because a correct app doesn't answer a repeated name with it.
+
+**Why the name.** A manifest's error carries a code, a status and, when declared, a message. Nothing else in it marks the
+repeat. A probe that isn't derived leaves the case visibly uncovered, and a probe with the wrong code refuses a correct
+app.
+
+**Unchanged:** the action's ordinary probe, the body-discriminated shape, which derives no duplicate probe (#951), and
+`contract_version`, which stays 1.
+
+**Evidence.** Campaign `cmp_06cfd6b80d82`, 2026-12-30. The approved manifest declared the join's errors as
+`[run_not_found, capacity_reached, duplicate_participant, validation_error]`, and the probe expected the first 409,
+`capacity_reached`, for a repeated name. In `cyc_e9c43cfd93f6` it refused the join that answered
+`duplicate_participant`, and passed a repair that told someone who joined twice that the run was full. The repair cycle
+`cyc_160e6b09b3d4` went the same way, and the increment was abandoned.
+
+**Who ruled it.** The owner approved #3934's scope with batch 3 (#3940, 2026-12-31): the code that belongs to a repeated
+request, or no probe when the manifest doesn't say. Reading it from the code's name is the technical lead's design, on
+the issue.
