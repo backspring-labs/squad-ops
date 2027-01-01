@@ -600,3 +600,38 @@ D8), and the replay above is its reading.
 
 **Who ruled it.** The owner placed #2378's proper fix in 2.4 (D8, ruled 2026-10-17), as the issue's option 1. The
 supervisor builds it under the owner's grant of 2026-10-19.
+
+## Post-implementation amendment (2026-12-31): a route can declare that it redirects (#3876)
+
+**What changed.** A route may name the route it sends the visitor to:
+
+```yaml
+- path: /
+  view: RootRedirect
+  purpose: Send the visitor to the runs list
+  redirects_to: /runs
+```
+
+- **The authoring gate refuses:**
+  - a target that no route of the manifest declares, or the route itself;
+  - a target that redirects in turn;
+  - a target with a parameter in its path, since nothing would fill it;
+  - `testids` on a redirecting route.
+- **A redirecting route declares no `testids`.** The rule that every route declares at least one doesn't apply to it: it
+  has no page of its own to anchor.
+- **Its view is seeded as a working redirect,** on both web stacks. It stays a file the squad fills.
+- **The planner is told when to declare it,** and when not to: a form that goes to another page after a save doesn't
+  redirect.
+- **It is in the canonical projection only when declared,** so every manifest written before it keeps its hash, and each
+  stack's generated files are byte for byte what they were.
+
+**What it leaves alone.** A redirect written only in `purpose` declares nothing. How a redirecting route is judged is
+SIP-0109 §24fw.
+
+**Evidence.** `cyc_a44ea6d81988` (`nextjs_ts`, 2026-12-27). Its manifest had no way to say that `/` redirects, so the
+planner wrote "Redirect to /runs" in `purpose` and gave the page an anchor, `root-redirect`, that is gone by the time the
+page is read. 17 of the 717 `group_run` manifests in that deploy's vault have a purpose that says "redirect to /runs";
+not all of those pages only redirect.
+
+**Who ruled it.** The owner approved #3876's scope with batch 3 (#3940, 2026-12-31). The field and what the gate refuses
+are the technical lead's design, on the issue.
