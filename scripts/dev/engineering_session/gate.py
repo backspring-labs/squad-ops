@@ -22,6 +22,7 @@ import time
 from typing import Any
 
 from layout import (
+    ASKED,
     BUILDER_NAME,
     COMMIT,
     CONTROL,
@@ -30,7 +31,6 @@ from layout import (
     REFUSED,
     REQUEST,
     UNIT,
-    WORK,
     Refused,
     now,
     write_json,
@@ -39,7 +39,7 @@ from layout import (
 USAGE = "open [HOURS] | send COMMIT | status | reset | hand-over BUILDER | close | connect"
 DEFAULT_HOURS = "4"
 #: How long `close` waits for the evidence, the deletion and the record.
-CLOSE_SECONDS = 240
+CLOSE_SECONDS = 360
 
 
 class NoSession(Refused):
@@ -96,7 +96,7 @@ def _session() -> socket.socket:
 
 def open_session(builder: str, hours: str | None) -> dict[str, Any]:
     """Asks root's side for a session and waits until the machine answers."""
-    with (WORK / "open.lock").open("w") as lock:
+    with (ASKED / "open.lock").open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:

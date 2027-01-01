@@ -1,10 +1,10 @@
 # What the owner sets once for engineering sessions (SIP-0120 §3.5, §3.6).
 # setup.sh installs it as /etc/squadops-test-copy/config.toml, which only an administrator can write.
 
-longest_hours = 12
+longest_hours = 12   # squadops-test-session.service ends whatever runs ten minutes longer (RuntimeMaxSec)
 
 [machine]
-memory_gib = 12      # squadops-test-session.service caps the machine and QEMU's own share together
+memory_gib = 12      # the-account.conf caps the machine and QEMU's own share together
 processors = 6
 disk_gb = 40
 

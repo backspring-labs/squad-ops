@@ -481,6 +481,8 @@ Phase 2 is built and shown on a throwaway machine of GitHub's, where the whole s
 |---|---|
 | 3.4 | **The account holds no credential, so root tells the runtime.** The session's service has two steps of root's. One comes before it: the host's room, the network rules, the runtime's record and the end. One comes after it, however it ended: the record, the deletion and the look at what is left. The running session is the account's |
 | 3.4 | **The network rules go by the account's user id.** Docker's published ports are refused as the containers that they lead to |
+| 3.4 | **No socket of the host's is in the account's view.** Many answer any account there. The Tailscale daemon's makes connections for whoever asks, which a rule on the account's traffic never sees |
+| 3.5 | **Root follows nothing in the account's folder.** The account hands its evidence out under a time limit, and root checks each name and size again. Each step of the clean-up has a limit, and one that fails is written down and doesn't stop the next |
 | 3.5 | **A builder's connection to the machine is carried by the session's own process,** and only the account may open the machine's port. So a hand-over ends the earlier builder's connections at once, and no list of keys inside the machine matters |
 | 3.5 | **The end is root's,** in a file that the account can't write. A hung session stops its sign of life, and systemd ends it within about a minute |
 | 3.5 | **A builder needs a key and nothing else.** `scripts/dev/test_session.py` has the six commands, and runs on another computer too |
@@ -493,8 +495,20 @@ Phase 2 is built and shown on a throwaway machine of GitHub's, where the whole s
    loses the record of it.
 3. **The memory watchdog doesn't wait for the evidence** (§3.6). It acts when memory is nearly gone, and two minutes are too long.
    The record says why the session ended.
-4. **The host doesn't say whether a machine was upgraded** from an earlier commit (§3.8). It records each commit that was sent,
+4. **Two accounts, and not one** (§3.4, and §7's fourth decision). Builders sign in to one, and the machine belongs to the other, which
+   nobody signs in to. What breaks out of a machine is then an account that runs nothing once the session is over, and can't wait
+   for an administrator's next command.
+5. **The host doesn't say whether a machine was upgraded** from an earlier commit (§3.8). It records each commit that was sent,
    each machine, each reset and each hand-over. What was built in the machine, and from what, is the machine's own word.
    `test_copy.py --again` writes it into the evidence.
+
+**How it was tried:** on GitHub's throwaway runner, as an administrator would install it, and the machine with a complete SquadOps on
+the deploy's own processor, in a container that was thrown away. Before the pull request, a reader who hadn't written it looked
+for ways out. They found fifteen, seven of them serious: a crafted file that kept root's search busy for hours and with it every
+later session, evidence that grew with each reset, links that root followed, and Tailscale's socket. Each is closed, and
+the proof or a unit test now makes the attempt.
+
+**What is still open, by choice:** code that breaks out of the machine could fill the host's disk, because the account's folder has no
+quota. `open` asks for 60 GB above the box's floor, and what is there goes at the session's end.
 
 **Who ruled it:** none of these changes what the owner accepted. The implementer settled them, from the runs in the pull request.

@@ -1,10 +1,15 @@
 """Where an engineering session keeps things on the host, and the small reads everybody shares (SIP-0120).
 
-Three kinds of place, by who may write there:
+Two accounts, neither with any right on the host. Builders sign in as ``squadops-test``, which passes their
+words on and can start a session. The machine is ``squadops-test-vm``'s, which nobody signs in as, and which
+runs nothing outside a session's own unit. So code that broke out of the machine has neither.
 
-- **root's:** the programs, the settings, the clean image, and the records. A builder and the account
-  ``squadops-test`` read them and can't change them.
-- **the account's:** ``work/``, where the running session keeps its machine. It is emptied at the end.
+Four kinds of place, by who may write there:
+
+- **root's:** the programs, the settings, the clean image, and the records. Both accounts read them.
+- **the sign-in account's:** ``asked/``, the request to open a session.
+- **the machine account's:** ``work/``, where the running session keeps its machine. It is emptied at the end.
+  Root never reads in there itself: that account hands out what is kept (``hand_out.py``).
 - **nobody's:** what comes out of the machine is data. It is read with a limit, and never run.
 """
 
@@ -21,8 +26,10 @@ from pathlib import Path
 from typing import Any
 
 ACCOUNT = "squadops-test"
+MACHINE_ACCOUNT = "squadops-test-vm"
 UNIT = "squadops-test-session.service"
-#: The one port of the host's loopback that leads to the machine. The network rules keep it to the account.
+IMAGE_UNIT = "squadops-test-image.service"
+#: The one port of the host's loopback that leads to the machine. The network rules keep it to its account.
 WAY_IN_PORT = 10022
 #: The machine's own user, which has every right in there.
 GUEST = "builder"
@@ -47,8 +54,9 @@ REFUSED = RECORDS / "refused.json"
 #: Sessions whose end the runtime hasn't been told, because it didn't answer.
 UNTOLD = RECORDS / "untold"
 
+ASKED = HOME / "asked"
+REQUEST = ASKED / "request.json"
 WORK = HOME / "work"
-REQUEST = WORK / "request.json"
 MACHINE = WORK / "machine"
 EVIDENCE = WORK / "evidence"
 #: What the running session saw, a line each.
@@ -57,6 +65,17 @@ CONTROL = RUN / "control.sock"
 
 BUILDER_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 COMMIT = re.compile(r"[0-9a-f]{40}")
+
+#: What a try writes (``test_copy.py``), with a builder's own notes beside it. Nothing else is taken out.
+_WRITTEN = (
+    r"\w[\w.-]{0,79}/(?:"
+    r"evidence\.json|progress\.json|summary\.md|cycle\.json|runs\.json|notes\.md|logs/\w[\w.-]{0,79}\.log)"
+)
+EXPECTED = re.compile(r"(?:\./)?" + _WRITTEN, re.ASCII)
+#: The same in a session's evidence, under the machine that it came from.
+KEPT = re.compile(r"machine-\d{1,4}/" + _WRITTEN, re.ASCII)
+#: The most of one file, and of a whole session's evidence however many machines it had.
+FILE_BYTES, ALL_BYTES, FILES = 20 * 2**20, 300 * 2**20, 1000
 
 
 class Refused(Exception):

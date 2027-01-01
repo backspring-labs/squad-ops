@@ -1,6 +1,6 @@
 """The running session: one process that owns the machine, answers the builders and keeps the end (SIP-0120 §3.5).
 
-It runs as ``squadops-test`` under ``squadops-test-session.service``. Root wrote who has the session and
+It runs as ``squadops-test-vm`` under ``squadops-test-session.service``. Root wrote who has the session and
 until when, and this process can't change that. It ends on a close, at the end of the time, when the
 machine stops, and when systemd stops it. Then it takes the evidence out, for two minutes at most.
 """
@@ -12,7 +12,6 @@ import collections
 import contextlib
 import json
 import os
-import re
 import shutil
 import signal
 import socket
@@ -26,11 +25,15 @@ from typing import IO, Any
 
 import machine
 from layout import (
+    ALL_BYTES,
     BUILDERS,
     COMMIT,
     CONTROL,
     EVIDENCE,
+    EXPECTED,
     FACTS,
+    FILE_BYTES,
+    FILES,
     IMAGE,
     MACHINE,
     OPEN,
@@ -49,14 +52,8 @@ ALIVE_SECONDS = 15
 REQUEST_BYTES = 4096
 BUNDLE_BYTES = 512 * 2**20
 SAID_BYTES = 4000
-
-#: What a try writes (``test_copy.py``), with a builder's own notes beside it. Nothing else is taken out.
-EXPECTED = re.compile(
-    r"(?:\./)?\w[\w.-]{0,79}/(?:"
-    r"evidence\.json|progress\.json|summary\.md|cycle\.json|runs\.json|notes\.md|logs/\w[\w.-]{0,79}\.log)",
-    re.ASCII,
-)
-FILE_BYTES, ALL_BYTES, FILES = 20 * 2**20, 200 * 2**20, 500
+#: Commands that are written down one by one. Later ones are counted, so the record can't be filled up.
+COMMANDS = 2000
 
 #: In the machine: what it says of itself. Its tries' steps, and what runs there by the builder's hand.
 ASK_MACHINE = (
@@ -81,16 +78,22 @@ class Limited:
         return got
 
 
-def take_out(stream: IO[bytes], into: Path) -> dict[str, Any]:
-    """The expected files of a tar stream that the machine wrote, as plain files under ``into``. The code
-    under test had every right in there, so a link, another name or too much of anything is left and named."""
-    taken, left = 0, []
+def take_out(stream: IO[bytes], into: Path, files: int, size: int) -> dict[str, Any]:
+    """The expected files of a tar stream that the machine wrote, as plain files under ``into``: ``files`` of
+    them and ``size`` bytes at most. The code under test had every right in there, so a link, a file with holes
+    (small in the stream and big on the disk), another name or too much of anything is left and named."""
+    taken, written, left = 0, 0, []
     try:
         with tarfile.open(fileobj=Limited(stream, ALL_BYTES), mode="r|") as tar:
             for member in tar:
                 if member.isdir():
                     continue
-                fits = member.isreg() and member.size <= FILE_BYTES and taken < FILES
+                fits = (
+                    member.isreg()
+                    and member.sparse is None
+                    and member.size <= min(FILE_BYTES, size - written)
+                    and taken < files
+                )
                 source = (
                     tar.extractfile(member) if fits and EXPECTED.fullmatch(member.name) else None
                 )
@@ -100,12 +103,18 @@ def take_out(stream: IO[bytes], into: Path) -> dict[str, Any]:
                     continue
                 target = into / member.name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with target.open("xb") as f:
-                    shutil.copyfileobj(source, f)
-                taken += 1
+                try:
+                    with target.open("xb") as f:
+                        shutil.copyfileobj(source, f)
+                except BaseException:
+                    target.unlink(
+                        missing_ok=True
+                    )  # a part of a file isn't counted, so it isn't kept
+                    raise
+                taken, written = taken + 1, written + member.size
     except (tarfile.TarError, OSError, Refused, ValueError) as e:
-        return {"files": taken, "left": left, "broke_off": str(e)[:300]}
-    return {"files": taken, "left": left}
+        return {"files": taken, "bytes": written, "left": left, "broke_off": str(e)[:300]}
+    return {"files": taken, "bytes": written, "left": left}
 
 
 class Session:
@@ -117,6 +126,8 @@ class Session:
         self.ends_at = datetime.fromisoformat(opened["ends_at"])
         self.tell_systemd = tell_systemd
         self.machines = 0
+        self.commands = 0
+        self.evidence_room = (FILES, ALL_BYTES)
         self.machine_is = "clean"
         self.sent: list[dict[str, str]] = []
         self.last: dict[str, Any] | None = None
@@ -215,8 +226,11 @@ class Session:
                 return 255, f"no answer within {seconds:.0f} s"
         return asked.returncode or 0, said.decode("utf-8", "replace")
 
-    async def take_evidence(self) -> None:
-        """What the machine recorded, for two minutes at most. It may not answer, and then there is none."""
+    async def take_evidence(self, last: bool = True) -> None:
+        """What the machine recorded, for two minutes at most. It may not answer, and then there is none. The
+        session has one limit for all its machines, and each but the last gets half of what is left, so that
+        many resets can't fill the host's disk and the last try's evidence still has room."""
+        files, size = self.evidence_room if last else (n // 2 for n in self.evidence_room)
         into = EVIDENCE / f"machine-{self.machines}"
         into.mkdir(parents=True)
         command = "mkdir -p squad-ops/var/test_copy && tar -C squad-ops/var/test_copy -cf - ."
@@ -227,11 +241,15 @@ class Session:
         assert process.stdout is not None
         too_late = asyncio.get_running_loop().call_later(EVIDENCE_SECONDS, process.kill)
         try:
-            seen = await asyncio.to_thread(take_out, process.stdout, into)
+            seen = await asyncio.to_thread(take_out, process.stdout, into, files, size)
         finally:
             too_late.cancel()
             process.kill()
             code = await asyncio.to_thread(process.wait)
+        self.evidence_room = (
+            self.evidence_room[0] - seen["files"],
+            self.evidence_room[1] - seen["bytes"],
+        )
         self.fact("evidence_taken", number=self.machines, ssh_code=code, **seen)
 
     # The commands.
@@ -269,7 +287,9 @@ class Session:
             done["ended"] = now().isoformat()
             done["refused"] = said.get("refused")
             if what != "status":
-                self.fact("command", **done)
+                self.commands += 1
+                if self.commands <= COMMANDS:
+                    self.fact("command", **done)
         with contextlib.suppress(ConnectionError, OSError):
             writer.write(json.dumps(said).encode() + b"\n")
             await writer.drain()
@@ -366,7 +386,7 @@ class Session:
         if self.changing.locked():
             raise Refused("a reset is under way")
         async with self.changing:
-            await self.take_evidence()
+            await self.take_evidence(last=False)
             await self._shut_out(everybody=True)
             await self.stop_machine()
             self.sent = []
@@ -405,6 +425,7 @@ class Session:
         alive = asyncio.create_task(self._stay_alive())
         await self.start_machine()
         server = await asyncio.start_unix_server(self.answer, CONTROL)
+        CONTROL.chmod(0o660)  # its group is the account that builders sign in to
         self.tell_systemd("READY=1")
         left = (self.ends_at - now()).total_seconds()
         try:
@@ -413,7 +434,7 @@ class Session:
         except TimeoutError:
             self.end("its time was over")
             why = self.ending.result()
-        self.fact("ending", why=why)
+        self.fact("ending", why=why, commands=self.commands)
         self.tell_systemd("STOPPING=1")
         await self._shut_out(everybody=True)
         if self.qemu is not None and not self.changing.locked():

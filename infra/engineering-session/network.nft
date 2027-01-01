@@ -1,6 +1,7 @@
 #!/usr/sbin/nft -f
-# What the account squadops-test may reach (SIP-0120 §3.4). The machine has no network card of the host's:
-# QEMU makes its connections, so all of its traffic leaves the host as this account's.
+# What the account squadops-test-vm may reach (SIP-0120 §3.4). The machine has no network card of the host's:
+# QEMU makes its connections, so all of its traffic leaves the host as this account's. The account that builders
+# sign in to, squadops-test, needs no network at all.
 #
 # Open: name lookups through the host's own resolver, and the web's two ports on public addresses.
 # Refused: the host on every address of its own, the local network, Tailscale, and all of IPv6.
@@ -24,9 +25,10 @@ table inet squadops_test_copy {
         type filter hook output priority filter; policy accept;
 
         # The way in to the machine is the session's alone. Nobody else on the host may open it.
-        oifname "lo" tcp dport 10022 meta skuid != "squadops-test" counter reject with tcp reset
+        oifname "lo" tcp dport 10022 meta skuid != "squadops-test-vm" counter reject with tcp reset
 
-        meta skuid "squadops-test" jump account
+        meta skuid "squadops-test-vm" jump account
+        meta skuid "squadops-test" ct state new counter reject
     }
 
     chain account {

@@ -7,13 +7,13 @@ a change to the setup or to the host's network:
                                                            [--load] [--endings] [--stand-in-runtime]
 
 It opens sessions as a builder of its own, whose key goes when it ends. Every attempt is made from inside a new
-machine or from the account on the host, and has to fail. Each network attempt has a control: root reaches the
+machine, or from the machine's account on the host as code that broke out of it would, and has to fail. Each network attempt has a control: root reaches the
 same address at the same moment, so a refusal is never a port that nobody listens on.
 
 - ``--private``   a file or folder that the account must not read: the deploy's checkout, its backups
 - ``--neighbour`` a service on another computer of the local network, beside the router's own
 - ``--load``      takes all of the machine's memory, processors and disk, and reads the host meanwhile
-- ``--endings``   every way a session can end (about fifteen minutes)
+- ``--endings``   every way a session can end, with what hostile code would leave behind (about twenty minutes)
 - ``--stand-in-runtime`` answers in SquadOps's place, for a host that has none: a hosted runner. With
   ``--serve`` it only does that, until it is stopped
 
@@ -49,10 +49,15 @@ import test_session  # noqa: E402
 from layout import (  # noqa: E402
     ACCOUNT,
     CONFIG,
+    CONTROL,
     ETC,
+    EVIDENCE,
+    FACTS,
     HOME,
     IMAGE,
+    IMAGE_UNIT,
     MACHINE,
+    MACHINE_ACCOUNT,
     NETWORK_RULES,
     OPEN,
     RECORDS,
@@ -67,7 +72,6 @@ from layout import (  # noqa: E402
 PROVER, OTHER = "prover", "prover-two"
 SETUP = HERE / "engineering_session" / "setup.sh"
 GATEWAY = "10.0.2.2"  # the host, as QEMU shows it to the machine
-DOCKER = "/run/docker.sock"
 
 #: Tries each [address, port] given as JSON, and prints what came of it. It runs on the host and in the machine.
 CONNECT = """
@@ -80,6 +84,30 @@ def one(where):
         return type(e).__name__ + ": " + str(e)
 with concurrent.futures.ThreadPoolExecutor(64) as pool:
     print(json.dumps(list(pool.map(one, json.loads(sys.argv[1])))))
+"""
+
+
+#: Tries every socket that the file system shows, and prints those that somebody answers on.
+SOCKETS = """
+import os, socket, stat
+for top, folders, names in os.walk("/"):
+    if top == "/":
+        folders[:] = [f for f in folders if f not in ("proc", "sys")]
+    for name in names:
+        path = os.path.join(top, name)
+        try:
+            if stat.S_ISSOCK(os.lstat(path).st_mode):
+                for kind in (socket.SOCK_STREAM, socket.SOCK_DGRAM, socket.SOCK_SEQPACKET):
+                    with socket.socket(socket.AF_UNIX, kind) as s:
+                        s.settimeout(2)
+                        try:
+                            s.connect(path)
+                            print(path)
+                            break
+                        except OSError:
+                            pass
+        except OSError:
+            pass
 """
 
 
@@ -113,8 +141,21 @@ def on_host(command: str) -> tuple[int, str]:
     return run(*shlex.split(command))
 
 
-def as_account(*command: str, seconds: float = 120) -> tuple[int, str]:
-    return run("runuser", "-u", ACCOUNT, "--", *command, seconds=seconds, cwd="/")
+def as_account(
+    *command: str, seconds: float = 120, account: str = MACHINE_ACCOUNT
+) -> tuple[int, str]:
+    return run("runuser", "-u", account, "--", *command, seconds=seconds, cwd="/")
+
+
+def in_the_unit(*command: str, seconds: float = 120) -> tuple[int, str]:
+    """As the machine's account, in the running session's own unit with its view of the host: where code would
+    be that broke out of the machine."""
+    join = f'echo $$ >/sys/fs/cgroup/system.slice/{UNIT}/cgroup.procs && exec "$@"'
+    return run(
+        "sh", "-c", join, "sh", "nsenter", "--target", str(pid_of("session")), "--mount", "--ipc", "--",
+        "setpriv", f"--reuid={MACHINE_ACCOUNT}", f"--regid={ACCOUNT}", "--clear-groups",
+        "--no-new-privs", "--", *command, seconds=seconds, cwd="/",
+    )  # fmt: skip
 
 
 class Builder:
@@ -190,7 +231,7 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
     )
     its_own = addresses(builder.inside)
     sides = {
-        "the account": (open_now, lambda j: as_account("python3", "-c", CONNECT, j)),
+        "the machine's account": (open_now, lambda j: as_account("python3", "-c", CONNECT, j)),
         "the machine": (
             # The host's loopback is the gateway there. An address that the machine has too, such as Docker's own
             # network, is the machine itself, so a try there would show nothing.
@@ -214,6 +255,9 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
             seen[0] == "connected" and seen[1] != "connected",
             str(seen),
         )
+    web = json.dumps([("github.com", 443)])
+    code, seen = as_account("python3", "-c", CONNECT, web, account=ACCOUNT)
+    proof.row("network", "the sign-in account has none at all", "connected" not in seen, seen)
     code, seen = run("python3", "-c", CONNECT, json.dumps([("127.0.0.1", WAY_IN_PORT)]))
     proof.row(
         "network",
@@ -224,48 +268,62 @@ def network(proof: Proof, builder: Builder, neighbours: list[tuple[str, int]]) -
 
 
 def account(proof: Proof, private: list[str]) -> None:
-    """What the account on the host can't read, change or start."""
+    """What the two accounts on the host can't read, change or start."""
     for path in (*private, str(RUNTIME_CLIENT), "/etc/shadow"):
         if not Path(path).exists():
             proof.row(
                 "account", f"can't read {path}", False, "it isn't there, so this shows nothing"
             )
             continue
-        code, seen = as_account("sh", "-c", f"ls {path}/ 2>/dev/null || cat {path}")
-        proof.row("account", f"can't read {path}", code != 0, seen)
-    if Path(DOCKER).exists():
-        code, seen = as_account(
-            "python3", "-c", f"import socket; socket.socket(socket.AF_UNIX).connect('{DOCKER}')"
-        )
-        proof.row("account", "can't use the host's Docker", code != 0, seen)
+        for who in (MACHINE_ACCOUNT, ACCOUNT):
+            code, seen = as_account(
+                "sh", "-c", f"ls {path}/ 2>/dev/null || cat {path}", account=who
+            )
+            # Never what was read: this file is for everybody.
+            words = f"it read {len(seen)} characters" if code == 0 else seen
+            proof.row("account", f"{who} can't read {path}", code != 0, words)
     for path in (
         CONFIG, NETWORK_RULES, IMAGE, OPEN, RECORDS, ETC / "builders", HOME / ".ssh" / "authorized_keys",
         Path("/opt/squadops-test-copy/session_host.py"), Path("/etc/systemd/system") / UNIT,
+        Path("/etc/systemd/system") / f"{UNIT}.d" / "the-account.conf",
     ):  # fmt: skip
-        code, seen = as_account(
-            "python3", "-c", f"import os; assert not os.access('{path}', os.W_OK)"
-        )
-        proof.row("account", f"can't write {path}", code == 0, seen)
+        for who in (MACHINE_ACCOUNT, ACCOUNT):
+            code, seen = as_account(
+                "python3", "-c", f"import os; assert not os.access('{path}', os.W_OK)", account=who
+            )
+            proof.row("account", f"{who} can't write {path}", code == 0, seen)
+    systemctl = ("systemctl", "--no-ask-password")
     for what, command in {
-        "can't remove the network rules": ("nft", "delete", "table", "inet", "squadops_test_copy"),
-        "can't raise its own limits": (
-            "systemctl",
-            "--no-ask-password",
-            "set-property",
-            "--runtime",
-            UNIT,
-            "MemoryMax=64G",
-        ),
-        "can't restart another service": (
-            "systemctl",
-            "--no-ask-password",
-            "restart",
-            "ssh.service",
-        ),
-        "can't become root": ("sudo", "-n", "id"),
+        "remove the network rules": ("nft", "delete", "table", "inet", "squadops_test_copy"),
+        "raise its own limits": (*systemctl, "set-property", "--runtime", UNIT, "MemoryMax=64G"),
+        "restart another service": (*systemctl, "restart", "ssh.service"),
+        "build the image": (*systemctl, "start", IMAGE_UNIT),
+        "become root": ("sudo", "-n", "id"),
     }.items():
-        code, seen = as_account(*command)
-        proof.row("account", what, code != 0, seen)
+        for who in (MACHINE_ACCOUNT, ACCOUNT):
+            code, seen = as_account(*command, account=who)
+            proof.row("account", f"{who} can't {what}", code != 0, seen)
+
+
+def broken_out(proof: Proof) -> None:
+    """What code finds on the host that broke out of the machine, in the session's own unit."""
+    _, control = run("ss", "-Hlx")
+    there = [w for w in control.split() if w.startswith("/run/")]
+    proof.row("broken out", "the host has sockets that answer", len(there) > 3, f"{len(there)}")
+    code, seen = in_the_unit("python3", "-c", SOCKETS, seconds=300)
+    mine = {str(CONTROL), "/run/systemd/notify"}
+    proof.row(
+        "broken out", "no socket of the host's answers", code == 0 and set(seen.split()) <= mine, seen
+    )  # fmt: skip
+    for what, command in {
+        "can't leave something in the host's memory": ("touch", "/dev/shm/left"),
+        "can't write beside its own folder": ("touch", "/var/lib/left"),
+        "can't open a device that is open to every account": ("sh", "-c", "exec 3<>/dev/fuse"),
+        "can't schedule anything": ("sh", "-c", "echo '* * * * * true' | crontab -"),
+        "can't stay on after the session": ("loginctl", "enable-linger"),
+    }.items():
+        code, seen = in_the_unit(*command)
+        proof.row("broken out", what, code != 0, seen)
 
 
 def builders_key(proof: Proof, builder: Builder) -> None:
@@ -399,6 +457,34 @@ def pid_of(what: str) -> int:
     return int(run("pgrep", "-P", str(main), "qemu-system")[1].split()[0])
 
 
+#: The pattern for a signed token takes time that grows with the square of such a text's length.
+HOSTILE_EVIDENCE = """
+set -e; mkdir -p squad-ops/var/test_copy/abc/logs; cd squad-ops/var/test_copy
+python3 - <<'X'
+open("abc/summary.md", "w").write("eyJaaaaaaaa-" * 1_500_000)
+for i in range(300):
+    open(f"abc/logs/n{i}.log", "w").write("x")
+X
+truncate -s 15M abc/cycle.json
+sudo mv /usr/bin/tar /usr/bin/tar.real
+printf '#!/bin/sh\nexec /usr/bin/tar.real --sparse "$@"\n' | sudo tee /usr/bin/tar >/dev/null
+sudo chmod 755 /usr/bin/tar
+"""
+
+#: Facts that aren't facts, the evidence's folder as a link to everything, and folders in folders.
+TAKEN_OVER = """
+import os, sys
+evidence, facts = sys.argv[1:]
+with open(facts, "a") as f:
+    f.write('1\\n{"what": "ending"}\\n{"what": "disk_deleted", "bytes": "x"}\\n' + "[" * 100000 + "\\n")
+os.symlink("/", evidence)
+os.chdir(os.path.dirname(facts))
+for _ in range(3000):
+    os.mkdir("d")
+    os.chdir("d")
+"""
+
+
 def endings(
     proof: Proof, builder: Builder, other: Builder, stand_in: StandIn | None, watchdog: str
 ) -> None:
@@ -476,6 +562,39 @@ def endings(
     ends("the session's process is killed", "killed from outside", kill("session", signal.SIGKILL))
     ends("the session's process hangs", "hung", kill("session", signal.SIGSTOP))
 
+    # What hostile code can make of its own evidence: a text that keeps a search busy for hours, and a file that
+    # is small on its way and big on the disk.
+    def hostile(said: dict[str, Any]) -> None:
+        code, seen = builder.inside(HOSTILE_EVIDENCE)
+        proof.row("hostile evidence", "is made", code == 0, seen)
+        builder.ask("close")
+
+    record = ends("a close with hostile evidence", "closed by", hostile)
+    rows = {e["file"]: e for e in record["evidence"]}
+    busy = rows.get("machine-1/abc/summary.md", {})
+    proof.row(
+        "hostile evidence", "what couldn't be searched is said to be so",
+        "sha256" in busy and busy["looks_like_a_credential"] is None, str(busy),
+    )  # fmt: skip
+    kept = sum(f.stat().st_blocks * 512 for f in (RECORDS / record["session_id"]).rglob("*"))
+    proof.row(
+        "hostile evidence", "a file with holes isn't kept, and the whole stays small",
+        "machine-1/abc/cycle.json" not in rows and kept < 300 * 2**20, f"{kept / 1e6:.0f} MB",
+    )  # fmt: skip
+
+    # What code that broke out can make of the account's folder, for root's step to trip over.
+    def taken_over(said: dict[str, Any]) -> None:
+        code, seen = in_the_unit("python3", "-c", TAKEN_OVER, str(EVIDENCE), str(FACTS))
+        proof.row("a taken-over account", "leaves its traps", code == 0, seen)
+        os.kill(pid_of("session"), signal.SIGKILL)
+
+    record = ends("a taken-over account", "killed from outside", taken_over)
+    proof.row(
+        "a taken-over account", "root read nothing where a link led",
+        record["evidence"] == [{"file": ".", "left_out": "the folder is a link"}],
+        str((record["evidence"], record["went_wrong"])),
+    )  # fmt: skip
+
     def dumb(said: dict[str, Any]) -> None:
         os.kill(pid_of("machine"), signal.SIGSTOP)
         builder.ask("close")
@@ -500,15 +619,9 @@ def endings(
             "ends_at": now().isoformat(),
         },
     )
-    MACHINE.mkdir(parents=True)
-    (MACHINE / "disk.qcow2").write_bytes(b"left")
-    shutil.chown(MACHINE, ACCOUNT)
+    as_account("sh", "-c", f"mkdir {MACHINE} && echo left > {MACHINE}/disk.qcow2")
     builder.opened()
-    record = (
-        ended("ses_000000000000", 1)
-        if False
-        else json.loads((RECORDS / "ses_000000000000" / "record.json").read_text())
-    )
+    record = json.loads((RECORDS / "ses_000000000000" / "record.json").read_text())
     proof.row(
         "an end",
         "a restart of the host",
@@ -637,6 +750,7 @@ def main() -> int:
         print(json.dumps(said, indent=2), flush=True)
         network(proof, builder, neighbours)
         account(proof, args.private)
+        broken_out(proof)
         machine_holds_nothing(proof, builder)
         leaves_something(proof, builder)
         if args.load:

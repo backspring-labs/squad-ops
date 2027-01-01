@@ -4,6 +4,11 @@
 ``before`` lets a session open or refuses it, and sets its end. ``after`` runs however the session ended:
 it keeps the record and the evidence, deletes the machine, looks whether anything is left, and gives the
 runtime's record of the box back.
+
+What ran in the machine may have broken out of it, and then its account on the host does what that code
+wants. So root follows no name in the account's folder, believes nothing that is written there, and waits for
+nothing without a limit. A step of ``after`` that goes wrong is written down, and the next one runs: whatever
+was left there, the session ends.
 """
 
 from __future__ import annotations
@@ -21,23 +26,30 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, TypeVar
 
 from layout import (
     ACCOUNT,
+    ALL_BYTES,
     BUILDER_NAME,
     CONTROL,
     EVIDENCE,
     FACTS,
+    FILES,
     HOME,
     IMAGE_FACTS,
+    IMAGE_UNIT,
+    KEPT,
     MACHINE,
+    MACHINE_ACCOUNT,
     NETWORK_RULES,
     OPEN,
     RECORDS,
@@ -58,17 +70,32 @@ from layout import (
 from secret_patterns import PATTERNS
 
 GIB = 2**30
+T = TypeVar("T")
 #: A request is answered at once, so an old one is somebody else's.
 REQUEST_SECONDS = 60
-#: What is kept of one session's evidence. The session's own process has the same limits.
-KEPT_BYTES, KEPT_FILES = 300 * 2**20, 1000
+#: What each step of `after` may take. Together they stay under the unit's TimeoutStopSec.
+HAND_OUT_SECONDS, LOOK_SECONDS, DELETE_SECONDS = 30, 20, 60
+PROGRAMS = Path(__file__).resolve().parent
 CONTROL_GROUP = Path("/sys/fs/cgroup/system.slice") / UNIT
 
 
 # -- the runtime's record of the box ---------------------------------------------------------------
 
 
+def only_roots(url: str) -> None:
+    """Refuses an address of this host where another account listens: while SquadOps is down, anybody here could
+    wait on its port for the secret."""
+    port = urllib.parse.urlsplit(url).port or 80
+    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+        for line in Path(table).read_text().splitlines()[1:]:
+            part = line.split()
+            listens = part[3] == "0A" and int(part[1].rpartition(":")[2], 16) == port
+            if listens and part[7] != "0":
+                raise PermissionError(f"what listens on port {port} isn't root's")
+
+
 def sign_in(client: dict[str, str]) -> str:
+    only_roots(client["token_url"])
     form = {
         "grant_type": "client_credentials",
         "client_id": client["client_id"],
@@ -108,6 +135,7 @@ def ask_runtime(path: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
             json.dumps(body).encode(),
             {"Authorization": f"Bearer {sign_in(client)}", "Content-Type": "application/json"},
         )
+        only_roots(client["url"])
         with urllib.request.urlopen(request, timeout=20) as answer:
             return answer.status, json.load(answer)
     except urllib.error.HTTPError as e:
@@ -214,12 +242,25 @@ def read_request(config: Config, account: int) -> dict[str, Any]:
     return {"builder": builder, "hours": hours}
 
 
+def image_being_built() -> bool:
+    """It uses the same account and the same folder, and the steps here end and delete whatever is there."""
+    asked = ["systemctl", "show", IMAGE_UNIT, "-p", "ActiveState", "--value"]
+    said = subprocess.run(asked, capture_output=True, text=True, timeout=10)
+    return said.stdout.strip() in ("active", "activating", "deactivating")
+
+
+def load_network_rules() -> None:
+    subprocess.run(["/usr/sbin/nft", "-f", NETWORK_RULES], check=True)
+
+
 def before() -> int:
     os.umask(0o022)  # the unit's own is the account's: what root keeps, a builder may read
     account = pwd.getpwnam(ACCOUNT).pw_uid
     REFUSED.unlink(missing_ok=True)
     try:
         config = Config.read()
+        if image_being_built():
+            raise Refused("the clean image is being built")
         if OPEN.exists():
             finish("the host went down, or the session's own end didn't run", None)
         clear_work()
@@ -227,7 +268,7 @@ def before() -> int:
             tell_closed(session_id, "told late: SquadOps didn't answer at the session's end")
         asked = read_request(config, account)
         host_has_room(config)
-        subprocess.run(["/usr/sbin/nft", "-f", NETWORK_RULES], check=True)
+        load_network_rules()
         opened_at = now()
         opened = {
             "session_id": f"ses_{secrets.token_hex(6)}",
@@ -239,7 +280,7 @@ def before() -> int:
         # Written before the runtime is asked, so whatever happens next is settled by `after`.
         write_json(OPEN, opened)
         tell_open(opened)
-    except (Refused, OSError, subprocess.CalledProcessError, ValueError, KeyError) as e:
+    except Exception as e:  # whatever it was, the builder reads why, and nothing opened
         why = str(e) if isinstance(e, Refused) else f"{type(e).__name__}: {e}"
         write_json(REFUSED, {"at": now().isoformat(), "why": why})
         print(f"refused: {why}", file=sys.stderr)
@@ -252,85 +293,133 @@ def before() -> int:
 
 
 def end_processes() -> None:
-    """What still runs in the session's own control group, but for this step itself. When the session's process
+    """Whatever still runs as the machine's account. It runs nothing but a session. When the session's process
     is killed, systemd runs this step first and would end the machine after it."""
-    with contextlib.suppress(OSError):
-        for pid in (CONTROL_GROUP / "cgroup.procs").read_text().split():
-            if int(pid) != os.getpid():
-                with contextlib.suppress(ProcessLookupError):
-                    os.kill(int(pid), signal.SIGKILL)
     until = time.monotonic() + 10
-    while the_machines_processes() and time.monotonic() < until:
+    while (running := the_accounts_processes()) and time.monotonic() < until:
+        for pid in running:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         time.sleep(0.2)
 
 
-def the_machines_processes() -> list[str]:
-    account, found = pwd.getpwnam(ACCOUNT).pw_uid, []
-    for process in Path("/proc").glob("[0-9]*/comm"):
+def the_accounts_processes() -> list[int]:
+    """Read from each process's own status: the folder's owner is root's for one that hides itself."""
+    account, found = pwd.getpwnam(MACHINE_ACCOUNT).pw_uid, []
+    for status in Path("/proc").glob("[0-9]*/status"):
         with contextlib.suppress(OSError):
-            if os.stat(process.parent).st_uid == account:
-                if process.read_text().startswith("qemu-system"):
-                    found.append(process.parent.name)
+            words = status.read_text(errors="replace")
+            ids = next(line for line in words.splitlines() if line.startswith("Uid:")).split()[1:]
+            if str(account) in ids and "\nState:\tZ" not in words:
+                found.append(int(status.parent.name))
     return found
 
 
 def clear_work() -> None:
-    """Everything the account kept. The folder itself stays, and stays the account's."""
-    for entry in WORK.iterdir():
-        if entry == REQUEST or entry.name == "open.lock":
-            continue
-        if entry.is_dir() and not entry.is_symlink():
-            shutil.rmtree(entry)
-        else:
-            entry.unlink()
+    """Everything the account kept. The folder itself stays, and stays the account's. `rm` follows no link, and
+    takes a tree of any depth."""
+    subprocess.run(
+        ["/usr/bin/rm", "-rf", "--one-file-system", "--", *WORK.iterdir()],
+        check=True, timeout=DELETE_SECONDS, capture_output=True,
+    )  # fmt: skip
 
 
-def keep_evidence(into: Path) -> list[dict[str, Any]]:
-    """The evidence in root's own folder, a plain file at a time, with each one's checksum and what in
-    it looks like a credential."""
-    account = pwd.getpwnam(ACCOUNT).pw_uid
-    kept: list[dict[str, Any]] = []
-    left = KEPT_BYTES
-    for folder, _, names in os.walk(EVIDENCE, followlinks=False):
-        for name in sorted(names):
-            source = Path(folder) / name
-            where = source.relative_to(EVIDENCE)
-            row: dict[str, Any] = {"file": str(where)}
-            kept.append(row)
-            try:
-                if len(kept) > KEPT_FILES:
-                    raise Refused(f"over {KEPT_FILES} files")
-                content = read_plain(source, left, owner=account)
-            except (OSError, Refused) as e:
-                row["left_out"] = str(e)
+@contextlib.contextmanager
+def as_the_account(what: str, folder: Path, seconds: float) -> Iterator[IO[bytes]]:
+    """``hand_out.py``'s words, which runs as the machine's account and is stopped after ``seconds``.
+
+    Raises:
+        Refused: it was stopped, or it failed, so there may be more than it said.
+    """
+    account = pwd.getpwnam(MACHINE_ACCOUNT)
+    who: dict[str, Any] = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
+    child = subprocess.Popen(
+        [sys.executable, "-I", PROGRAMS / "session_host.py", what, folder],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/", env={},
+        **(who if os.geteuid() == 0 else {}),
+    )  # fmt: skip
+    assert child.stdout is not None
+    too_late = threading.Timer(seconds, child.kill)
+    too_late.start()
+    try:
+        yield child.stdout
+        if code := child.wait():
+            raise Refused(f"`{what}` broke off ({code}), or it wasn't done within {seconds} s")
+    finally:
+        too_late.cancel()
+        child.kill()
+        child.wait()
+
+
+def keep_evidence(into: Path, kept: list[dict[str, Any]]) -> None:
+    """The evidence in root's own folder, with each file's checksum, a row each in ``kept``. Every name and size
+    is checked here again, because whoever owns the files could say anything."""
+    shutil.rmtree(into, ignore_errors=True)  # of an earlier try at this
+    left = ALL_BYTES
+    with as_the_account("hand-out", EVIDENCE, HAND_OUT_SECONDS) as out:
+        while line := out.readline(4096):
+            if len(kept) >= FILES:
+                raise Refused(f"over {FILES} files")
+            said = json.loads(line)
+            if "left_out" in said:
+                kept.append(
+                    {"file": str(said["left_out"])[:300], "left_out": str(said["why"])[:300]}
+                )
                 continue
-            left -= len(content)
-            (into / where).parent.mkdir(parents=True, exist_ok=True)
-            (into / where).write_bytes(content)
-            text = content.decode("utf-8", "replace")
-            row["sha256"] = hashlib.sha256(content).hexdigest()
-            row["looks_like_a_credential"] = [k for k, rx in PATTERNS.items() if rx.search(text)]
-    return kept
+            name, size = said["file"], said["size"]
+            if not KEPT.fullmatch(name) or not 0 <= size <= left:
+                raise Refused(f"{ascii(name)[:300]} of {size} bytes isn't taken")
+            left -= size
+            content = out.read(size)
+            if len(content) != size:
+                raise Refused(f"{name} broke off")
+            (into / name).parent.mkdir(parents=True, exist_ok=True)
+            (into / name).write_bytes(content)
+            kept.append({
+                "file": name,
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "looks_like_a_credential": None,  # until it was searched
+            })  # fmt: skip
+
+
+def look_for_credentials(folder: Path, kept: list[dict[str, Any]]) -> None:
+    """Fills in what in each file looks like a credential. It stays ``None`` for one that wasn't searched in
+    time, and its reader has to take it for one that may hold some."""
+    rows = {row["file"]: row for row in kept if "sha256" in row}
+    if not rows:
+        return
+    with as_the_account("look", folder, LOOK_SECONDS) as out:
+        for line in out:
+            said = json.loads(line)
+            rows[said["file"]]["looks_like_a_credential"] = [
+                k for k in PATTERNS if k in said["looks_like"]
+            ]
 
 
 def facts_said() -> list[dict[str, Any]]:
-    try:
-        text = read_plain(FACTS, 5 * 2**20, owner=pwd.getpwnam(ACCOUNT).pw_uid).decode()
-    except (OSError, Refused, ValueError) as e:
-        return [{"what": "no_facts", "why": str(e)}]
+    """What the session wrote down, as far as it reads like it: a line each, with plain values."""
+    if not os.path.lexists(FACTS):
+        return []  # its process never ran
     said = []
-    for line in text.splitlines():
-        with contextlib.suppress(
-            ValueError
-        ):  # the last line, cut short when the process was killed
-            said.append(json.loads(line))
+    for line in read_plain(FACTS, 5 * 2**20).decode("utf-8", "replace").splitlines():
+        # The last line is cut short when the process was killed.
+        with contextlib.suppress(ValueError, RecursionError):
+            fact = json.loads(line)
+            if isinstance(fact, dict) and isinstance(fact.get("what"), str):
+                said.append({k: v for k, v in fact.items() if _plain(v)})
     return said
+
+
+def _plain(value: Any) -> bool:
+    if isinstance(value, list):
+        return all(v is None or isinstance(v, str | int | float) for v in value)
+    return value is None or isinstance(value, str | int | float)
 
 
 def whats_left() -> list[str]:
     """Whatever of the session still exists. It should be nothing."""
-    left = [f"the machine's process {pid}" for pid in the_machines_processes()]
-    left += [f"{p}" for p in (MACHINE, EVIDENCE, FACTS) if os.path.lexists(p)]
+    left = [f"the account's process {pid}" for pid in the_accounts_processes()]
+    left += [f"{p}" for p in WORK.iterdir()]
     if CONTROL.exists() and answers(CONTROL):
         left.append("the session's socket answers")
     with contextlib.suppress(OSError), socket.socket() as s:
@@ -344,10 +433,15 @@ def whats_left() -> list[str]:
 
 
 def answers(path: Path) -> bool:
-    with contextlib.suppress(OSError), socket.socket(socket.AF_UNIX) as s:
-        s.connect(str(path))
-        return True
-    return False
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(2)
+        try:
+            s.connect(str(path))
+        except (BlockingIOError, TimeoutError):
+            return True  # somebody listens, and is busy
+        except OSError:
+            return False
+    return True
 
 
 def unit_memory_peak() -> float | None:
@@ -358,7 +452,7 @@ def unit_memory_peak() -> float | None:
 
 
 def biggest_disk(facts: list[dict[str, Any]]) -> float:
-    sizes = [f["bytes"] for f in facts if f.get("what") == "disk_deleted"]
+    sizes = [f["bytes"] for f in facts if f["what"] == "disk_deleted" and _whole(f.get("bytes"))]
     with contextlib.suppress(OSError):
         seen = os.lstat(MACHINE / "disk.qcow2")
         if stat.S_ISREG(seen.st_mode):
@@ -366,30 +460,50 @@ def biggest_disk(facts: list[dict[str, Any]]) -> float:
     return round(max(sizes, default=0) / 1e9, 1)
 
 
+def _whole(value: Any) -> bool:
+    return isinstance(value, int) and 0 <= value < 2**50
+
+
 def finish(otherwise: str, memory_peak: float | None) -> dict[str, Any]:
     """Settles the session that root's record says is open, and writes its record. ``otherwise`` says why it
-    ended, when the session's own process didn't get to say so."""
+    ended, as far as the host saw. The session's own word goes first, when it got to say so."""
     opened = json.loads(OPEN.read_text())
     folder = RECORDS / opened["session_id"]
     folder.mkdir(exist_ok=True)
-    end_processes()
-    facts = facts_said()
-    ended = next((f["why"] for f in reversed(facts) if f.get("what") == "ending"), otherwise)
-    disk = biggest_disk(facts)
-    kept = keep_evidence(folder / "evidence")
-    clear_work()
+    wrong: list[str] = []
+
+    def step(what: str, do: Callable[[], T], without: T) -> T:
+        try:
+            return do()
+        except Exception as e:  # nothing that was left there may stop the steps after it
+            wrong.append(f"{what}: {type(e).__name__}: {e}"[:400])
+            return without
+
+    kept: list[dict[str, Any]] = []
+    step("ending its processes", end_processes, None)
+    facts = step("reading what it wrote down", facts_said, [])
+    said = [f["why"] for f in facts if f["what"] == "ending" and isinstance(f.get("why"), str)]
+    ended = said[-1][:400] if said else otherwise
+    disk = step("measuring its disk", lambda: biggest_disk(facts), None)
+    step("keeping its evidence", lambda: keep_evidence(folder / "evidence", kept), None)
+    step("deleting it", clear_work, None)
     record = {
         "schema": "squadops.engineering-session/v1",
         **opened,
         "ended_at": now().isoformat(),
         "ended_because": ended,
+        "the_host_saw": otherwise,
         "memory_peak_gib": memory_peak,
         "disk_peak_gb": disk,
-        "left_behind": whats_left(),
-        "runtime": tell_closed(opened["session_id"], ended),
+        "left_behind": step("looking what is left", whats_left, ["nobody could look"]),
+        "runtime": step(
+            "telling SquadOps", lambda: tell_closed(opened["session_id"], ended), "not told"
+        ),
         "evidence": kept,
         "facts": facts,
+        "went_wrong": wrong,
     }
+    step("looking for credentials", lambda: look_for_credentials(folder / "evidence", kept), None)
     write_json(folder / "record.json", record)
     OPEN.unlink()
     return record
@@ -410,4 +524,6 @@ def after() -> int:
         because = "refused: " + json.loads(REFUSED.read_text())["why"]
     record = finish(because, unit_memory_peak())
     print(f"{record['session_id']} ended: {record['ended_because']}")
+    for wrong in record["went_wrong"]:
+        print(f"went wrong: {wrong}", file=sys.stderr)
     return 1 if record["left_behind"] else 0

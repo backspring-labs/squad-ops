@@ -1,0 +1,10 @@
+# Builds the clean image that every engineering session starts from (SIP-0120 §3.1). Only `setup.sh image`
+# starts it, and then copies the result into its place. `the-account.conf` has its account and its limits.
+[Unit]
+Description=SquadOps engineering sessions: the clean image
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/squadops-test-copy/build_image.py
+TimeoutStartSec=45min

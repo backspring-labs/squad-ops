@@ -1,6 +1,7 @@
 """The host's side of an engineering session (SIP-0120 phase 2, #3913).
 
-What bug would this catch? A machine whose code under test writes a file outside its evidence on the host; a
+What bug would this catch? A machine whose code under test writes a file outside its evidence on the host, or
+fills the host's disk, or leaves something that stops root's closing step and with it every later session; a
 builder who does with a session what only its holder may; a request that opens one it shouldn't; a refusal
 that leaves the box held; and limits of the service that are smaller than the machine they hold. That a
 machine starts, can't reach the host and leaves nothing is shown on a real one, by
@@ -10,10 +11,12 @@ machine starts, can't reach the host and leaves nothing is shown on a real one, 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -25,10 +28,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 FILES = ROOT / "infra" / "engineering-session"
-sys.path[:0] = [
-    str(ROOT / "scripts" / "dev"),
-    str(ROOT / "scripts" / "dev" / "engineering_session"),
-]
+SCRIPTS = ROOT / "scripts" / "dev"
+sys.path[:0] = [str(SCRIPTS), str(SCRIPTS / "engineering_session")]
 import gate  # noqa: E402
 import layout  # noqa: E402
 import root_steps  # noqa: E402
@@ -80,7 +81,7 @@ def test_what_isnt_an_expected_plain_file_stays_out_and_is_named(tmp_path, membe
     into = tmp_path / "evidence"
     into.mkdir()
 
-    seen = session.take_out(_tar(member, _file("abc/summary.md", b"fine")), into)
+    seen = session.take_out(_tar(member, _file("abc/summary.md", b"fine")), into, 10, 1000)
 
     assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file()] == [
         "evidence/abc/summary.md"
@@ -94,19 +95,57 @@ def test_a_file_that_is_too_big_is_left_and_too_much_of_everything_breaks_off(
     """Bug caught: the machine fills the host's disk through its evidence."""
     monkeypatch.setattr(session, "FILE_BYTES", 1000)
     big = _file("abc/cycle.json", b"x" * 1001)
-    assert session.take_out(_tar(big, _file("abc/summary.md")), tmp_path) == {
+    assert session.take_out(_tar(big, _file("abc/summary.md")), tmp_path, 10, 5000) == {
         "files": 1,
+        "bytes": 2,
         "left": ["'abc/cycle.json'"],
     }
 
     monkeypatch.setattr(session, "ALL_BYTES", 4096)
     many = [_file(f"n{i}/summary.md", b"y" * 900) for i in range(20)]
-    seen = session.take_out(_tar(*many), tmp_path)
+    seen = session.take_out(_tar(*many), tmp_path, 100, 100_000)
     assert "broke_off" in seen and seen["files"] < 5
 
 
+def test_a_file_with_holes_is_left(tmp_path):
+    """Bug caught: a few bytes on their way, and megabytes on the host's disk."""
+    info = tarfile.TarInfo("GNUSparseFile.0/summary.md")
+    info.pax_headers = {
+        "GNU.sparse.major": "1",
+        "GNU.sparse.minor": "0",
+        "GNU.sparse.name": "abc/summary.md",
+        "GNU.sparse.realsize": "5000000",
+    }
+
+    seen = session.take_out(
+        _tar((info, b"1\n4999999\n1\n".ljust(512, b"\0") + b"x")), tmp_path, 9, 10**8
+    )
+
+    assert (seen["files"], seen["left"]) == (0, ["'abc/summary.md'"])
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_many_resets_share_one_limit_and_the_last_try_still_has_room(places, monkeypatch):
+    """Bug caught: each reset adds its evidence to the host's disk, without an end."""
+    monkeypatch.setattr(session, "ALL_BYTES", 40_000)
+    here = _Session(root_steps.Config.read(), _opened(), lambda words: None)
+    stream = places / "stream.tar"
+    stream.write_bytes(_tar(_file("abc/summary.md", b"x" * 4000)).getvalue())
+    monkeypatch.setattr(session.machine, "guest_command", lambda *a: ["cat", str(stream)])
+
+    for _ in range(20):
+        here.machines += 1
+        await session.Session.take_evidence(here, last=False)
+    here.machines += 1
+    await session.Session.take_evidence(here)
+
+    kept = sorted(p.parts[-3] for p in session.EVIDENCE.rglob("summary.md"))
+    assert sum(p.stat().st_size for p in session.EVIDENCE.rglob("summary.md")) <= 40_000
+    assert "machine-21" in kept and "machine-20" not in kept
+
+
 def test_an_answer_that_isnt_a_tar_breaks_off(tmp_path):
-    assert session.take_out(io.BytesIO(b"Connection closed"), tmp_path)["files"] == 0
+    assert session.take_out(io.BytesIO(b"Connection closed"), tmp_path, 9, 99)["files"] == 0
 
 
 # -- who may do what with a session ----------------------------------------------------------------
@@ -115,7 +154,7 @@ def test_an_answer_that_isnt_a_tar_breaks_off(tmp_path):
 @pytest.fixture
 def places(monkeypatch, tmp_path):
     """The host's folders, in ``tmp_path``, with two builders listed."""
-    for name in ("records", "work", "work/machine", "builders", "image", "run"):
+    for name in ("records", "asked", "work", "work/machine", "builders", "image", "run"):
         (tmp_path / name).mkdir()
     for name in ("builder-a", "builder-b"):
         (tmp_path / "builders" / f"{name}.pub").write_text("ssh-ed25519 AAAA\n")
@@ -127,7 +166,8 @@ def places(monkeypatch, tmp_path):
         "REFUSED": tmp_path / "records" / "refused.json",
         "UNTOLD": tmp_path / "records" / "untold",
         "WORK": tmp_path / "work",
-        "REQUEST": tmp_path / "work" / "request.json",
+        "ASKED": tmp_path / "asked",
+        "REQUEST": tmp_path / "asked" / "request.json",
         "MACHINE": tmp_path / "work" / "machine",
         "EVIDENCE": tmp_path / "work" / "evidence",
         "FACTS": tmp_path / "work" / "facts.jsonl",
@@ -164,7 +204,7 @@ class _Session(session.Session):
 
     async def stop_machine(self) -> None: ...
 
-    async def take_evidence(self) -> None:
+    async def take_evidence(self, last: bool = True) -> None:
         self.fact("evidence_taken", number=self.machines)
 
     def way_in(self) -> dict[str, str]:
@@ -232,6 +272,17 @@ async def test_a_hand_over_shuts_the_earlier_builder_out_and_moves_no_end(runnin
     ]
 
 
+async def test_commands_without_end_dont_push_the_rest_out_of_the_record(running, monkeypatch):
+    """Bug caught: refused commands fill the facts past what root reads, and with them goes what was sent."""
+    here, at = running
+    monkeypatch.setattr(session, "COMMANDS", 3)
+
+    for _ in range(10):
+        await _ask(at, "builder-b", "reset")
+
+    assert (here.commands, len(session.FACTS.read_text().splitlines())) == (10, 3)
+
+
 @pytest.mark.parametrize(
     "words", [b"not json\n", b"{}\n", b'{"builder": "builder-a", "do": "rm"}\n', b""]
 )
@@ -280,6 +331,8 @@ def test_the_commands_are_read(words, asked):
 @pytest.fixture
 def host(places, monkeypatch):
     """Root's steps on a host with room, whose runtime says what ``answers`` holds for a path's last word."""
+    if sys.platform != "linux":
+        pytest.skip("root's steps use Linux's own tools")
     answers = {"engineering-session": (200, {}), "close": (200, {})}
     asked: list[tuple[str, dict]] = []
 
@@ -287,19 +340,28 @@ def host(places, monkeypatch):
         asked.append((path.rpartition("/")[2], body))
         return answers[path.rpartition("/")[2]]
 
-    me = type("Me", (), {"pw_uid": os.getuid()})
+    me = type("Me", (), {"pw_uid": os.getuid(), "pw_gid": os.getgid()})
     monkeypatch.setattr(root_steps.pwd, "getpwnam", lambda name: me)
     monkeypatch.setattr(root_steps, "ask_runtime", runtime)
     monkeypatch.setattr(root_steps, "host_has_room", lambda config: None)
     monkeypatch.setattr(root_steps, "end_processes", lambda: None)
-    monkeypatch.setattr(root_steps, "the_machines_processes", list)
-    monkeypatch.setattr(root_steps.subprocess, "run", lambda *a, **k: None)
+    monkeypatch.setattr(root_steps, "the_accounts_processes", list)
+    monkeypatch.setattr(root_steps, "load_network_rules", lambda: None)
+    monkeypatch.setattr(root_steps, "image_being_built", lambda: False)
+    # As setup.sh installs it: these files in one folder, and nothing else of the repository.
+    monkeypatch.setattr(root_steps, "PROGRAMS", places / "opt")
+    (places / "opt").mkdir()
+    for program in (
+        *(SCRIPTS / "engineering_session").glob("*.py"),
+        SCRIPTS / "secret_patterns.py",
+    ):
+        shutil.copy(program, places / "opt")
     return type("Host", (), {"answers": answers, "asked": asked, "at": places})
 
 
 def _request(host, **changes) -> None:
     body = {"builder": "builder-a", "hours": "2", "asked_at": layout.now().isoformat(), **changes}
-    (host.at / "work" / "request.json").write_text(json.dumps(body))
+    (host.at / "asked" / "request.json").write_text(json.dumps(body))
 
 
 def _refusal(host) -> str:
@@ -318,7 +380,7 @@ def test_a_session_opens_with_an_end_that_root_wrote_and_the_runtime_knows(host)
         "engineering-session", opened["session_id"], "builder-a",
     )  # fmt: skip
     assert told["ends_at"] == opened["ends_at"]
-    assert not (host.at / "work" / "request.json").exists()  # one request opens one session
+    assert not (host.at / "asked" / "request.json").exists()  # one request opens one session
 
 
 @pytest.mark.parametrize(
@@ -346,7 +408,7 @@ def test_root_doesnt_follow_a_link_that_the_account_left_as_its_request(host):
     """Bug caught: root reads another file in the account's name, and its words come back in the refusal."""
     secret = host.at / "secret.json"
     secret.write_text('{"hours": "the secret"}')
-    (host.at / "work" / "request.json").symlink_to(secret)
+    (host.at / "asked" / "request.json").symlink_to(secret)
 
     assert root_steps.before() == 1
     assert "the secret" not in _refusal(host)
@@ -401,6 +463,7 @@ def test_the_record_holds_the_evidence_with_its_checksums_and_what_looks_like_a_
     (folder / "summary.md").write_text("fine")
     (folder / "notes.md").write_text("-----BEGIN OPENSSH PRIVATE KEY-----")
     (folder / "cycle.json").symlink_to("/etc/passwd")
+    (folder / "run.sh").write_text("")
     (host.at / "work" / "facts.jsonl").write_text(
         '{"what": "ending", "why": "closed by builder-a"}\n{"wh'
     )
@@ -408,11 +471,134 @@ def test_the_record_holds_the_evidence_with_its_checksums_and_what_looks_like_a_
     assert root_steps.after() == 0
 
     (record,) = [json.loads(p.read_text()) for p in (host.at / "records").glob("ses_*/record.json")]
-    rows = {Path(e["file"]).name: e for e in record["evidence"]}
-    assert record["ended_because"] == "closed by builder-a"
-    assert "left_out" in rows["cycle.json"] and "sha256" not in rows["cycle.json"]
+    rows = {Path(e["file"].strip("'")).name: e for e in record["evidence"]}
+    assert (record["ended_because"], record["went_wrong"]) == ("closed by builder-a", [])
+    for name in ("cycle.json", "run.sh"):
+        assert "left_out" in rows[name] and "sha256" not in rows[name]
     assert rows["notes.md"]["looks_like_a_credential"] == ["private key"]
     assert rows["summary.md"]["looks_like_a_credential"] == []
+
+
+def _deep(work: Path) -> None:
+    here = os.getcwd()
+    os.chdir(work)
+    for _ in range(1500):
+        os.mkdir("d")
+        os.chdir("d")
+    os.chdir(here)
+
+
+@pytest.mark.parametrize(
+    "trap",
+    [
+        lambda work: (work / "facts.jsonl").write_text("1\n"),
+        lambda work: (work / "facts.jsonl").write_text('{"what": "ending"}\n{"what": ["x"]}\n'),
+        lambda work: (work / "facts.jsonl").write_text("[" * 100_000 + "\n"),
+        lambda work: (work / "facts.jsonl").write_text('{"what": "disk_deleted", "bytes": "x"}\n'),
+        lambda work: (work / "facts.jsonl").symlink_to("/dev/zero"),
+        lambda work: (work / "facts.jsonl").mkdir(),
+        lambda work: (work / "evidence").symlink_to("/"),
+        lambda work: (work / "evidence").write_text("no folder"),
+        lambda work: os.mkfifo(work / "evidence"),
+        _deep,
+    ],
+    ids=["a number", "no reason", "nested", "no number", "a link", "a folder", "evidence is a link",
+         "evidence is a file", "evidence is a pipe", "deep folders"],
+)  # fmt: skip
+def test_nothing_that_was_left_stops_the_end_or_the_next_session(host, trap):
+    """Bug caught: code that broke out leaves one bad line, root's step fails on it, and so does each `open`
+    after it, with the runtime's record still held."""
+    _request(host)
+    root_steps.before()
+    trap(host.at / "work")
+
+    assert root_steps.after() == 0
+
+    (record,) = [json.loads(p.read_text()) for p in (host.at / "records").glob("ses_*/record.json")]
+    assert (record["left_behind"], list((host.at / "work").iterdir())) == ([], [])
+    assert not any("sha256" in row for row in record["evidence"])
+    assert [path for path, _ in host.asked] == ["engineering-session", "close"]
+    _request(host)
+    assert root_steps.before() == 0
+
+
+def test_a_step_that_goes_wrong_is_written_down_and_the_rest_runs(host, monkeypatch):
+    def broken(*_):
+        raise OSError("the disk says no")
+
+    _request(host)
+    root_steps.before()
+    (host.at / "work" / "machine").mkdir()
+    monkeypatch.setattr(root_steps, "clear_work", broken)
+
+    assert root_steps.after() == 1  # the unit shows as failed
+
+    (record,) = [json.loads(p.read_text()) for p in (host.at / "records").glob("ses_*/record.json")]
+    assert record["went_wrong"] == ["deleting it: OSError: the disk says no"]
+    assert record["left_behind"] == [str(host.at / "work" / "machine")]
+    assert host.asked[-1][0] == "close"
+
+
+def test_a_text_that_keeps_the_search_busy_ends_it_and_is_marked(host, monkeypatch):
+    """Bug caught: a pattern needs hours for such a text, and no session opens meanwhile."""
+    monkeypatch.setattr(root_steps, "LOOK_SECONDS", 1)
+    _request(host)
+    root_steps.before()
+    folder = host.at / "work" / "evidence" / "machine-1" / "abc"
+    folder.mkdir(parents=True)
+    (folder / "summary.md").write_text("eyJaaaaaaaa-" * 500_000)
+
+    assert root_steps.after() == 0
+
+    (record,) = [json.loads(p.read_text()) for p in (host.at / "records").glob("ses_*/record.json")]
+    (row,) = record["evidence"]
+    assert ("sha256" in row, row["looks_like_a_credential"]) == (True, None)
+    assert "`look` broke off" in record["went_wrong"][0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        b'{"file": "../../etc/cron.d/x", "size": 1}\nx',
+        b'{"file": "machine-1/abc/run.sh", "size": 1}\nx',
+        b'{"file": "machine-1/abc/notes.md", "size": 999999999999}\nx',
+        b'{"file": "machine-1/abc/notes.md", "size": -1}\nx',
+        b'{"file": "machine-1/abc/notes.md", "size": 5}\nx',
+    ],
+)
+def test_root_checks_what_it_is_handed(host, monkeypatch, said):
+    """Bug caught: whoever took the account over names a file of root's, and root writes it."""
+
+    @contextlib.contextmanager
+    def handed(what, folder, seconds):
+        yield io.BytesIO(said)
+
+    monkeypatch.setattr(root_steps, "as_the_account", handed)
+    kept: list = []
+
+    with pytest.raises(layout.Refused):
+        root_steps.keep_evidence(host.at / "records" / "ses_1" / "evidence", kept)
+
+    assert kept == []
+    assert list((host.at / "records").rglob("*")) == []
+
+
+@pytest.mark.parametrize(("owner", "refused"), [("0", False), ("1001", True)])
+def test_the_runtimes_secret_goes_only_to_what_root_runs(places, monkeypatch, owner, refused):
+    """Bug caught: SquadOps is down, a builder's own program waits on its port, and gets the secret."""
+    table = places / "tcp"
+    row = "0: 0100007F:1FF4 00000000:0000 {} 00000000:00000000 00:00000000 00000000 {} 0 1"
+    table.write_text("  sl\n" + row.format("01", "1001") + "\n" + row.format("0A", owner) + "\n")
+    monkeypatch.setattr(
+        root_steps, "Path", lambda p: table if p.startswith("/proc/net/") else Path(p)
+    )
+
+    if refused:
+        with pytest.raises(PermissionError, match="port 8180"):
+            root_steps.sign_in({"token_url": "http://127.0.0.1:8180/token"})
+    else:
+        root_steps.only_roots("http://127.0.0.1:8180/token")
+    root_steps.only_roots("http://127.0.0.1:8001/x")  # another port says nothing of this one
 
 
 @pytest.mark.parametrize(("available", "refused"), [(39, True), (41, False)])
@@ -438,11 +624,23 @@ def test_a_session_doesnt_open_on_a_host_without_the_memory(
 def test_the_service_limits_hold_the_machine_they_are_for():
     """Bug caught: a machine made bigger in the settings is killed by its own service, or its disk can't grow."""
     config = tomllib.loads((FILES / "config.toml").read_text())
-    unit = dict(re.findall(r"^(\w+)=(\d+)[G%]$", (FILES / layout.UNIT).read_text(), re.M))
+    unit = dict(re.findall(r"^(\w+)=(\d+)[G%]$", (FILES / "the-account.conf").read_text(), re.M))
+    (most,) = re.findall(r"^RuntimeMaxSec=(\d+)min$", (FILES / layout.UNIT).read_text(), re.M)
 
     assert int(unit["MemoryMax"]) >= config["machine"]["memory_gib"] + 2
     assert int(unit["CPUQuota"]) == config["machine"]["processors"] * 100
     assert int(unit["LimitFSIZE"]) > config["machine"]["disk_gb"]
+    assert int(most) >= config["longest_hours"] * 60 + 5
+
+
+@pytest.mark.parametrize("unit", [layout.UNIT, layout.IMAGE_UNIT])
+def test_neither_unit_loosens_what_the_account_gets(unit):
+    """Bug caught: a unit sets one of the shared limits again, and systemd takes whichever it reads last."""
+    shared = set(re.findall(r"^(\w+)=", (FILES / "the-account.conf").read_text(), re.M))
+    own = set(re.findall(r"^(\w+)=", (FILES / unit).read_text(), re.M))
+
+    assert {"User", "MemoryMax", "TemporaryFileSystem", "ProtectSystem"} <= shared
+    assert shared & own <= {"BindReadOnlyPaths"}  # the one that adds to the list
 
 
 def test_the_network_rules_guard_the_port_the_machine_listens_on():

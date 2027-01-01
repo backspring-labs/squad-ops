@@ -194,6 +194,23 @@ def test_a_session_that_cant_be_ended_doesnt_hold_the_kill(monkeypatch, tmp_path
     assert "session_not_ended" in [x["event"] for x in box.lines()]
 
 
+def test_the_engine_stays_when_the_memory_is_back_before_the_session_has_cleared_up(
+    monkeypatch, tmp_path
+):
+    """Bug caught: the machine is gone, its service takes longer than the watchdog waits, and the engine is
+    stopped for memory that is free again."""
+    monkeypatch.setattr(watchdog, "SESSION_GONE_SECONDS", 0)
+    box = _Box(monkeypatch, tmp_path)
+    box.session, box.may_end = "active", False
+    monkeypatch.setattr(
+        watchdog, "meminfo", lambda: ((60 if "end session" in box.calls else 10) * GIB, 0)
+    )
+
+    box.pressure(3)
+
+    assert box.calls == ["end session"]
+
+
 def _raises():
     raise OSError("docker: cannot connect")
 

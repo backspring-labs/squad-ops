@@ -60,9 +60,12 @@ is live, a deployment holds it, or too little memory or disk is free.
 - **`record.json`** is the host's own word: who had the session and when, each commit that was sent, each machine, why it ended,
   the most memory and disk it used, and what was left behind, which has to be nothing.
 - **`evidence/`** is the machine's word. The code under test had every right in there, so nothing in it is run or trusted. Each file
-  has its checksum in the record, and a note when something in it looks like a credential. Read that note before you publish one.
+  has its checksum in the record, and a note when something in it looks like a credential. Read that note before you publish one:
+  `null` there means that the search wasn't done in time, so read the file yourself.
+- **`went_wrong`** in the record is empty. Anything in it is a step of the clean-up that failed, for the administrator.
 
-Nothing deletes them. A session keeps at most 300 MB, and its folder may be removed once nobody cites it.
+Nothing deletes them. A session keeps at most 300 MB and 1,000 files, however often it was reset, and its folder may be removed once
+nobody cites it. A reset may use half of what is left, so the last try always has room.
 
 ## 3. For the host's administrator
 
@@ -75,14 +78,20 @@ sudo scripts/dev/engineering_session/setup.sh image                  # two minut
 sudo scripts/dev/engineering_session/setup.sh runtime <client id> http://<the box's name>:8180/realms/<realm>
 sudo scripts/dev/engineering_session/setup.sh builder <name> <their public key's file>
 sudo python3 scripts/dev/prove_engineering_sessions.py --load --endings \
-     --private <the deploy's checkout> --private <its backups> --neighbour <another computer>:<an open port>
+     --private <the deploy's checkout> --private <its backups> --neighbour <another computer>:<an open port> \
+     --neighbour <the router's public address>:443
 ```
+
+- **Two accounts, and neither has a right on the host.** Builders' keys sign in to `squadops-test`, which passes their words on. The
+  machine is `squadops-test-vm`'s, which nobody signs in to and which runs nothing outside a session or the building of the image.
+- **The router's public address** is one that the network rules can't know. Some routers show their own pages there to computers
+  inside the network. If the proof reaches it, add it to `not_public` in `network.nft`.
 
 - **The runtime client** is a service account with the realm role `engineering-host` and nothing else.
 - **The proof has to hold before a builder gets a key,** and again after a change to the setup or to the host's network. It writes
   `records/proof-<time>.json`.
-- **The limits** are in `/etc/squadops-test-copy/config.toml`. The unit's own (`squadops-test-session.service`) have to be at least as
-  big: 2 GiB more memory than the machine.
+- **The limits** are in `/etc/squadops-test-copy/config.toml`. The account's own (`infra/engineering-session/the-account.conf`) have to
+  be at least as big: 2 GiB more memory than the machine.
 - **The machine's Ubuntu is kept current** by building the image again. Nothing else updates it.
 - **To end a session from outside:** `sudo systemctl stop squadops-test-session.service`. The evidence is still taken.
 - **The memory watchdog ends a session first** when the host runs short, without its evidence, and then the engine if that wasn't

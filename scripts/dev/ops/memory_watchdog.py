@@ -262,9 +262,13 @@ def watch_once(
     low = low + 1 if available < floor else 0
     climbed = swap - swap_base > climb
     short = low >= 2 or (climbed and available < swap_low)
-    if short and session_open() and end_session("memory floor" if low >= 2 else "swap climb"):
-        # One more reading under the floor is enough for the engine: the host has waited once already.
-        return 1, meminfo()[1]
+    if short and session_open():
+        if end_session("memory floor" if low >= 2 else "swap climb"):
+            # One more reading under the floor is enough for the engine: the host has waited once already.
+            return 1, meminfo()[1]
+        # Its service still clears up, and the machine's memory may be back all the same.
+        available = meminfo()[0]
+        short = available < floor or (climbed and available < swap_low)
     if short and tensorfold_running():
         act("memory floor" if low >= 2 else "swap climb")
         time.sleep(10)
