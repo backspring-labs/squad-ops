@@ -54,13 +54,13 @@ through documented interfaces, with no act by a lane.
 
 **On the operator's side** (reported):
 
-| What | On 2026-12-23 |
-|---|---|
-| Its approval of a proposal that declares a coverage gap accepts each gap by its id (SIP-0109 §24ek), and its reviewers are shown `increment_review.md` and `scenario_review.md`. Today that approval is refused with a 422, and so is the owner's yes in the operator's chat. None of the 26 proposals ruled since 2026-12-05, when gaps could first be declared, had one | Not written |
-| A pause it planned itself doesn't set the Campaign aside for the owner. Today a timer that sees the pause first does that, and its broker then refuses the resume | Not written |
-| A fixed command that sends §6's requests under its own clients. Only the broker's account can read their keys, so it is part of the broker | Not written |
-| A closing report with §8's nine parts | Most of them aren't produced yet |
-| A guided rehearsal of those four on the rehearsal copy, with lanes helping, before the attempt. One token is let lapse in it, which is what the matrix's row 21 asks a guided run for | Waits for the four |
+| What | On 2026-12-23 | On 2026-12-31 |
+|---|---|---|
+| Its approval of a proposal that declares a coverage gap accepts each gap by its id (SIP-0109 §24ek), and its reviewers are shown `increment_review.md` and `scenario_review.md`. Today that approval is refused with a 422, and so is the owner's yes in the operator's chat. None of the 26 proposals ruled since 2026-12-05, when gaps could first be declared, had one | Not written | Built, and in the operator's release since 2026-12-27. Not used on a real Campaign yet |
+| A pause it planned itself doesn't set the Campaign aside for the owner. Today a timer that sees the pause first does that, and its broker then refuses the resume | Not written | The same. The supervisor may lift its own pause for 15 minutes, and after that it goes to the owner |
+| A fixed command that sends §6's requests under its own clients. Only the broker's account can read their keys, so it is part of the broker | Not written | The same. It runs on a test Campaign that escalated before its first cycle |
+| A closing report with §8's nine parts | Most of them aren't produced yet | The same. It is published by itself when a Campaign closes |
+| A guided rehearsal of those four on the rehearsal copy, with lanes helping, before the attempt. One token is let lapse in it, which is what the matrix's row 21 asks a guided run for | Waits for the four | Not started. It waits for the two definitions, a window, and the role that the owner takes off the client that sends rulings (#2760). The application build at the end of batch 3 (#3940) is practice for a part of it: the launch, the check before the approval, the rulings, one pause and the report |
 
 The first four change what the operator may do, or what the owner reads, so the owner approves each in the operator's
 repository first. Each lands by that repository's own review.

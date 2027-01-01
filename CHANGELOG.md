@@ -6,6 +6,9 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 ## [Unreleased]
 
 ### Security
+- **The evaluator image's `ws` moves from 7.5.14 to 7.5.16 and from 8.23.1 to 8.23.4** (#3938, GHSA-rx28-c24h-x234,
+  GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w). The evaluator's tag is now `-16`, so the next deploy
+  builds the image. On one fixture page the page and route readings are the same under both versions.
 - **The evaluator image's `minimatch` moves from 11.0.10 to 11.0.25** (#3928, GHSA-p9q2-3w37-w9wr). The evaluator's tag is
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.
 
