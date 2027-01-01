@@ -55,6 +55,7 @@ install_all() {
     x86_64) qemu="qemu-system-x86" ;;
     *) fail "no machine is defined for $(uname -m)" ;;
   esac
+  apt-get update -q
   # shellcheck disable=SC2086  # two packages
   DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
     $qemu qemu-utils cloud-image-utils ubuntu-keyring gpgv nftables openssh-server polkitd

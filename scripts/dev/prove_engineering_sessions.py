@@ -472,7 +472,7 @@ def endings(
         str(record["facts"][-3:]),
     )
     ends("the memory watchdog ends it", "killed from outside", lambda _: run(
-        "runuser", "-u", watchdog, "--", "systemctl", "--no-ask-password", "kill", "--signal=SIGKILL", UNIT))  # fmt: skip
+        "runuser", "-u", watchdog, "--", "systemctl", "--no-ask-password", "kill", "--kill-whom=main", "--signal=SIGKILL", UNIT))  # fmt: skip
 
     # A restart of the host: what it leaves is put there by hand, and the next `open` has to settle it.
     write_json(

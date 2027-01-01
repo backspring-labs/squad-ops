@@ -15,10 +15,12 @@ import os
 import pwd
 import secrets
 import shutil
+import signal
 import socket
 import stat
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -59,6 +61,7 @@ GIB = 2**30
 REQUEST_SECONDS = 60
 #: What is kept of one session's evidence. The session's own process has the same limits.
 KEPT_BYTES, KEPT_FILES = 300 * 2**20, 1000
+CONTROL_GROUP = Path("/sys/fs/cgroup/system.slice") / UNIT
 
 
 # -- the runtime's record of the box ---------------------------------------------------------------
@@ -230,6 +233,29 @@ def before() -> int:
 # -- after ----------------------------------------------------------------------------------------
 
 
+def end_processes() -> None:
+    """What still runs in the session's own control group, but for this step itself. When the session's process
+    is killed, systemd runs this step first and would end the machine after it."""
+    with contextlib.suppress(OSError):
+        for pid in (CONTROL_GROUP / "cgroup.procs").read_text().split():
+            if int(pid) != os.getpid():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(pid), signal.SIGKILL)
+    until = time.monotonic() + 10
+    while the_machines_processes() and time.monotonic() < until:
+        time.sleep(0.2)
+
+
+def the_machines_processes() -> list[str]:
+    account, found = pwd.getpwnam(ACCOUNT).pw_uid, []
+    for process in Path("/proc").glob("[0-9]*/comm"):
+        with contextlib.suppress(OSError):
+            if os.stat(process.parent).st_uid == account:
+                if process.read_text().startswith("qemu-system"):
+                    found.append(process.parent.name)
+    return found
+
+
 def clear_work() -> None:
     """Everything the account kept. The folder itself stays, and stays the account's."""
     for entry in WORK.iterdir():
@@ -285,12 +311,7 @@ def facts_said() -> list[dict[str, Any]]:
 
 def whats_left() -> list[str]:
     """Whatever of the session still exists. It should be nothing."""
-    left = []
-    for process in Path("/proc").glob("[0-9]*/comm"):
-        with contextlib.suppress(OSError):
-            if process.read_text().startswith("qemu-system"):
-                if os.stat(process.parent).st_uid == pwd.getpwnam(ACCOUNT).pw_uid:
-                    left.append(f"the machine's process {process.parent.name}")
+    left = [f"the machine's process {pid}" for pid in the_machines_processes()]
     left += [f"{p}" for p in (MACHINE, EVIDENCE, FACTS) if os.path.lexists(p)]
     if CONTROL.exists() and answers(CONTROL):
         left.append("the session's socket answers")
@@ -313,7 +334,7 @@ def answers(path: Path) -> bool:
 
 def unit_memory_peak() -> float | None:
     with contextlib.suppress(OSError, ValueError):
-        peak = Path(f"/sys/fs/cgroup/system.slice/{UNIT}/memory.peak").read_text()
+        peak = (CONTROL_GROUP / "memory.peak").read_text()
         return round(int(peak) / GIB, 1)
     return None
 
@@ -333,6 +354,7 @@ def finish(config: Config, otherwise: str, memory_peak: float | None) -> dict[st
     opened = json.loads(OPEN.read_text())
     folder = RECORDS / opened["session_id"]
     folder.mkdir(exist_ok=True)
+    end_processes()
     facts = facts_said()
     ended = next((f["why"] for f in reversed(facts) if f.get("what") == "ending"), otherwise)
     disk = biggest_disk(facts)
