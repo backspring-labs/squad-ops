@@ -90,6 +90,7 @@ sudo python3 scripts/dev/prove_engineering_sessions.py --load --endings \
 - **The runtime client** is a service account with the realm role `engineering-host` and nothing else.
 - **Sockets without a file** stay in view of code that breaks out of a machine. The proof lists them (`sockets_without_a_file`). Switch
   off what the host doesn't use, such as `multipathd` and `iscsid`.
+- **Installing restarts no service and updates no package that is there already,** unless a new one needs it newer.
 - **The proof has to hold before a builder gets a key,** and again after a change to the setup or to the host's network. It writes
   `records/proof-<time>.json`.
 - **The limits** are in `/etc/squadops-test-copy/config.toml`. The account's own (`infra/engineering-session/the-account.conf`) have to

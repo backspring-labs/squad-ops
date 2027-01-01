@@ -47,7 +47,16 @@ jobs:
       - name: Install it
         run: |
           set -euo pipefail
+          # Each service that runs, and when it started. None of them may be restarted by the installation.
+          running() {
+            systemctl list-units --type=service --state=running --plain --no-legend | awk '{print $1}' | sort |
+              while read -r unit; do echo "$unit $(systemctl show "$unit" -p ExecMainStartTimestampMonotonic --value)"; done
+          }
+          running >/tmp/before
           sudo "$SETUP" install --watchdog runner
+          running >/tmp/after
+          restarted="$(join /tmp/before /tmp/after | awk '$2 != $3 {print $1}')"
+          [ -z "$restarted" ] || { echo "the installation restarted: $restarted"; exit 1; }
           sudo systemctl start ssh
           # A hosted runner is smaller than the host the settings are for.
           sudo sed -e 's/^memory_gib = .*/memory_gib = 9/' -e 's/^processors = .*/processors = 4/' \

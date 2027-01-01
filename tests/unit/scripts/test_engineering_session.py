@@ -702,7 +702,7 @@ def test_neither_unit_loosens_what_the_account_gets(unit):
     own = set(re.findall(r"^(\w+)=", (FILES / unit).read_text(), re.M))
 
     assert {"User", "MemoryMax", "TemporaryFileSystem", "ProtectSystem"} <= shared
-    assert shared & own <= {"BindReadOnlyPaths"}  # the one that adds to the list
+    assert shared & own <= {"BindReadOnlyPaths", "BindPaths"}  # the two that add to a list
 
 
 def test_the_network_rules_guard_the_port_the_machine_listens_on():

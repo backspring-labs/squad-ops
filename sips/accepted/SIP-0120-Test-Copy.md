@@ -55,7 +55,7 @@ Checked against `sips/PORTFOLIO.md` before this draft was recorded (CLAUDE.md, "
 | part | status | where |
 |---|---|---|
 | Phase 1: a complete copy on GitHub's runners (§6) | **shipped**, as amended by §10a | 2.11 (PR #3915, #3912) |
-| Phase 2: engineering sessions on the deploy's host (§6) | **placed**: accepted for 2.11 by the owner on 2026-12-29. Installing it waits for their own yes (§7) | 2.11, #3913 |
+| Phase 2: engineering sessions on the deploy's host (§6) | **placed**: accepted for 2.11 by the owner on 2026-12-29, and installed on the first host on 2027-01-01 with their yes (§7). Its proof has to hold there whole (§10c) before a builder gets a key | 2.11, #3913 |
 | Phase 3: the real engine (§6) | **unplaced**, deliberately: it waits for phase 2, for #3541's live try, and for the owner's word | none |
 
 **What closes this SIP:** every row shipped, or dropped by a numbered amendment.
@@ -518,3 +518,17 @@ that broke out of the machine first:
   Each of those programs checks who asks by itself.
 
 **Who ruled it:** none of these changes what the owner accepted. The implementer settled them, from the runs in the pull request.
+
+### 10c. What the first installation on a deploy's host showed (2027-01-01, #3913)
+
+The owner approved the installation and its proof, and ran them. 307 of 308 attempts held. Nothing was given to a builder.
+
+1. **One socket of the host's answered from the account's view: the printing service's.** §10b hid `/run`, where the host's sockets
+   are. A program that is installed as a snap has its own under `/var/snap`, and GitHub's runner has no such program, so the proof
+   held there. It takes code that broke out of the machine to use it. **`/var` is now empty in the account's view too,** but for the account's own
+   folder, whatever the host gets later. The proof puts a socket of its own in each of the two places, so it can fail anywhere.
+2. **The installation restarted ten of the host's services.** It named packages that were there already, so apt updated them, and Ubuntu
+   then restarted what uses them. The deploy's containers weren't among them. An operator's services were, and came back within a
+   second. The installation now leaves a package that is there as it is, and restarts nothing.
+
+**Who ruled it:** the implementer, from the proof's record on the host. Neither changes what the owner accepted.
