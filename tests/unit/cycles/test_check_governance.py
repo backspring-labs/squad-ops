@@ -206,9 +206,11 @@ class TestInjectionScopeIsDeclared:
         from squadops.cycles.acceptance_check_spec import (
             CHECK_ADDITIVE_CONTAINMENT,
             CHECK_CONTAINER_PACKAGING,
+            CHECK_PAGE_LINKS,
             CHECK_SPECS,
             CHECK_UNDEFINED_NAMES,
             INJECTION_SCOPE_FILE,
+            INJECTION_SCOPE_PAGE,
             INJECTION_SCOPE_RECIPE,
             INJECTION_SCOPE_SUITE,
             framework_injected_checks,
@@ -217,10 +219,12 @@ class TestInjectionScopeIsDeclared:
         file_scoped = framework_injected_checks(INJECTION_SCOPE_FILE)
         recipe_scoped = framework_injected_checks(INJECTION_SCOPE_RECIPE)
         suite_scoped = framework_injected_checks(INJECTION_SCOPE_SUITE)
+        page_scoped = framework_injected_checks(INJECTION_SCOPE_PAGE)
         assert CHECK_UNDEFINED_NAMES in file_scoped
+        assert page_scoped == (CHECK_PAGE_LINKS,)
         assert recipe_scoped == (CHECK_CONTAINER_PACKAGING,)
         assert suite_scoped == (CHECK_ADDITIVE_CONTAINMENT,)
-        scoped = [set(file_scoped), set(recipe_scoped), set(suite_scoped)]
+        scoped = [set(file_scoped), set(recipe_scoped), set(suite_scoped), set(page_scoped)]
         assert sum(len(x) for x in scoped) == len(set().union(*scoped))
         every_injected_file_check = {
             name

@@ -8,7 +8,7 @@ import dataclasses
 import logging
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -24,6 +24,7 @@ from squadops.capabilities.reasoning_policy import resolve_reasoning_level
 from squadops.cycles.acceptance_check_spec import (
     CHECK_SPECS,
     INJECTION_SCOPE_FILE,
+    INJECTION_SCOPE_PAGE,
     INJECTION_SCOPE_RECIPE,
     INJECTION_SCOPE_SUITE,
     framework_injected_checks,
@@ -45,6 +46,7 @@ from squadops.cycles.emission_integrity import (
 )
 from squadops.cycles.implementation_plan import TypedCheck
 from squadops.cycles.models import NEVER_IN_A_TREE_ARTIFACT_TYPES
+from squadops.cycles.page_links import DECLARED_PAGE_ROUTES_KEY
 from squadops.cycles.patch_verification import materialize_artifacts
 from squadops.cycles.verification_integrity import ResultStatus
 from squadops.llm.exceptions import (
@@ -121,17 +123,25 @@ _REASK_FACT_TOKENS = 512
 #: extension the check parses. ``recipe``: every container recipe, which has no
 #: extension for the file rule to see (#598). ``suite``: every JS/TS suite file the
 #: harness collects (``JS_SUITE_SUFFIXES``), never the source beside it (#1022).
+#: ``page``: the source beside it, every JS/TS file that isn't a suite file (#3935).
 _INJECTION_SCOPE_APPLIES: dict[str, Callable[[str, str], bool]] = {
     INJECTION_SCOPE_FILE: is_check_applicable,
     INJECTION_SCOPE_RECIPE: lambda _check, name: is_container_recipe(name),
     INJECTION_SCOPE_SUITE: lambda check, name: (
         name.endswith(JS_SUITE_SUFFIXES) and is_check_applicable(check, name)
     ),
+    INJECTION_SCOPE_PAGE: lambda check, name: (
+        not name.endswith(JS_SUITE_SUFFIXES) and is_check_applicable(check, name)
+    ),
 }
 
 
 def _framework_injected_criteria(
-    artifacts: list[dict], authored: tuple[TypedCheck, ...], *, scaffold_stack: str = ""
+    artifacts: list[dict],
+    authored: tuple[TypedCheck, ...],
+    *,
+    scaffold_stack: str = "",
+    page_routes: Mapping[str, Any] | None = None,
 ) -> list[TypedCheck]:
     """Checks the framework applies to this emission regardless of what was authored (#689).
 
@@ -151,6 +161,8 @@ def _framework_injected_criteria(
     second injected check, and a hand-kept list is how the menu and the injector would
     drift); ``scaffold_stack`` rides a suite-scoped check as a self-contained param, the
     stack's own definition of "invokes the application" being what it judges by (#1022).
+    ``page_routes`` rides a page-scoped check the same way: the pages and endpoints the
+    run's manifest declares (#3935). Without them the row is still made, and skips.
     """
     already = {(c.check, str(c.params.get("file", ""))) for c in authored}
     injected: list[TypedCheck] = []
@@ -167,6 +179,8 @@ def _framework_injected_criteria(
                 params: dict[str, Any] = {"file": name}
                 if scope == INJECTION_SCOPE_SUITE and scaffold_stack:
                     params["stack"] = scaffold_stack
+                if scope == INJECTION_SCOPE_PAGE:
+                    params.update(page_routes or {})
                 injected.append(
                     TypedCheck(check=check_name, params=params, severity=spec.blocking_default)
                 )
@@ -700,7 +714,10 @@ class _CycleTaskHandler(CapabilityHandler):
         authored_criteria = list(split.typed)
         resolved_config = inputs.get("resolved_config", {})
         typed_criteria = authored_criteria + _framework_injected_criteria(
-            artifacts, split.typed, scaffold_stack=scaffold_stack_for(resolved_config)
+            artifacts,
+            split.typed,
+            scaffold_stack=scaffold_stack_for(resolved_config),
+            page_routes=inputs.get(DECLARED_PAGE_ROUTES_KEY),
         )
         if not typed_criteria:
             return

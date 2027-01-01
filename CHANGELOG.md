@@ -5,6 +5,14 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- **A build whose page links to an address no route declares is no longer accepted** (#3935). Every page and component file a
+  task or a repair writes has its links read against the run's declared routes, and the refusal names the file, the address
+  as written and the declared routes.
+  - A part of an address that is written out in the code can't fill a route's parameter: `/runs/latest` isn't `/runs/:id`.
+  - An address built from data, another site, `mailto:` and a fragment alone aren't judged. A file that can't be read is
+    reported as unread, never as passed.
+
 ### Security
 - **The evaluator image's `minimatch` moves from 11.0.10 to 11.0.25** (#3928, GHSA-p9q2-3w37-w9wr). The evaluator's tag is
   now `-15`, so the next deploy builds the image. On one fixture tree the lint reads the same under both versions.

@@ -38,6 +38,7 @@ from squadops.cycles.acceptance_check_spec import (
     CHECK_DOM_ANCHOR_QUERIES,
     CHECK_FILL_SLOT_SIGNATURE,
     CHECK_HARNESS_BOUNDARY,
+    CHECK_PAGE_LINKS,
     CHECK_SPECS,
     derived_check_names,
     is_check_applicable,
@@ -68,9 +69,11 @@ from squadops.cycles.models import (
     SquadProfile,
     WorkloadType,
 )
+from squadops.cycles.page_links import declared_page_paths
 from squadops.cycles.profile_utils import validate_reasoning_override
 from squadops.cycles.proposed_role_tasks import role_to_id
 from squadops.remote_execution.scenario import canonical_text, scenario_digest
+from squadops.stacks.app_invocation import JS_SUITE_SUFFIXES
 from squadops.stacks.response_shape import declared_field_kinds
 from squadops.stacks.scaffold import (
     InterfaceManifest,
@@ -1392,6 +1395,28 @@ def _dom_anchor_criteria(
     ]
 
 
+def _page_link_criteria(
+    plan_task: Any, interface_manifest: InterfaceManifest | None
+) -> list[TypedCheck]:
+    """#3935: manifest-owned ``page_links_declared`` checks for a task that writes a page or a
+    component — one per expected JS/TS file that isn't a suite, params carrying the run's
+    declared pages and endpoints as self-contained data. The same ``file`` value the injected
+    row would use, so a file is judged by one row. Nothing without a manifest that declares
+    pages: a repository-backed increment has none."""
+    declared = declared_page_paths(interface_manifest)
+    if not declared:
+        return []
+    return [
+        TypedCheck(
+            check=CHECK_PAGE_LINKS,
+            params={"file": art, **declared},
+            id=f"page-links:{art}",
+        )
+        for art in plan_task.expected_artifacts
+        if is_check_applicable(CHECK_PAGE_LINKS, art) and not art.endswith(JS_SUITE_SUFFIXES)
+    ]
+
+
 def _client_mock_surface_criteria(
     task_type: str, plan_task: Any, contract: VerificationContract | None
 ) -> list[TypedCheck]:
@@ -1750,7 +1775,7 @@ def _plan_task_acceptance(
     contract: VerificationContract | None,
     interface_manifest: InterfaceManifest | None,
 ) -> list[Any]:
-    """A plan task's acceptance criteria: its own, then the seven families bound onto it, in
+    """A plan task's acceptance criteria: its own, then the eight families bound onto it, in
     order (#1994, the extraction map's §4e step 5b)."""
     # SIP-0100 1.1: scaffold-owned harness_boundary checks for bound qa.test slots, bound below.
     harness = _harness_boundary_criteria(task_type, plan_task, contract)
@@ -1780,6 +1805,8 @@ def _plan_task_acceptance(
     # #730 D1 / #504: scaffold-owned signature enforcement on .py fill
     # slots — the pf-40 report, promoted to blocking.
     acceptance.extend(_fill_slot_signature_criteria(task_type, plan_task, interface_manifest))
+    # #3935: every link a page draws leads to a page the manifest declares.
+    acceptance.extend(_page_link_criteria(plan_task, interface_manifest))
     return acceptance
 
 

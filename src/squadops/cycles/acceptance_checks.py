@@ -46,6 +46,7 @@ from squadops.cycles.acceptance_check_spec import (
     CHECK_ENDPOINT_DEFINED,
     CHECK_FILL_SLOT_SIGNATURE,
     CHECK_LUAU_COMPILES,
+    CHECK_PAGE_LINKS,
     CHECK_SPECS,
     CHECK_UNDEFINED_NAMES,
     CHECK_UNTERMINATED_SOURCE,
@@ -60,6 +61,7 @@ from squadops.cycles.acceptance_check_spec import (
 from squadops.cycles.container_packaging import packaging_findings
 from squadops.cycles.fill_slot_integrity import signature_divergences
 from squadops.cycles.luau_compile_check import LUNE, LuneFailed, LuneUnavailable, read_compile
+from squadops.cycles.page_links import read_page_links, unmatched_links
 from squadops.cycles.source_termination import (
     SCANNABLE_EXTENSIONS,
     check_termination,
@@ -2378,6 +2380,63 @@ class DomAnchorQueriesCheck(BaseCheck):
                 **observations,
             )
         return CheckOutcome.passed(file=rel, findings=[], **observations)
+
+
+@register_check(CHECK_PAGE_LINKS)
+class PageLinksDeclaredCheck(BaseCheck):
+    """#3935: a page links only to addresses the app declares (``page_links``' rules).
+
+    It never passes a file it didn't judge: no declared routes, a file it can't parse and an
+    environment without the parser each skip with the reason. A file that isn't there skips
+    too: its absence is already another check's failure."""
+
+    async def evaluate(
+        self,
+        params: dict[str, Any],
+        workspace_root: Path,
+        *,
+        stack: str | None = None,
+    ) -> CheckOutcome:
+        rel = str(params["file"])
+        routes = [str(r) for r in params.get("routes") or ()]
+        if not routes:
+            return CheckOutcome.skipped(reason="no_declared_routes", file=rel)
+        try:
+            target = _safe_resolve(rel, workspace_root)
+        except _SafetyError as exc:
+            return CheckOutcome.error(reason=exc.reason)
+        if not target.is_file():
+            return CheckOutcome.skipped(reason="file_not_found", file=rel)
+        try:
+            content = target.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return CheckOutcome.error(reason="file_unreadable")
+        try:
+            links = read_page_links(rel, content)
+        except ImportError:
+            # The verifier's own environment has no parser; the producing agent's has.
+            return CheckOutcome.skipped(reason="missing_analyzer", file=rel)
+        if links is None:
+            return CheckOutcome.skipped(reason="page_unread", file=rel)
+
+        endpoints = [str(e) for e in params.get("endpoints") or ()]
+        unmatched = unmatched_links(links, routes, endpoints)
+        if not unmatched:
+            return CheckOutcome.passed(file=rel, findings=[])
+        declared = ", ".join(routes)
+        written = "; ".join(f"line {link.line}: {link.written}" for link in unmatched)
+        return CheckOutcome.failed(
+            reason=(
+                f"{rel} links to {len(unmatched)} address(es) no declared route serves "
+                f"({written}). The declared page routes are: {declared}."
+            ),
+            file=rel,
+            findings=[
+                {"rule": "undeclared_route", "line": link.line, "detail": link.written}
+                for link in unmatched
+            ],
+            declared_routes=routes,
+        )
 
 
 @register_check(CHECK_CLIENT_MOCK_SURFACE)
