@@ -28,8 +28,8 @@ All notable changes to SquadOps are recorded here. Format loosely follows
 
 ### Added
 - **The runtime records an engineering session, and keeps it apart from a Campaign that asks for the engine to itself** (#3913,
-  SIP-0120 §3.6, SIP-0109 §24fx). A session is an operator's builder's throwaway virtual machine on the deploy's host. Its host's
-  side isn't built yet, so nothing opens one today.
+  SIP-0120 §3.6, SIP-0109 §24fx). A session is an operator's builder's throwaway virtual machine on the deploy's host. Nothing
+  opens one until an administrator has installed the host's side.
   - The host's side says that one opens or closes at `/api/v1/box/engineering-session` and `…/close`. An open is refused while
     such a Campaign is live, a deploy holds the box or another session is open. A session ends 12 hours after it opens at most.
   - Such a Campaign waits in `launch_blocked` while a session is open, spends no attempt on it, and goes on by itself when it is
