@@ -1,7 +1,7 @@
 # 2.11 design: who may change this repository, and what checks them
 
-**Status: revision 4 (§7), APPROVED by the owner on 2027-01-02. Revision 3 was approved on 2026-12-22.** The release architecture was approved first (§2.7, row 11).
-It was the one correction the rest waited for. Its two corrections below were approved the same evening, and so was §2.8
+**Status: revision 4 (§7), APPROVED by the owner on 2027-01-02.** Revision 3 was approved on 2026-12-22. Its release
+architecture was approved first (§2.7, row 11). It was the one correction the rest waited for. Its two corrections below were approved the same evening, and so was §2.8
 (row 12), as a design only: built, tested and off. Creating a repository, giving an App a permission and changing a
 ruleset each still need the owner's explicit word, and so does the grant of §2.8, at graduation.
 
