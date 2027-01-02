@@ -6,7 +6,8 @@ It was the one correction the rest waited for. Its two corrections below were ap
 ruleset each still need the owner's explicit word, and so does the grant of §2.8, at graduation.
 
 - **Revision 4 is PROPOSED, 2027-01-02, and nothing of it is built.** It fits the check to the batches the owner chose on
-  2026-12-27. It is §7, and it waits for the owner's approval. Until then §1 to §6 stand as approved.
+  2026-12-27, and it runs the check in this repository, so that no new App is made. It is §7, and it waits for the owner's
+  approval. Until then §1 to §6 stand as approved.
 
 - **Revision 3** records that ruling, after an outside review of the packet, and makes what it asks for true:
   - **Ruled:** official releases come from a repository of their own that the owner controls. Publishing stays the
@@ -361,33 +362,38 @@ the owner's explicit word when it is reached (§4).
 - **There is no bypass.** If the check is broken when a fix is urgent, the owner takes it off the required list by hand,
   and the organization's audit log shows it.
 
-## 7. Revision 4, proposed: the check follows the batches
+## 7. Revision 4, proposed: the check follows the batches, with no new App
 
-**Status: PROPOSED, 2027-01-02. The owner hasn't approved it, and nothing of it is built.**
+**Status: PROPOSED, 2027-01-02. The owner hasn't approved it, and nothing of it is built.** The owner asked for a version
+without new Apps, and for this section to be written that way.
 
 ### 7.1 Why
 
-Revision 3 was approved on 2026-12-22, when every change went straight to main. Since 2026-12-27 a change goes into the
-branch `next`. Three to five of them are a batch: it is deployed, the owner confirms its run, and the exact commit that ran
-goes into main (the 2.11 plan's header). The check judges a pull request into main and no other. So as built:
+**Changes don't go straight to main any more.** Since 2026-12-27 a change goes into the branch `next`. Three to five of them
+are a batch: it is deployed, the owner confirms its run, and the exact commit that ran goes into main (the 2.11 plan's
+header). The check judges a pull request into main and no other. So as built:
 - **it would never judge one of the crew's changes,** because they are merged into `next`;
 - **it would read a batch as its opener's own.** Who wrote the commits is read only when the crew opens the pull request.
 
-**Read, not supposed.** On 2027-01-02 the built check was run over every merge since the batches began. It posted nothing.
-The lanes still share the owner's account, so that account was read as a lane's.
+**Most of what the Apps were for is closed by now:**
+
+| what §2 guards against | on 2026-12-21 | on 2027-01-02 |
+|---|---|---|
+| Somebody else merges into main | Five Apps could | The owner's account alone can, into main and into `next` |
+| A vendor's App writes here | One covered every repository | None covers this one |
+| A crew's identity changes the check that judges it, starts it, or posts its result | Not read | It can't. None of its Apps holds the `workflows`, `actions`, `checks` or `variables` permission. On the scratch repository an identity with the same permissions was refused each of the first three |
+
+**The built check was run over every merge since the batches began** (2027-01-02). It posted nothing. The lanes share the
+owner's account, so that account was read as a lane's.
 
 | pull requests | what the check says |
 |---|---|
 | Batch 1 into main (#3911), four authors | Passes, and asks nobody: "it is a lane's, on no protected path" |
 | Batches 2 and 3 into main (#3936, #3953) | Held for the owner, and only because each touched a protected path |
-| The crew's 18 into `next`, judged as if `next` were main | All 18 had the reviewing identity's approval on their head commit. In 17 the author alone had pushed; on #3898 a lane had pushed a commit too. Each of the 18 would also have waited for the owner |
+| The crew's 18 into `next`, judged as if `next` were main | All 18 had the reviewing identity's approval on their head commit. In 17 the author alone had pushed; on #3898 a lane had pushed a commit too. One touched a protected path |
 | The lanes' 14 into `next`, judged the same way | 7 touched a protected path. One of the 7 was main joined back into `next` |
 
 ### 7.2 The rules
-
-**Two branches are guarded, `next` and main, and each requires a check of its own name:** `change control (next)` and
-`change control (main)`. A result belongs to a commit. With one name, a pass given for `next` would count for main until the
-check had run again.
 
 **Into `next`:**
 
@@ -395,62 +401,113 @@ check had run again.
 |---|---|
 | The crew's, on no protected path | The reviewing identity's approval on the exact commit, and §2.2's other rules: its own branch, paths and commits |
 | The crew's, on a protected path | That, and the owner's approval on the exact commit |
-| A lane's | As §2.2: nothing more, or the owner's approval on a protected path |
-| One whose head commit is already on main | Nothing more. It brings main back into `next` |
+| The owner's account's, which the lanes use | Nothing more from the check. On a protected path a lane asks the owner first, and writes the answer on the pull request, as today. A join of main back into `next` asks nobody |
 | Anyone else's, and any from a fork | The owner's approval |
 
-**Into main, every pull request needs the owner's approval on the exact commit:**
+**Into main:**
 
-| what | needs besides |
+| what | needs |
 |---|---|
-| A batch: its head commit is on `next` | Nothing. Each change in it was judged when it entered `next` |
-| Any other, such as an urgent fix or a release | What the same change would need into `next` |
+| A batch: its head commit is on `next` | **The owner's approval on the exact commit, whoever opened it.** Nobody can approve their own pull request on GitHub, so one of the crew's identities opens it. Each change in it was judged when it entered `next` |
+| The owner's account's, such as a release or an urgent fix | Nothing more from the check. A lane asks the owner first, as today |
+| Anyone else's | The owner's approval |
 
 - **A batch's result lists what is in it:** each pull request with its author and who approved it, and each protected path.
   So the owner approves a list and not only a commit.
-- **A pull request the owner's own account opens needs no second word,** as in §2.2. So no lane may be signed in as the owner
-  by the time the check is required. §4 has that in step 3, before step 5.
+- **Each branch requires a result of its own name,** `change control (next)` and `change control (main)`. A result belongs
+  to a commit, so with one name a pass given for `next` would count for main until the check had run again.
 
-### 7.3 What it changes for the owner
+### 7.3 Where it runs
+
+**In this repository, as the operator-branch check does today.** It takes that check's place.
+- **Its code is the copy on main.** GitHub runs a `pull_request_target` workflow from the default branch, so a pull request
+  can't change the check that judges it. The pull request's own code is never checked out.
+- **Its policy is a repository variable,** which only an administrator can change. It holds the accounts, who reviews whom,
+  and the paths. So the repository still names no operator.
+- **Its job is the result.** Nothing posts one by hand, so nothing holds a key. GitHub's documentation advises against
+  posting a check with a workflow's own token.
+- **It runs again** when a pull request is opened, pushed to, edited or labelled, and after a review. A review's own workflow
+  holds nothing, and its end has main's copy start the check again, as the scratch repository showed.
+- **`safe_merge.sh` asks for a fresh result before each merge,** reads it from the check's own workflow and not by its name,
+  and merges on that one. So a merge doesn't rest on the run after a review having worked.
+
+### 7.4 What it holds, and what it doesn't
+
+| | until the handover | from the handover on |
+|---|---|---|
+| A change of the crew's enters `next` only with a bound review | Held by GitHub | Held by GitHub |
+| A batch enters main only with an approval from the owner's account | Held by GitHub | Held by GitHub |
+| That approval is the owner's own | **By rule only.** The lanes' machines are signed in as the owner, and GitHub can't tell them apart | Held: both machines are signed out, and the tokens and keys they had are revoked |
+| A lane asks before it changes a protected path | By rule only, as today | There is no lane |
+
+- **This is the one thing given up.** Revision 3 gave each lane an App, so that GitHub could tell it from the owner. If the
+  owner wants that before the handover, it takes two Apps, and nothing else here changes.
+- **The owner's ruling of 2026-12-21 let the lanes merge their own changes "under separate identities".** Without the two
+  Apps they go on doing it under the owner's account, until the handover.
+
+### 7.5 What the owner approves, and how often
 
 **D10 says the owner approves each of the crew's merges through the ladder and exercise D.** This puts that approval on the
-batch, where the owner gave it for batches 1 to 3, and keeps it on each change to a protected path.
-
-| for batches 1 to 3 | the owner's approvals |
-|---|---|
-| With revision 3's rules on both branches | 27: 18 for the crew's changes, 7 for the lanes' protected ones, 2 for the batches. Batch 1 would have gone into main without one |
-| With this revision | 10: 1 for the crew's, 6 for the lanes', 3 for the batches |
+batch, where the owner gave it for batches 1 to 3, and keeps it on each crew change to a protected path. For those three
+batches that is 4 approvals on GitHub, where each crew change and each batch would have been 21. The lanes would have asked
+for 6 more by message.
 
 **What is given up:** a change of the crew's on no protected path reaches `next` on the reviewing identity's word alone. It
 can't reach a deployment or main without the owner, since each of those still asks for their approval.
 
-### 7.4 What else moves with it
+### 7.6 What changes in the rest of this design
 
-- **§2.5's settings hold for `next` as for main:** only the owner's account and the lanes' identities may merge, and the
-  check is required from its own App only. Today both take merges from the owner's account alone.
-- **§2.8's program, when the owner grants it, merges into `next` alone.** A batch into main stays the owner's.
-- **The weekly dependency refresh** goes into `next`, by §2.6's rule.
-- **§2.4's protected paths, §2.7's release authority and the identities are unchanged.** So are the Apps, their permissions
-  and the two repositories that the set-up creates.
+| part | with this revision |
+|---|---|
+| §2.1, the identities | The owner's account, the lanes under it until the handover, and the crew's four Apps as they are. No check App and no trigger |
+| §2.3, a repository of the check's own | Not made |
+| §2.4, the protected paths | Unchanged, and the check's own files are among them |
+| §2.5, the settings | Each of the two branches requires its own result, in place of the operator-branch check's. Who may merge stays as set on 2026-12-27: the owner's account alone |
+| §2.6, the weekly refresh | Goes into `next`, by the same rule |
+| §2.7, release authority | Unchanged: one repository, for the official releases. The daily comparison of the Releases page runs there, because the check's repository isn't made |
+| §2.8, merging routine changes after graduation | Unchanged, off, and into `next` alone. It would need an App of its own, which is made only if the owner grants it |
 
-### 7.5 How it is shown
+**The set-up, in order.** What changes a setting waits for the owner's word:
+1. The check and its tests, by pull request. Its code has to be on main before GitHub runs it, so it goes there on the
+   owner's approval.
+2. The policy's variable, and the Actions setting that lets the workflow start on `pull_request_target`.
+3. Ten pull requests with the check not required, one batch among them, each compared with §7.2.
+4. `next` requires its result. A crew change without a review is then tried, and has to be held.
+5. Main requires its result, and the operator-branch check goes.
+6. The releases' repository, before the 2.11.0 tag.
 
-- **On stored pull requests:** the 32 merges into `next` and the three batches are judged again, and each answer is
-  compared with what these tables say. #3898 has to be refused.
+### 7.7 How it is shown
+
+- **On stored pull requests:** the 32 merges into `next` and the three batches are judged again, and each answer is compared
+  with what §7.2 says. #3898 has to be refused.
 - **Refusals, tried offline against the check's stand-in for GitHub:**
-  - a batch whose head isn't on `next`;
-  - a batch the owner approved on an earlier commit;
+  - a crew change with no review, with one on an earlier commit, and with one that was withdrawn;
+  - a crew change on a protected path without the owner's approval;
+  - a batch without the owner's approval, and one approved on an earlier commit;
+  - a pull request of the crew's into main whose head isn't on `next`, without the owner's approval;
   - a change that passed for `next` and is opened into main;
-  - a join whose head isn't on main;
-  - a crew change on a protected path without the owner's approval.
-- **Here, before it is required,** on the ten pull requests §3 already asks for, with one batch among them.
-- **§3's scratch repositories aren't set up again.** What they showed is how GitHub holds a required check, a key and a
-  branch, and this uses them in the same way. Only the decision changes, and two names stand where one did. It is the
-  owner's choice: showing it there again would take the seven test Apps, which are deleted.
+  - a policy that is missing or malformed.
+- **Here, in steps 3 and 4 above.** §3's scratch repositories aren't set up again. They showed how GitHub holds a required
+  check, a review and a branch. What they didn't show is a review starting this check's own job again, so step 3 reads that
+  first.
 
-### 7.6 What the owner is asked
+### 7.8 What remains at risk, besides §6
+
+- **A lane can change the check, its policy and the settings,** because it works under the owner's account. That ends at the
+  handover.
+- **A workflow of this repository with the `checks` or `statuses` permission could post a passing result.** The branch takes
+  the result from GitHub Actions, and can't ask for one workflow of it. None here holds either permission, a test refuses
+  one that does, and a crew's identity can't change a workflow.
+- **A fork's own workflow can show a result of any name on its own pull request.** So can it for the five checks required
+  today. It can't merge, and `safe_merge.sh` reads the check's own workflow.
+- **After the handover somebody of the crew's has to make a batch's branch.** Whether GitHub lets an identity without the
+  `workflows` permission make one at a commit that changed a workflow isn't known. It is tried before the handover. Until
+  then a lane makes it.
+
+### 7.9 What the owner is asked
 
 | # | decision | recommended |
 |---|---|---|
-| 13 | Where the owner approves the crew's changes | On each batch into main, and on each change to a protected path. This amends D10 |
-| 14 | Whether the scratch demonstration is repeated | No: §7.5 |
+| 13 | Where the owner approves the crew's changes | On each batch into main, and on each crew change to a protected path. This amends D10 |
+| 14 | No new App: the check runs here, and the lanes stay under the owner's account until the handover. This replaces rows 1, 2 and 4, and amends row 3 | Yes |
+| 15 | Whether the scratch demonstration is repeated | No: §7.7 |
