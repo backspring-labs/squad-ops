@@ -5,6 +5,9 @@ It was the one correction the rest waited for. Its two corrections below were ap
 (row 12), as a design only: built, tested and off. Creating a repository, giving an App a permission and changing a
 ruleset each still need the owner's explicit word, and so does the grant of §2.8, at graduation.
 
+- **Revision 4 is PROPOSED, 2027-01-02, and nothing of it is built.** It fits the check to the batches the owner chose on
+  2026-12-27. It is §7, and it waits for the owner's approval. Until then §1 to §6 stand as approved.
+
 - **Revision 3** records that ruling, after an outside review of the packet, and makes what it asks for true:
   - **Ruled:** official releases come from a repository of their own that the owner controls. Publishing stays the
     owner's alone, the crew's graduation included. An unofficial page in this repository is an accepted risk, "provided
@@ -357,3 +360,97 @@ the owner's explicit word when it is reached (§4).
   package's sha256 shows it is the file that was scanned, and not that what it holds is right.
 - **There is no bypass.** If the check is broken when a fix is urgent, the owner takes it off the required list by hand,
   and the organization's audit log shows it.
+
+## 7. Revision 4, proposed: the check follows the batches
+
+**Status: PROPOSED, 2027-01-02. The owner hasn't approved it, and nothing of it is built.**
+
+### 7.1 Why
+
+Revision 3 was approved on 2026-12-22, when every change went straight to main. Since 2026-12-27 a change goes into the
+branch `next`. Three to five of them are a batch: it is deployed, the owner confirms its run, and the exact commit that ran
+goes into main (the 2.11 plan's header). The check judges a pull request into main and no other. So as built:
+- **it would never judge one of the crew's changes,** because they are merged into `next`;
+- **it would read a batch as its opener's own.** Who wrote the commits is read only when the crew opens the pull request.
+
+**Read, not supposed.** On 2027-01-02 the built check was run over every merge since the batches began. It posted nothing.
+The lanes still share the owner's account, so that account was read as a lane's.
+
+| pull requests | what the check says |
+|---|---|
+| Batch 1 into main (#3911), four authors | Passes, and asks nobody: "it is a lane's, on no protected path" |
+| Batches 2 and 3 into main (#3936, #3953) | Held for the owner, and only because each touched a protected path |
+| The crew's 18 into `next`, judged as if `next` were main | All 18 had the reviewing identity's approval on their head commit. In 17 the author alone had pushed; on #3898 a lane had pushed a commit too. Each of the 18 would also have waited for the owner |
+| The lanes' 14 into `next`, judged the same way | 7 touched a protected path. One of the 7 was main joined back into `next` |
+
+### 7.2 The rules
+
+**Two branches are guarded, `next` and main, and each requires a check of its own name:** `change control (next)` and
+`change control (main)`. A result belongs to a commit. With one name, a pass given for `next` would count for main until the
+check had run again.
+
+**Into `next`:**
+
+| whose pull request | needs |
+|---|---|
+| The crew's, on no protected path | The reviewing identity's approval on the exact commit, and §2.2's other rules: its own branch, paths and commits |
+| The crew's, on a protected path | That, and the owner's approval on the exact commit |
+| A lane's | As §2.2: nothing more, or the owner's approval on a protected path |
+| One whose head commit is already on main | Nothing more. It brings main back into `next` |
+| Anyone else's, and any from a fork | The owner's approval |
+
+**Into main, every pull request needs the owner's approval on the exact commit:**
+
+| what | needs besides |
+|---|---|
+| A batch: its head commit is on `next` | Nothing. Each change in it was judged when it entered `next` |
+| Any other, such as an urgent fix or a release | What the same change would need into `next` |
+
+- **A batch's result lists what is in it:** each pull request with its author and who approved it, and each protected path.
+  So the owner approves a list and not only a commit.
+- **A pull request the owner's own account opens needs no second word,** as in §2.2. So no lane may be signed in as the owner
+  by the time the check is required. §4 has that in step 3, before step 5.
+
+### 7.3 What it changes for the owner
+
+**D10 says the owner approves each of the crew's merges through the ladder and exercise D.** This puts that approval on the
+batch, where the owner gave it for batches 1 to 3, and keeps it on each change to a protected path.
+
+| for batches 1 to 3 | the owner's approvals |
+|---|---|
+| With revision 3's rules on both branches | 27: 18 for the crew's changes, 7 for the lanes' protected ones, 2 for the batches. Batch 1 would have gone into main without one |
+| With this revision | 10: 1 for the crew's, 6 for the lanes', 3 for the batches |
+
+**What is given up:** a change of the crew's on no protected path reaches `next` on the reviewing identity's word alone. It
+can't reach a deployment or main without the owner, since each of those still asks for their approval.
+
+### 7.4 What else moves with it
+
+- **§2.5's settings hold for `next` as for main:** only the owner's account and the lanes' identities may merge, and the
+  check is required from its own App only. Today both take merges from the owner's account alone.
+- **§2.8's program, when the owner grants it, merges into `next` alone.** A batch into main stays the owner's.
+- **The weekly dependency refresh** goes into `next`, by §2.6's rule.
+- **§2.4's protected paths, §2.7's release authority and the identities are unchanged.** So are the Apps, their permissions
+  and the two repositories that the set-up creates.
+
+### 7.5 How it is shown
+
+- **On stored pull requests:** the 32 merges into `next` and the three batches are judged again, and each answer is
+  compared with what these tables say. #3898 has to be refused.
+- **Refusals, tried offline against the check's stand-in for GitHub:**
+  - a batch whose head isn't on `next`;
+  - a batch the owner approved on an earlier commit;
+  - a change that passed for `next` and is opened into main;
+  - a join whose head isn't on main;
+  - a crew change on a protected path without the owner's approval.
+- **Here, before it is required,** on the ten pull requests §3 already asks for, with one batch among them.
+- **§3's scratch repositories aren't set up again.** What they showed is how GitHub holds a required check, a key and a
+  branch, and this uses them in the same way. Only the decision changes, and two names stand where one did. It is the
+  owner's choice: showing it there again would take the seven test Apps, which are deleted.
+
+### 7.6 What the owner is asked
+
+| # | decision | recommended |
+|---|---|---|
+| 13 | Where the owner approves the crew's changes | On each batch into main, and on each change to a protected path. This amends D10 |
+| 14 | Whether the scratch demonstration is repeated | No: §7.5 |
