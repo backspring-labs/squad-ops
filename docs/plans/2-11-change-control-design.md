@@ -1,13 +1,13 @@
 # 2.11 design: who may change this repository, and what checks them
 
-**Status: revision 3, APPROVED by the owner on 2026-12-22.** The release architecture was approved first (§2.7, row 11).
+**Status: revision 4 (§7), APPROVED by the owner on 2027-01-02. Revision 3 was approved on 2026-12-22.** The release architecture was approved first (§2.7, row 11).
 It was the one correction the rest waited for. Its two corrections below were approved the same evening, and so was §2.8
 (row 12), as a design only: built, tested and off. Creating a repository, giving an App a permission and changing a
 ruleset each still need the owner's explicit word, and so does the grant of §2.8, at graduation.
 
-- **Revision 4 is PROPOSED, 2027-01-02, and nothing of it is built.** It fits the check to the batches the owner chose on
-  2026-12-27, and it runs the check in this repository, so that no new App is made. It is §7, and it waits for the owner's
-  approval. Until then §1 to §6 stand as approved.
+- **Revision 4, APPROVED by the owner on 2027-01-02, is §7.** It fits the check to the batches the owner chose on
+  2026-12-27, and it runs the check in this repository, so that no new App is made. Where §1 to §6 say otherwise, §7
+  holds (its §7.6). Each setting still waits for the owner's explicit word.
 
 - **Revision 3** records that ruling, after an outside review of the packet, and makes what it asks for true:
   - **Ruled:** official releases come from a repository of their own that the owner controls. Publishing stays the
@@ -362,10 +362,11 @@ the owner's explicit word when it is reached (§4).
 - **There is no bypass.** If the check is broken when a fix is urgent, the owner takes it off the required list by hand,
   and the organization's audit log shows it.
 
-## 7. Revision 4, proposed: the check follows the batches, with no new App
+## 7. Revision 4: the check follows the batches, with no new App
 
-**Status: PROPOSED, 2027-01-02. The owner hasn't approved it, and nothing of it is built.** The owner asked for a version
-without new Apps, and for this section to be written that way.
+**Status: APPROVED by the owner on 2027-01-02:** "yes, I approve #3961 with no new apps", on the question whether they
+approve these rules with no new Apps and no repeat of the scratch trial. Nothing of it was built on that day. They had asked
+for a version without new Apps.
 
 ### 7.1 Why
 
@@ -504,10 +505,10 @@ can't reach a deployment or main without the owner, since each of those still as
   `workflows` permission make one at a commit that changed a workflow isn't known. It is tried before the handover. Until
   then a lane makes it.
 
-### 7.9 What the owner is asked
+### 7.9 What the owner decided, 2027-01-02
 
-| # | decision | recommended |
+| # | decision | ruled |
 |---|---|---|
 | 13 | Where the owner approves the crew's changes | On each batch into main, and on each crew change to a protected path. This amends D10 |
-| 14 | No new App: the check runs here, and the lanes stay under the owner's account until the handover. This replaces rows 1, 2 and 4, and amends row 3 | Yes |
-| 15 | Whether the scratch demonstration is repeated | No: §7.7 |
+| 14 | No new App: the check runs here, and the lanes stay under the owner's account until the handover. This replaces rows 1, 2 and 4, and amends row 3 | Approved |
+| 15 | Whether the scratch demonstration is repeated | It isn't: §7.7 |
